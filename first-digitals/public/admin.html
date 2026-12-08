@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>First Digitals — Admin Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/admin.css?v=8" />
+</head>
+<body class="admin-login">
+  <!-- Login -->
+  <div class="login-card" id="loginCard">
+    <h1>First Digitals</h1>
+    <p class="muted">Admin Studio sign in</p>
+    <form id="loginForm">
+      <input type="password" id="pw" placeholder="Password" autocomplete="current-password" />
+      <button class="btn btn--primary" type="submit">Sign in</button>
+      <p class="err" id="err"></p>
+    </form>
+    <p class="hint">Default password is <code>change-me</code>. Set <code>ADMIN_PASSWORD</code> before going live.</p>
+    <a class="back-link" href="/">← Back to website</a>
+  </div>
+
+  <!-- Dashboard -->
+  <div class="dash" id="dash" hidden>
+    <header class="dash__bar">
+      <span class="dash__brand">First Digitals <em>Studio</em></span>
+      <nav class="dash__tabs" aria-label="Admin sections">
+        <button class="dtab is-active" type="button" data-tab="portfolio">Portfolio (Behance)</button>
+        <button class="dtab" type="button" data-tab="programs">Programs Links</button>
+        <button class="dtab" type="button" data-tab="clients">Client Logos</button>
+        <button class="dtab" type="button" data-tab="inquiries" id="tabBtnInquiries">Inquiries</button>
+        <button class="dtab" type="button" data-tab="settings">Intro Video &amp; Settings</button>
+      </nav>
+      <div class="dash__actions">
+        <a class="btn btn--ghost" href="/#work" target="_blank" rel="noopener">View live site ↗</a>
+        <button class="btn btn--ghost" id="logout" type="button">Log out</button>
+      </div>
+    </header>
+
+    <main class="dash__main">
+      <!-- Global status toast -->
+      <div class="toast" id="toast" hidden></div>
+
+      <!-- ================= TAB 1: BEHANCE-STYLE PORTFOLIO STUDIO ================= -->
+      <div id="tab_portfolio">
+        <!-- Project List / Reorder View -->
+        <section class="card" id="projListView">
+          <div class="card__head">
+            <div>
+              <h2>Portfolio Projects <span class="tag">Behance Studio</span></h2>
+              <p class="muted">Covers keep their exact video or design proportions in an adaptive layout. Click <strong>Reshuffle</strong> anytime (or drag cards / use ↑ ↓) to rearrange the live site.</p>
+            </div>
+            <div class="card__head-actions">
+              <button class="btn btn--ghost" id="btnReshuffleProjects" type="button" title="Randomly reshuffle how portfolio projects are arranged on the live site">
+                <span class="reshuffle-ico" aria-hidden="true">↻</span> Reshuffle
+              </button>
+              <button class="btn btn--primary" id="btnNewProject" type="button">+ New Project</button>
+            </div>
+          </div>
+
+          <div class="plist" id="projList"></div>
+        </section>
+
+        <!-- Behance Project Composer View -->
+        <section class="card composer" id="projComposer" hidden>
+          <div class="composer__bar">
+            <button class="btn btn--ghost" id="btnBackToList" type="button">← Back to projects</button>
+            <div class="composer__bar-right">
+              <span class="composer__status" id="compStatus"></span>
+              <button class="btn btn--primary" id="btnSaveProject" type="button">Save &amp; Publish Project</button>
+            </div>
+          </div>
+
+          <h2 id="compHeading">Create Project</h2>
+
+          <div class="form">
+            <label>Project title *<input id="p_title" placeholder="e.g. Apex Fintech Rebrand & Launch Reel" /></label>
+            <label>Primary service / category
+              <select id="p_category">
+                <option value="Video Editing">Video Editing</option>
+                <option value="Graphic Design">Graphic Design</option>
+                <option value="Branding">Branding</option>
+                <option value="Motion Design">Motion Design</option>
+                <option value="Social Media Management">Social Media Management</option>
+                <option value="Websites">Websites</option>
+                <option value="UI/UX Design">UI/UX Design</option>
+                <option value="Ads Expertise">Ads Expertise</option>
+                <option value="Data Analysis">Data Analysis</option>
+              </select>
+            </label>
+            <label>Client / Brand (optional)<input id="p_client" placeholder="e.g. Apex Global" /></label>
+            <label>Year (optional)<input id="p_year" placeholder="e.g. 2026" /></label>
+            <label>Live / External link (optional)<input id="p_externalUrl" placeholder="https://…" /></label>
+            <label>Extra tags (comma-separated)<input id="p_tags" placeholder="e.g. 3D, Identity, Launch" /></label>
+          </div>
+
+          <label class="full-label">Project summary / overview (optional)
+            <textarea id="p_summary" rows="3" placeholder="Short story or context shown at the top of the project case study…"></textarea>
+          </label>
+
+          <!-- Cover Thumbnail -->
+          <div class="cover-box">
+            <div class="cover-box__thumb" id="pCoverThumb">Auto-uses 1st visual</div>
+            <div class="cover-box__controls">
+              <strong>Project Cover Thumbnail</strong>
+              <p class="muted-sm">Leave blank to automatically use your first image/video block, or upload/paste a custom cover.</p>
+              <div class="vid-row">
+                <input id="p_coverUrl" placeholder="Auto from 1st block — or paste/upload custom cover URL" />
+                <label class="upload">
+                  <span id="lbl_up_cover">Upload cover</span>
+                  <input type="file" id="up_cover" accept="image/*,video/*" />
+                </label>
+                <button class="btn btn--ghost" id="btnClearCover" type="button">Auto</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Behance Canvas: Ordered Media & Text Blocks -->
+          <div class="canvas-head">
+            <div>
+              <h3>Project Canvas <span class="tag">Drag or ↑↓ to reorder</span></h3>
+              <p class="muted-sm">Build your project vertically like Behance — stack images, videos, embeds, and story text in the exact order clients will scroll through them.</p>
+            </div>
+          </div>
+
+          <div class="canvas-tools">
+            <label class="btn btn--primary upload-multi">
+              <span id="lbl_up_blocks">+ Upload Pictures / Videos</span>
+              <input type="file" id="up_blocks" accept="image/*,video/*" multiple />
+            </label>
+            <button class="btn btn--ghost" id="btnAddEmbed" type="button">+ Add Video / Image Link</button>
+            <button class="btn btn--ghost" id="btnAddText" type="button">+ Add Text Block</button>
+          </div>
+
+          <!-- Inline URL adder (toggled by + Add Video / Image Link) -->
+          <div class="url-adder" id="urlAdder" hidden>
+            <input id="inpBlockUrl" placeholder="Paste YouTube, Vimeo, Google Drive, MP4, or image URL…" />
+            <button class="btn btn--primary" id="btnConfirmUrl" type="button">Add to canvas</button>
+            <button class="btn btn--ghost" id="btnCancelUrl" type="button">Cancel</button>
+          </div>
+
+          <div class="bcanvas" id="blockCanvas"></div>
+
+          <div class="composer__foot">
+            <button class="btn btn--ghost" id="btnCancelProject" type="button">Cancel</button>
+            <button class="btn btn--primary" id="btnSaveProjectBottom" type="button">Save &amp; Publish Project</button>
+          </div>
+        </section>
+      </div>
+
+      <!-- ================= TAB 2: PROGRAMS LINKS EDITOR ================= -->
+      <div id="tab_programs" hidden>
+        <section class="card">
+          <div class="card__head">
+            <div>
+              <h2>Programs &amp; Featured Links <span class="tag">Programs section</span></h2>
+              <p class="muted">Add cohorts, trainings, resources, or external landing links that visitors click from the Programs section.</p>
+            </div>
+          </div>
+
+          <h3 id="progFormHeading">Add Program Link</h3>
+          <div class="form">
+            <label>Program title *<input id="pr_title" placeholder="e.g. Video Editing Bootcamp — Cohort 4" /></label>
+            <label>Destination link (URL) *<input id="pr_url" placeholder="https://…" /></label>
+            <label>Badge / Tag (optional)<input id="pr_badge" placeholder="e.g. Cohort · Waitlist Open · Resource" /></label>
+            <label>Button text (optional)<input id="pr_ctaLabel" placeholder="Default: Explore program" /></label>
+          </div>
+
+          <label class="full-label">Short description (optional)
+            <textarea id="pr_description" rows="2" placeholder="One or two lines telling visitors what this program or resource offers…"></textarea>
+          </label>
+
+          <label class="full-label">Optional preview video or banner image
+            <div class="vid-row">
+              <input id="pr_imageUrl" placeholder="Leave blank, or upload/paste MP4, YouTube, Drive, or image URL" />
+              <label class="upload">
+                <span id="lbl_up_prog">Upload media</span>
+                <input type="file" id="up_prog" accept="image/*,video/*" />
+              </label>
+              <button class="btn btn--ghost" id="btnClearProgImg" type="button">Clear</button>
+            </div>
+          </label>
+
+          <div class="save-bar">
+            <button class="btn btn--primary" id="btnSaveProgram" type="button">+ Add Program Link</button>
+            <button class="btn btn--ghost" id="btnCancelProgram" type="button" hidden>Cancel edit</button>
+          </div>
+
+          <h3 style="margin-top: 32px;">Active Program Links</h3>
+          <div class="plist" id="progList"></div>
+
+          <label class="check-row">
+            <input type="checkbox" id="f_hideEmptyPrograms" />
+            <span>Hide the Programs section on the public site when no programs are listed</span>
+          </label>
+        </section>
+      </div>
+
+      <!-- ================= TAB 3: CLIENT LOGOS EDITOR ================= -->
+      <div id="tab_clients" hidden>
+        <section class="card">
+          <div class="card__head">
+            <div>
+              <h2>Client &amp; Partner Logos <span class="tag">Trusted By</span></h2>
+              <p class="muted">Upload company logos (PNG/SVG/WebP with transparent background works best) for the Trusted By strip.</p>
+            </div>
+          </div>
+
+          <h3>Add Client Logo</h3>
+          <div class="form">
+            <label>Client / Brand name *<input id="cl_name" placeholder="e.g. Acme Studio" /></label>
+            <label>Client website (optional)<input id="cl_websiteUrl" placeholder="https://…" /></label>
+          </div>
+
+          <label class="full-label">Logo image (upload or paste URL) *
+            <div class="vid-row">
+              <input id="cl_logoUrl" placeholder="Upload a logo file or paste image URL…" />
+              <label class="upload">
+                <span id="lbl_up_client">Upload logo</span>
+                <input type="file" id="up_client" accept="image/*" />
+              </label>
+              <button class="btn btn--primary" id="btnAddClient" type="button">+ Add Logo</button>
+            </div>
+          </label>
+
+          <h3 style="margin-top: 32px;">Uploaded Logos</h3>
+          <div class="plist" id="clientList"></div>
+
+          <label class="check-row">
+            <input type="checkbox" id="f_hideEmptyClients" />
+            <span>Hide the Trusted By section on the public site when no logos are uploaded</span>
+          </label>
+        </section>
+      </div>
+
+      <!-- ================= TAB 4: CLIENT INQUIRIES INBOX & ALERTS ================= -->
+      <div id="tab_inquiries" hidden>
+        <section class="card" style="margin-bottom: 22px;">
+          <div class="card__head">
+            <div>
+              <h2>Instant Phone &amp; WhatsApp Alerts <span class="tag">100% Free</span></h2>
+              <p class="muted">Get an immediate ring/push alert on your phone and an automatic WhatsApp message on <strong>+2347026719003</strong> the second anyone submits an inquiry.</p>
+            </div>
+          </div>
+
+          <div class="alert-grid">
+            <!-- Channel 1: Instant Phone Push (ntfy) -->
+            <div class="alert-box">
+              <div class="alert-box__head">
+                <strong>1. Phone Push Alert (iPhone &amp; Android)</strong>
+                <label class="check-inline">
+                  <input type="checkbox" id="al_ntfyEnabled" checked />
+                  <span>Enabled</span>
+                </label>
+              </div>
+              <ol class="alert-steps">
+                <li>Install the free <strong>ntfy</strong> app on your phone (<a href="https://apps.apple.com/app/ntfy/id1625396347" target="_blank" rel="noopener">App Store</a> or <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener">Google Play</a> — no account needed).</li>
+                <li>Tap <strong>+</strong> inside the app and paste your private topic code below:</li>
+              </ol>
+              <div class="vid-row">
+                <input id="al_ntfyTopic" readonly placeholder="Generating private topic…" />
+                <button class="btn btn--ghost" id="btnCopyNtfy" type="button">Copy Topic</button>
+              </div>
+            </div>
+
+            <!-- Channel 2: Automatic WhatsApp Alert (+2347026719003) -->
+            <div class="alert-box">
+              <div class="alert-box__head">
+                <strong>2. WhatsApp Message Alert</strong>
+                <a class="btn btn--ghost btn--sm" href="https://wa.me/34644957356?text=I%20allow%20callmebot%20to%20send%20me%20messages" target="_blank" rel="noopener">Open Activation Chat ↗</a>
+              </div>
+              <ol class="alert-steps">
+                <li>Save <strong>+34 644 95 73 56</strong> in your phone contacts, then tap <em>Open Activation Chat ↗</em> above and send the message on WhatsApp.</li>
+                <li>Paste the 6-digit <strong>API Key</strong> CallMeBot replies with below:</li>
+              </ol>
+              <div class="form" style="margin-top: 10px;">
+                <label>Your WhatsApp number<input id="al_whatsappPhone" placeholder="+2347026719003" /></label>
+                <label>CallMeBot API Key<input id="al_callmebotApiKey" placeholder="e.g. 123456" /></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="save-bar" style="margin-top: 18px;">
+            <button class="btn btn--primary" id="btnSaveAlerts" type="button">Save Alert Settings</button>
+            <button class="btn btn--ghost" id="btnTestAlerts" type="button">Send Test Alert to Phone &amp; WhatsApp</button>
+            <span class="msg" id="alertStatusMsg"></span>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card__head">
+            <div>
+              <h2>Project Inquiries <span class="tag">Contact Form</span></h2>
+              <p class="muted">Leads submitted through the Contact brief form on the public website.</p>
+            </div>
+          </div>
+          <div class="plist" id="inquiryList"></div>
+        </section>
+      </div>
+
+      <!-- ================= TAB 5: INTRO VIDEO & SITE SETTINGS ================= -->
+      <div id="tab_settings" hidden>
+        <section class="card">
+          <div class="card__head">
+            <div>
+              <h2>Introduction Video <span class="tag">About section</span></h2>
+              <p class="muted">Add or remove the explainer video shown to clients in the About section. Upload a file (MP4/WebM/MOV) or paste a direct video / YouTube / Vimeo / Google Drive link.</p>
+            </div>
+          </div>
+
+          <div class="vid-row">
+            <input id="f_introVideoUrl" placeholder="Paste video URL (MP4, YouTube, Vimeo, or Google Drive) or click Upload…" />
+            <label class="upload">
+              <span id="lbl_up_intro">Upload video</span>
+              <input type="file" id="up_intro" accept="video/*" />
+            </label>
+            <button class="btn btn--danger" type="button" data-clear="introVideoUrl">Remove video</button>
+          </div>
+
+          <div class="vid-preview" id="preview_intro"></div>
+
+          <label class="check-row">
+            <input type="checkbox" id="f_hideEmptyIntro" />
+            <span>Hide the video frame on the public site when no intro video is set</span>
+          </label>
+        </section>
+
+        <section class="card" style="margin-top: 22px;">
+          <h2>Site settings &amp; Hero video</h2>
+          <p class="muted">Core agency details and the background stage video flowing behind Hero &amp; About.</p>
+
+          <h3>Hero stage video</h3>
+          <div class="vid-row">
+            <input id="f_heroVideoUrl" placeholder="Hero background video URL (mp4 / webm)" />
+            <label class="upload">
+              <span id="lbl_up_hero">Upload video</span>
+              <input type="file" id="up_hero" accept="video/*" />
+            </label>
+            <button class="btn btn--ghost" type="button" data-clear="heroVideoUrl">Remove</button>
+          </div>
+
+          <h3>Brand &amp; contact details</h3>
+          <div class="form">
+            <label>Agency name<input id="f_agencyName" /></label>
+            <label>Tagline<input id="f_tagline" /></label>
+            <label>Email<input id="f_email" type="email" /></label>
+            <label>Phone<input id="f_phone" /></label>
+            <label>WhatsApp<input id="f_whatsapp" /></label>
+            <label>Address<input id="f_address" /></label>
+          </div>
+
+          <div class="save-bar">
+            <button class="btn btn--primary" id="save" type="button">Save all changes</button>
+            <p class="msg" id="msg"></p>
+          </div>
+        </section>
+      </div>
+
+    </main>
+  </div>
+  <script src="/js/admin.js?v=11"></script>
+</body>
+</html>
