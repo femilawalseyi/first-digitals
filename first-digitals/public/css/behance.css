@@ -1,0 +1,891 @@
+/* ============================================================
+   Behance Case Study Viewer + Live In-Project WYSIWYG Builder
+   Shared by Portfolio Modal (public/index.html) & Admin Studio
+   ============================================================ */
+
+/* ---- Case Study Canvas (Viewer & Editor Stage) ---- */
+.bh-stage {
+  --bh-bg: #090404;
+  --bh-fg: #f4eeec;
+  --bh-muted: rgba(244, 238, 236, .68);
+  --bh-line: rgba(255, 255, 255, .12);
+  --bh-gap: 0px;
+  background: var(--bh-bg);
+  color: var(--bh-fg);
+  width: 100%;
+  transition: background-color .25s ease, color .25s ease;
+}
+.bh-stage.is-light-canvas {
+  --bh-fg: #151518;
+  --bh-muted: rgba(21, 21, 24, .66);
+  --bh-line: rgba(21, 21, 24, .13);
+}
+
+.bh-intro {
+  padding: 36px 44px 30px;
+  border-bottom: 1px solid var(--bh-line);
+}
+.bh-intro[hidden] { display: none; }
+.bh-intro__summary {
+  margin: 0;
+  max-width: 76ch;
+  font-size: clamp(16px, 1.85vw, 20px);
+  line-height: 1.66;
+  color: var(--bh-fg);
+  opacity: .9;
+}
+.bh-intro__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.bh-intro__tags span {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--bh-line);
+  color: var(--bh-muted);
+}
+
+.bh-stream {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bh-gap);
+  width: 100%;
+}
+
+/* ---- Individual Case Study Modules ---- */
+.bh-mod {
+  position: relative;
+  width: 100%;
+}
+.bh-mod--bleed {
+  padding-left: 0;
+  padding-right: 0;
+}
+.bh-mod--framed {
+  padding: 18px 44px;
+}
+.bh-mod--compact {
+  padding: 18px 44px;
+  max-width: 780px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.bh-media {
+  position: relative;
+  width: 100%;
+}
+.bh-mod--framed .bh-media,
+.bh-mod--compact .bh-media {
+  border-radius: 14px;
+  overflow: hidden;
+}
+.bh-media img {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.bh-media video {
+  width: 100%;
+  max-height: 82svh;
+  height: auto;
+  object-fit: contain;
+  display: block;
+  margin: 0 auto;
+  background: #000;
+}
+.bh-media--loop video {
+  max-height: none;
+  object-fit: cover;
+}
+
+.bh-embed {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  overflow: hidden;
+}
+.bh-mod--framed .bh-embed,
+.bh-mod--compact .bh-embed {
+  border-radius: 14px;
+}
+.bh-embed iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+
+.bh-caption {
+  padding: 12px 44px 18px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--bh-muted);
+  text-align: center;
+}
+.bh-mod--framed .bh-caption,
+.bh-mod--compact .bh-caption {
+  padding-left: 4px;
+  padding-right: 4px;
+  padding-bottom: 4px;
+}
+
+/* ---- Behance Photo / Video Grid Module ---- */
+.bh-grid {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  width: 100%;
+  gap: var(--grid-gap, 12px);
+}
+.bh-grid--wrap {
+  display: grid;
+  grid-template-columns: repeat(var(--grid-cols, 2), minmax(0, 1fr));
+  gap: var(--grid-gap, 12px);
+}
+.bh-grid__cell {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  background: rgba(0, 0, 0, .2);
+}
+.bh-mod--framed .bh-grid__cell,
+.bh-mod--compact .bh-grid__cell {
+  border-radius: 10px;
+}
+.bh-grid:not(.bh-grid--wrap) .bh-grid__cell {
+  flex: var(--cell-aspect, 1) 1 0%;
+}
+.bh-grid__cell img,
+.bh-grid__cell video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* ---- Behance Rich Text Module ---- */
+.bh-text {
+  padding: 34px 52px;
+  width: 100%;
+}
+.bh-text__inner {
+  max-width: 74ch;
+  margin: 0;
+  color: var(--bh-fg);
+  word-break: break-word;
+}
+.bh-text--center .bh-text__inner { margin-left: auto; margin-right: auto; text-align: center; }
+.bh-text--right .bh-text__inner { margin-left: auto; text-align: right; }
+.bh-text--left .bh-text__inner { text-align: left; }
+
+.bh-text--h1 .bh-text__inner {
+  font-size: clamp(28px, 3.6vw, 44px);
+  font-weight: 800;
+  line-height: 1.14;
+  letter-spacing: -1px;
+}
+.bh-text--h2 .bh-text__inner {
+  font-size: clamp(22px, 2.6vw, 31px);
+  font-weight: 700;
+  line-height: 1.24;
+  letter-spacing: -.5px;
+}
+.bh-text--h3 .bh-text__inner {
+  font-size: clamp(18px, 2vw, 22px);
+  font-weight: 600;
+  line-height: 1.4;
+}
+.bh-text--body .bh-text__inner {
+  font-size: clamp(16px, 1.75vw, 18.5px);
+  font-weight: 400;
+  line-height: 1.74;
+  white-space: pre-line;
+}
+.bh-text--quote .bh-text__inner {
+  font-size: clamp(19px, 2.3vw, 26px);
+  font-weight: 500;
+  font-style: italic;
+  line-height: 1.52;
+  padding-left: 22px;
+  border-left: 3px solid #ff2d1e;
+}
+.bh-text--center.bh-text--quote .bh-text__inner {
+  padding-left: 0;
+  border-left: 0;
+}
+.bh-text__inner a {
+  color: #ff4d3d;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ---- Spacer / Divider Module ---- */
+.bh-spacer {
+  width: 100%;
+  height: var(--sp-h, 48px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 44px;
+}
+.bh-spacer__line {
+  width: 100%;
+  height: 1px;
+  background: var(--bh-line);
+}
+
+/* ============================================================
+   BEHANCE LIVE EDITOR CHROME (Two-Pane Workspace + Hover Bars)
+   ============================================================ */
+.pmodal.is-editing .pmodal__sheet {
+  max-width: 1360px;
+}
+
+.bhe {
+  display: flex;
+  flex-direction: column;
+  background: #0d0707;
+  color: #f4eeec;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, .11);
+}
+.pmodal .bhe {
+  border: 0;
+  border-radius: 0;
+}
+
+/* Top Sticky Editor Action Bar */
+.bhe__topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px 22px;
+  background: rgba(15, 8, 8, .95);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid rgba(255, 255, 255, .1);
+}
+.bhe__topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+.bhe__title-inp {
+  flex: 1;
+  min-width: 160px;
+  background: rgba(255, 255, 255, .05);
+  border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 10px;
+  padding: 9px 13px;
+  color: #fff;
+  font-family: inherit;
+  font-size: 15.5px;
+  font-weight: 700;
+}
+.bhe__title-inp:focus {
+  outline: none;
+  border-color: #ff2d1e;
+  background: rgba(255, 255, 255, .08);
+}
+.bhe__topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.bhe__status {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #7CFFB2;
+  margin-right: 4px;
+}
+.bhe__status.is-busy { color: #ffd479; }
+.bhe__status.is-err { color: #ff7a6e; }
+
+/* Two-Pane Workspace: Live Stage (Left) + Behance Sidebar Dock (Right) */
+.bhe__workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  align-items: start;
+  min-height: 68vh;
+}
+.bhe.is-preview-mode .bhe__workspace {
+  grid-template-columns: minmax(0, 1fr);
+}
+.bhe.is-preview-mode .bhe__dock,
+.bhe.is-preview-mode .bhe-insert,
+.bhe.is-preview-mode .bhe-modbar,
+.bhe.is-preview-mode .bhe-txtbar,
+.bhe.is-preview-mode .bhe-cellbar,
+.bhe.is-preview-mode .bhe-empty {
+  display: none !important;
+}
+
+.bhe__canvas-wrap {
+  min-width: 0;
+  background: #070303;
+  padding: 0;
+  min-height: 68vh;
+}
+
+/* Empty Canvas Drop Prompt */
+.bhe-empty {
+  margin: 36px;
+  padding: 58px 28px;
+  border: 1.5px dashed rgba(255, 255, 255, .22);
+  border-radius: 18px;
+  text-align: center;
+  background: rgba(255, 255, 255, .02);
+}
+.bh-stage.is-light-canvas .bhe-empty {
+  border-color: rgba(20, 20, 24, .22);
+  background: rgba(0, 0, 0, .025);
+}
+.bhe-empty h4 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  font-weight: 700;
+}
+.bhe-empty p {
+  margin: 0 auto 22px;
+  max-width: 46ch;
+  font-size: 14px;
+  color: var(--bh-muted);
+  line-height: 1.55;
+}
+.bhe-empty__btns {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+/* ---- Signature Behance Between-Modules "+ Insert Here" Strip ---- */
+.bhe-insert {
+  position: relative;
+  z-index: 12;
+  height: 26px;
+  margin: -13px 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.bhe-insert--edge {
+  height: 40px;
+  margin: 0;
+}
+.bhe-insert::before {
+  content: '';
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(255, 45, 30, .75), transparent);
+  opacity: 0;
+  transition: opacity .18s ease;
+  pointer-events: none;
+}
+.bhe-insert:hover::before,
+.bhe-insert.is-open::before {
+  opacity: 1;
+}
+.bhe-insert__trigger {
+  position: relative;
+  z-index: 2;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .32);
+  background: #1a0b0b;
+  color: #fff;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transform: scale(.86);
+  transition: opacity .18s ease, transform .18s ease, background .18s ease, border-color .18s ease;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .65);
+}
+.bhe-insert--edge .bhe-insert__trigger {
+  opacity: .78;
+  transform: scale(1);
+}
+.bhe-insert:hover .bhe-insert__trigger,
+.bhe-insert.is-open .bhe-insert__trigger {
+  opacity: 1;
+  transform: scale(1);
+  background: linear-gradient(135deg, #c81e1e, #ff2d1e);
+  border-color: transparent;
+}
+.bhe-insert__menu {
+  position: relative;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(18, 9, 9, .96);
+  border: 1px solid rgba(255, 255, 255, .2);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, .8);
+  backdrop-filter: blur(14px);
+}
+.bhe-insert__menu[hidden] { display: none; }
+.bhe-insert__chip {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, .12);
+  background: rgba(255, 255, 255, .05);
+  color: #fff;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background .15s ease, border-color .15s ease;
+}
+.bhe-insert__chip:hover {
+  background: rgba(255, 45, 30, .25);
+  border-color: rgba(255, 45, 30, .65);
+}
+.bhe-insert__chip input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* ---- Editable Module Hover Outline + Floating Pill Toolbar ---- */
+.bhe .bh-mod {
+  outline: 1.5px solid transparent;
+  outline-offset: -1.5px;
+  transition: outline-color .16s ease;
+}
+.bhe:not(.is-preview-mode) .bh-mod:hover,
+.bhe:not(.is-preview-mode) .bh-mod:focus-within {
+  outline-color: rgba(255, 45, 30, .68);
+}
+
+.bhe-modbar {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  padding: 5px 7px;
+  border-radius: 11px;
+  background: rgba(14, 7, 7, .92);
+  border: 1px solid rgba(255, 255, 255, .18);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .75);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-4px);
+  transition: opacity .16s ease, transform .16s ease;
+}
+.bh-mod:hover > .bhe-modbar,
+.bh-mod:focus-within > .bhe-modbar {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+.bhe-tbtn {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, .12);
+  background: rgba(255, 255, 255, .05);
+  color: #eee;
+  border-radius: 7px;
+  padding: 5px 9px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.bhe-tbtn:hover { background: rgba(255, 255, 255, .15); color: #fff; }
+.bhe-tbtn.is-active {
+  background: linear-gradient(135deg, #c81e1e, #ff2d1e);
+  border-color: transparent;
+  color: #fff;
+}
+.bhe-tbtn--danger { color: #ff8c82; border-color: rgba(255, 90, 80, .28); }
+.bhe-tbtn--danger:hover { background: rgba(220, 38, 38, .35); color: #fff; }
+.bhe-tbtn:disabled { opacity: .35; cursor: default; }
+.bhe-tbtn input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* Grid Cell Mini Controls */
+.bhe-cellbar {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  right: 8px;
+  z-index: 6;
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity .16s ease;
+}
+.bh-grid__cell:hover .bhe-cellbar { opacity: 1; }
+
+/* Inline Caption Input in Editor */
+.bhe-cap-inp {
+  display: block;
+  width: calc(100% - 88px);
+  margin: 8px auto 14px;
+  background: transparent;
+  border: 1px dashed transparent;
+  border-radius: 8px;
+  padding: 6px 10px;
+  color: var(--bh-muted);
+  font-family: inherit;
+  font-size: 13px;
+  text-align: center;
+}
+.bhe-cap-inp:hover,
+.bhe-cap-inp:focus {
+  outline: none;
+  border-color: var(--bh-line);
+  background: rgba(128, 128, 128, .07);
+}
+
+/* Inline Rich Text Toolbar + Editable Region */
+.bhe-txtbar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin: 0 auto 12px;
+  max-width: 74ch;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(14, 7, 7, .92);
+  border: 1px solid rgba(255, 255, 255, .16);
+  width: fit-content;
+}
+.bhe-txtbar select {
+  background: rgba(255, 255, 255, .08);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, .16);
+  border-radius: 6px;
+  padding: 4px 7px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+.bhe-txtbar input[type="color"] {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, .25);
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+.bh-text__editable {
+  outline: none;
+  min-height: 1.5em;
+  border-radius: 8px;
+  padding: 4px 6px;
+  margin: -4px -6px;
+  cursor: text;
+}
+.bh-text__editable:empty::before {
+  content: attr(data-placeholder);
+  opacity: .42;
+  pointer-events: none;
+}
+.bh-text__editable:focus {
+  background: rgba(128, 128, 128, .07);
+}
+
+/* ---- Right Sticky Behance Dock (Add Content / Styles / Settings) ---- */
+.bhe__dock {
+  position: sticky;
+  top: 63px;
+  border-left: 1px solid rgba(255, 255, 255, .1);
+  background: #120909;
+  min-height: 68vh;
+  max-height: calc(100vh - 90px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.bhe__dtabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-bottom: 1px solid rgba(255, 255, 255, .1);
+  background: rgba(0, 0, 0, .25);
+}
+.bhe__dtab {
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 12px 6px;
+  color: rgba(244, 238, 236, .62);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.bhe__dtab:hover { color: #fff; }
+.bhe__dtab.is-active {
+  color: #fff;
+  border-bottom-color: #ff2d1e;
+  background: rgba(255, 45, 30, .08);
+}
+
+.bhe__dpanel {
+  padding: 18px 16px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.bhe__dpanel[hidden] { display: none; }
+.bhe__dlabel {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+  color: rgba(244, 238, 236, .55);
+  margin: 2px 0 0;
+}
+
+/* Behance "Add Content" Big Visual Tiles */
+.bhe-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.bhe-tile {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 16px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, .12);
+  background: rgba(255, 255, 255, .035);
+  color: #f4eeec;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+  transition: background .18s ease, border-color .18s ease, transform .15s ease;
+}
+.bhe-tile:hover {
+  background: rgba(255, 45, 30, .14);
+  border-color: rgba(255, 45, 30, .55);
+  color: #fff;
+  transform: translateY(-1px);
+}
+.bhe-tile__ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, .07);
+  font-size: 15px;
+}
+.bhe-tile input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* Inline Embed URL Prompt in Dock / Stage */
+.bhe-popbox {
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .04);
+  border: 1px solid rgba(255, 255, 255, .14);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bhe-popbox[hidden] { display: none; }
+.bhe-popbox input {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, .16);
+  background: rgba(0, 0, 0, .4);
+  color: #fff;
+  font-family: inherit;
+  font-size: 13px;
+}
+
+/* Styles Tab Controls (Background Swatches + Spacing Slider) */
+.bhe-swatches {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.bhe-swatch {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, .24);
+  cursor: pointer;
+  padding: 0;
+  transition: transform .15s ease, border-color .15s ease;
+}
+.bhe-swatch:hover { transform: scale(1.08); }
+.bhe-swatch.is-active {
+  border-color: #ff2d1e;
+  box-shadow: 0 0 0 2px rgba(255, 45, 30, .4);
+}
+.bhe-color-pick {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, .24);
+  background: none;
+  cursor: pointer;
+}
+
+.bhe-range-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bhe-range-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: #ddd;
+}
+.bhe-range-row input[type="range"] {
+  width: 100%;
+  accent-color: #ff2d1e;
+  cursor: pointer;
+}
+
+/* Settings Fields inside Dock */
+.bhe-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(244, 238, 236, .75);
+}
+.bhe-field input,
+.bhe-field select,
+.bhe-field textarea {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, .15);
+  background: rgba(0, 0, 0, .35);
+  color: #fff;
+  font-family: inherit;
+  font-size: 13px;
+}
+.bhe-field input:focus,
+.bhe-field select:focus,
+.bhe-field textarea:focus {
+  outline: none;
+  border-color: #ff2d1e;
+}
+
+.bhe-cover-card {
+  border: 1px solid rgba(255, 255, 255, .13);
+  border-radius: 12px;
+  padding: 10px;
+  background: rgba(0, 0, 0, .28);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.bhe-cover-preview {
+  width: 100%;
+  max-height: 180px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #000;
+  display: grid;
+  place-items: center;
+  min-height: 90px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, .5);
+}
+.bhe-cover-preview img,
+.bhe-cover-preview video {
+  width: 100%;
+  max-height: 180px;
+  height: auto;
+  object-fit: contain;
+  display: block;
+}
+
+/* Owner Quick Bar on Public Portfolio Section (only rendered if /api/me -> admin: true) */
+.work__owner-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 24px;
+}
+.work__owner-bar[hidden] { display: none; }
+
+@media (max-width: 960px) {
+  .bhe__workspace {
+    grid-template-columns: 1fr;
+  }
+  .bhe__dock {
+    position: static;
+    max-height: none;
+    border-left: 0;
+    border-top: 1px solid rgba(255, 255, 255, .12);
+    order: -1;
+  }
+  .bh-intro { padding: 24px 20px 20px; }
+  .bh-mod--framed, .bh-mod--compact { padding: 12px 18px; }
+  .bh-text { padding: 24px 20px; }
+  .bh-caption { padding: 10px 20px 14px; }
+  .bh-grid:not(.bh-grid--wrap) {
+    flex-wrap: wrap;
+  }
+  .bh-grid:not(.bh-grid--wrap) .bh-grid__cell {
+    flex: 1 1 calc(50% - 8px);
+  }
+}
