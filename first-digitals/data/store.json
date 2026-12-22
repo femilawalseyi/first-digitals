@@ -1,0 +1,26 @@
+{
+  "settings": {
+    "agencyName": "First Digitals",
+    "tagline": "We go Above and Beyond",
+    "heroVideoUrl": "/uploads/hero.mp4",
+    "introVideoUrl": "",
+    "introText": "",
+    "email": "femilawalseyi@gmail.com",
+    "phone": "+2347026719003",
+    "whatsapp": "+2347026719003",
+    "address": ""
+  },
+  "projects": [],
+  "coachVideos": [],
+  "programs": [],
+  "clients": [],
+  "inquiries": [],
+  "spotClaims": [],
+  "alerts": {
+    "ntfyEnabled": true,
+    "ntfyTopic": "",
+    "whatsappPhone": "+2347026719003",
+    "callmebotApiKey": "",
+    "webhookUrl": ""
+  }
+}
