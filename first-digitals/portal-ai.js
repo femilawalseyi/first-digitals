@@ -1,0 +1,287 @@
+'use strict';
+// ============================================================
+// Chat Insight: a small in house helper for the admin.
+// It only ever receives one client's chat messages (text, sender, time).
+// It has no access to settings, other clients, credentials or anything else,
+// it makes no network calls, and clients can never talk to it or see its output.
+// What it does: rephrases each client message into a short plain line for the admin,
+// tags it (request, question, urgent, deadline...), reads the mood, and writes a
+// short digest of the thread (who is waiting, what is still open).
+// ============================================================
+
+// ---------- word lists ----------
+const SHORTHAND = {
+  pls: 'please', plz: 'please', pleasee: 'please', abeg: 'please', u: 'you', ur: 'your', urs: 'yours', r: 'are', y: 'why',
+  thx: 'thanks', thnx: 'thanks', tnx: 'thanks', tks: 'thanks', ty: 'thank you', tysm: 'thank you so much',
+  asap: 'as soon as possible', abt: 'about', bc: 'because', bcos: 'because', bcoz: 'because', coz: 'because', cos: 'because', cuz: 'because',
+  wanna: 'want to', gonna: 'going to', gotta: 'have to', lemme: 'let me', gimme: 'give me', dunno: "don't know",
+  im: "I'm", ive: "I've", dont: "don't", cant: "can't", wont: "won't", didnt: "didn't", doesnt: "doesn't", isnt: "isn't", wasnt: "wasn't", havent: "haven't", hasnt: "hasn't", shouldnt: "shouldn't", couldnt: "couldn't", wouldnt: "wouldn't", thats: "that's", whats: "what's", lets: "let's",
+  nd: 'and', n: 'and', b4: 'before', '2moro': 'tomorrow', '2mrw': 'tomorrow', tmrw: 'tomorrow', tmr: 'tomorrow', '2day': 'today', tdy: 'today', tonite: 'tonight',
+  msg: 'message', msgs: 'messages', vid: 'video', vids: 'videos', pic: 'picture', pics: 'pictures', pix: 'pictures', info: 'information', approx: 'about',
+  k: 'okay', kk: 'okay', ok: 'okay', okk: 'okay', okay: 'okay', ya: 'yes', yh: 'yes', yeah: 'yes', yep: 'yes', yup: 'yes', nah: 'no', nope: 'no',
+  rn: 'right now', atm: 'at the moment', fyi: 'for your information', btw: 'by the way', imo: 'in my opinion', tbh: 'to be honest', idk: "I don't know", np: 'no problem',
+  wk: 'week', wks: 'weeks', hr: 'hour', hrs: 'hours', min: 'minute', mins: 'minutes', sec: 'second', secs: 'seconds', yr: 'year',
+  wat: 'what', wht: 'what', wen: 'when', hw: 'how', cud: 'could', shud: 'should', wud: 'would', gud: 'good', grt: 'great', luv: 'love', ppl: 'people', bro: '', sis: ''
+};
+const FILLER = /\b(lol|lmao|haha+|hehe+|hmm+|umm*|uhh*|erm|you know|kinda|sorta|literally|basically|actually|just)\b/gi;
+const URGENT = /\b(as soon as possible|urgent(ly)?|right now|immediately|asap|quickly|quick|today|tonight|this morning|this evening|now please|rush|emergency|time sensitive)\b/i;
+const DEADLINE = /\b(today|tonight|tomorrow|this (week|weekend|morning|afternoon|evening)|next (week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|end of (the )?(day|week|month)|by (monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|tonight|noon|morning|evening|\d{1,2}(st|nd|rd|th)?( of)?( \w+)?|\d{1,2}(:\d{2})? ?(am|pm))|before (monday|tuesday|wednesday|thursday|friday|saturday|sunday|the weekend|\d{1,2}(st|nd|rd|th)?)|on (monday|tuesday|wednesday|thursday|friday|saturday|sunday)|\d{1,2}[/.]\d{1,2}([/.]\d{2,4})?|(january|february|march|april|may|june|july|august|september|october|november|december) \d{1,2}(st|nd|rd|th)?)\b/i;
+const PAYMENT = /\b(pay|paid|paying|payment|invoice|receipt|transfer|bank|refund|price|pricing|cost|fee|fees|quote|deposit|balance|budget|naira|dollars?|usd|ngn)\b/i;
+const MEETING = /\b(call|meet|meeting|zoom|google meet|gmeet|whatsapp me|phone me|ring me|chat live|hop on|catch up)\b/i;
+const FILES = /\b(link|drive|dropbox|wetransfer|attached|attachment|upload(ed)?|file|files|folder|footage|raw|assets|logo file|brand kit|i sent|i have sent|i've sent|sending you)\b/i;
+const APPROVAL = /\b(approved?|looks? (good|great|perfect)|good to go|go ahead|all good|happy with (it|this|that|them)|perfect as is|no changes)\b/i;
+const THANKS = /\b(thank(s| you)?|appreciate(d)?|grateful|cheers)\b/i;
+const QUESTION_START = /^(what|when|where|why|who|whom|which|how|is|are|am|was|were|do|does|did|can|could|will|would|should|shall|may|might|have|has|any)\b/i;
+const IMPERATIVE = /^(add|change|remove|make|use|put|cut|trim|replace|fix|update|send|move|shorten|lengthen|increase|reduce|lower|raise|swap|include|delete|drop|try|edit|redo|reshoot|recolor|recolour|resize|crop|speed|slow|brighten|darken|boost|mute|insert|keep|switch|tweak|adjust|bring|show|hide|blur|zoom|center|centre|align|rename|export|share|resend|check|let me know|tell me|confirm)\b/i;
+
+const POS = { love: 2, loved: 2, loving: 2, lovely: 2, great: 2, amazing: 3, awesome: 3, perfect: 3, excellent: 3, beautiful: 2, nice: 1, good: 1, happy: 2, glad: 2, impressed: 2, fantastic: 3, brilliant: 3, wonderful: 3, clean: 1, fire: 2, superb: 3, thanks: 1, thank: 1, exactly: 1, cool: 1, best: 2, excited: 2, stunning: 3, solid: 1, smooth: 1, sharp: 1, crisp: 1, wow: 2, incredible: 3, outstanding: 3, satisfied: 2, pleased: 2, helpful: 1, quick: 1, fast: 1, neat: 1, dope: 2, sweet: 1, like: 1, liked: 1, likes: 1, enjoy: 1, enjoyed: 2 };
+const NEG = { bad: -2, poor: -2, wrong: -2, hate: -3, hated: -3, disappointed: -3, disappointing: -3, unhappy: -3, annoyed: -2, annoying: -2, frustrated: -3, frustrating: -3, late: -2, delay: -2, delayed: -2, slow: -1, ugly: -2, terrible: -3, awful: -3, worse: -2, worst: -3, confusing: -1, confused: -1, mistake: -1, mistakes: -1, error: -1, errors: -1, problem: -1, problems: -1, issue: -1, issues: -1, unacceptable: -3, waiting: -1, never: -1, nobody: -2, refund: -2, cancel: -2, angry: -3, upset: -3, sad: -2, worried: -2, concerned: -2, missing: -1, blurry: -1, boring: -2, off: 0, meh: -1, sloppy: -2, rushed: -2, unprofessional: -3, ignored: -3, ghosted: -3 };
+const NEG_PHRASES = [[/\bstill waiting\b/i, -3], [/\bno (reply|response|update)s?\b/i, -3], [/\bnot (what i|what we) (asked|wanted)\b/i, -3], [/\b(too|very) (long|slow|late)\b/i, -2], [/\bnot happy\b/i, -3], [/\bwhat'?s going on\b/i, -2], [/\bany update\b/i, -1]];
+const NEGATORS = /^(not|no|never|don't|dont|isn't|isnt|wasn't|wasnt|didn't|didnt|doesn't|doesnt|hardly|barely|without|aren't|arent)$/i;
+const BOOST = /^(very|really|so|super|extremely|totally|absolutely|truly|too)$/i;
+
+// ---------- text helpers ----------
+function stripEmoji(s) { return s.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, ' '); }
+function expandShorthand(s) {
+  return s.replace(/[A-Za-z0-9']+/g, (w) => {
+    const k = w.toLowerCase().replace(/'/g, '');
+    if (!Object.prototype.hasOwnProperty.call(SHORTHAND, k)) return w;
+    if (/^[A-Z]{2,}$/.test(w) && !['ASAP', 'PLS', 'PLZ', 'THX', 'FYI', 'BTW', 'IDK', 'TBH', 'OK', 'OKK', 'KK'].includes(w)) return w; // keep names like UR or IM in capitals
+    return SHORTHAND[k];
+  });
+}
+function tidy(s) {
+  return s
+    .replace(/\s+/g, ' ')
+    .replace(/([!?.,])\1+/g, '$1')
+    .replace(/(\w)\1{2,}/g, '$1$1')             // sooooo -> soo
+    .replace(/\bsoo\b/gi, 'so').replace(/\bpleasee\b/gi, 'please')
+    .replace(/\s+([,.!?])/g, '$1')
+    .replace(/\bi\b/g, 'I')
+    .trim();
+}
+function cap(s) { s = String(s || '').trim(); return s ? s[0].toUpperCase() + s.slice(1) : s; }
+function endDot(s) { s = String(s || '').trim().replace(/[\s,;:]+$/, ''); return /[.!?]$/.test(s) ? s.replace(/[!]+$/, '.') : s + '.'; }
+function sentences(s) {
+  return s.split(/(?<=[.!?])\s+|\n+|[,;]\s*(?=(?:can|could|would|will|please|kindly|also)\s)|\s+(?:and|but|so)\s+(?=(?:can|could|would)\s+(?:you|we|u)\b)/i)
+    .map((x) => (x || '').trim()).filter((x) => x && /[a-z0-9]/i.test(x) && !/^(can|could|would|will|please|kindly|also|and|but|so)$/i.test(x));
+}
+// first person (client) -> third person, so the admin reads "their logo"
+function swapPronouns(s) {
+  const map = [
+    [/\bI am\b/g, 'they are'], [/\bI'm\b/gi, "they're"], [/\bI was\b/g, 'they were'], [/\bI've\b/gi, "they've"], [/\bI'd\b/gi, "they'd"], [/\bI'll\b/gi, "they'll"],
+    [/\bI\b/g, 'they'], [/\bme\b/gi, 'them'], [/\bmy\b/gi, 'their'], [/\bmine\b/gi, 'theirs'], [/\bmyself\b/gi, 'themselves'],
+    [/\bwe're\b/gi, "they're"], [/\bwe've\b/gi, "they've"], [/\bwe'd\b/gi, "they'd"], [/\bwe'll\b/gi, "they'll"], [/\bwe\b/gi, 'they'], [/\bour\b/gi, 'their'], [/\bours\b/gi, 'theirs'], [/\bus\b/gi, 'them'], [/\bourselves\b/gi, 'themselves']
+  ];
+  let out = s;
+  map.forEach(([re, rep]) => { out = out.replace(re, rep); });
+  return out.replace(/\bthey has\b/g, 'they have').replace(/\bthey does\b/g, 'they do').replace(/\bthey doesn't\b/g, "they don't").replace(/\bthey is\b/g, 'they are').replace(/\bthey wasn't\b/g, "they weren't");
+}
+function stripUrgencyWords(s) {
+  return s.replace(/\b(as soon as possible|asap|urgently|urgent|right now|immediately|quickly|now please)\b/gi, '').replace(/\bplease\b/gi, '').replace(/\bkindly\b/gi, '').replace(/\s{2,}/g, ' ').replace(/\s+([,.!?])/g, '$1').replace(/^[\s,]+|[\s,]+$/g, '');
+}
+function mentions(s) {
+  const out = []; const re = /\b(video|design|week|reel|thumbnail|poster|flyer|banner|logo|post|story|carousel)\s*#?\s*(\d{1,3})\b/gi; let m;
+  while ((m = re.exec(s))) out.push(cap(m[1].toLowerCase()) + ' ' + m[2]);
+  return Array.from(new Set(out)).slice(0, 6);
+}
+
+// ---------- mood ----------
+function moodScore(text) {
+  const t = text.toLowerCase();
+  let score = 0;
+  const words = t.replace(/[^a-z0-9' ]+/g, ' ').split(/\s+/).filter(Boolean);
+  words.forEach((w, i) => {
+    let v = POS[w] || NEG[w] || 0; if (!v) return;
+    const prev = words.slice(Math.max(0, i - 3), i);
+    if (prev.some((p) => NEGATORS.test(p))) v = -v * 0.8;
+    if (prev.length && BOOST.test(prev[prev.length - 1])) v *= 1.5;
+    score += v;
+  });
+  NEG_PHRASES.forEach(([re, v]) => { if (re.test(t)) score += v; });
+  if (/!/.test(text) && score) score *= 1.2;
+  return Math.round(score * 10) / 10;
+}
+function moodLabel(score) {
+  if (score >= 1.5) return 'happy';
+  if (score <= -3) return 'upset';
+  if (score < -0.5) return 'concerned';
+  return 'neutral';
+}
+
+// ---------- one sentence -> one short line ----------
+function rewriteSentence(raw) {
+  let s = raw.replace(/^[\s,;:-]+/, '').trim();
+  s = s.replace(/^(and|also|plus|oh|so|well|ok(ay)?|alright|right)[,\s]+/i, '').trim();
+  if (!s) return null;
+  const isQ = /\?$/.test(s) || QUESTION_START.test(s);
+  let m;
+
+  // polite requests: "can you / could you / would you / can we ..."
+  if ((m = s.match(/^(?:please\s+)?(?:can|could|would|will)\s+(?:you|y'?all|your team|the team|we|i)\s+(?:please\s+|kindly\s+)?(?:help\s+(?:me|us)\s+)?(.+?)\??$/i)) && !/^(be|get it|have it|it be)\b/i.test(m[1]) && !/^(see|know|check if|tell if)\b/i.test(m[1])) {
+    return { kind: 'request', line: 'Asks you to ' + swapPronouns(stripUrgencyWords(m[1])) };
+  }
+  if ((m = s.match(/^(?:please|kindly)\s+(.+)$/i))) return { kind: 'request', line: 'Asks you to ' + swapPronouns(stripUrgencyWords(m[1])) };
+  if ((m = s.match(/^I(?:'d| would)\s+(?:really\s+)?(?:like|love|prefer)\s+(?:it\s+if\s+you\s+(?:could\s+|would\s+|can\s+)?|you\s+to\s+|if\s+you\s+(?:could\s+|would\s+|can\s+)?|to\s+)?(.+)$/i))) {
+    const rest = swapPronouns(stripUrgencyWords(m[1]));
+    return { kind: 'request', line: /you\s+to|if\s+you/i.test(s) ? 'Asks you to ' + rest : 'Would like ' + rest };
+  }
+  if ((m = s.match(/^I\s+(?:really\s+)?(want|need)\s+(?:you\s+to\s+)?(.+)$/i))) {
+    const rest = swapPronouns(stripUrgencyWords(m[2]));
+    return { kind: 'request', line: /you\s+to/i.test(s) ? 'Asks you to ' + rest : (m[1].toLowerCase() === 'need' ? 'Needs ' : 'Wants ') + rest };
+  }
+  if ((m = s.match(/^(?:is it possible|would it be possible|any chance)\s+(?:to|that|you could|we could)?\s*(.+?)\??$/i))) {
+    return { kind: 'request', line: 'Asks if you can ' + swapPronouns(stripUrgencyWords(m[1])) };
+  }
+  if ((m = s.match(/^let'?s\s+(.+)$/i))) return { kind: 'request', line: 'Suggests you ' + swapPronouns(stripUrgencyWords(m[1])) };
+  if (IMPERATIVE.test(s) && !isQ) return { kind: 'request', line: 'Asks you to ' + swapPronouns(stripUrgencyWords(s.charAt(0).toLowerCase() + s.slice(1))) };
+
+  if (isQ) {
+    let q = swapPronouns(stripUrgencyWords(s)).replace(/\?*$/, '?');
+    q = q.charAt(0).toLowerCase() + q.slice(1);
+    return { kind: 'question', line: 'Asks: ' + q };
+  }
+
+  const score = moodScore(s);
+  if (APPROVAL.test(s) && score >= 0) return { kind: 'approval', line: 'Says ' + swapPronouns(s.charAt(0).toLowerCase() + s.slice(1)) };
+  if (/^(thank(s| you)?( so much| a lot| very much)?|appreciate (it|this|you)|cheers|much appreciated)[.!]*$/i.test(s)) return { kind: 'thanks', line: 'Says thank you' };
+  if (/^(okay|ok|alright|noted|sure|got it|cool|fine|great|perfect|yes|no problem|understood|will do)[.!]*$/i.test(s)) return { kind: 'ack', line: 'Acknowledges (' + s.replace(/[.!]+$/, '').toLowerCase() + ')' };
+  if (/^(hi|hello|hey|good (morning|afternoon|evening)|greetings)\b[\s\w,!.]*$/i.test(s) && s.split(/\s+/).length <= 4) return null;
+
+  // statements: report them in the third person
+  let st = swapPronouns(s);
+  st = st.charAt(0).toLowerCase() + st.slice(1);
+  if (/^(still |just |really |now )?[a-z]+ing\b/.test(st) && !/^(nothing|something|everything|anything|morning|evening|thing)\b/.test(st)) return { kind: score < -0.5 ? 'concern' : score >= 1.5 ? 'praise' : 'info', line: 'Says they are ' + st };
+  if (/^they\b/.test(st)) return { kind: score < -0.5 ? 'concern' : score >= 1.5 ? 'praise' : 'info', line: 'Says ' + st };
+  return { kind: score < -0.5 ? 'concern' : score >= 1.5 ? 'praise' : 'info', line: 'Says: ' + st };
+}
+
+// ---------- public: analyse one client message ----------
+function analyzeMessage(msg) {
+  const voice = !!(msg && msg.voiceUrl);
+  const original = String((msg && msg.text) || '');
+  const out = { rephrase: '', tags: [], mood: 'neutral', score: 0, urgent: false, deadline: '', mentions: [] };
+  if (!original.trim()) {
+    if (voice) {
+      const sec = Math.round(msg.voiceSec || 0);
+      out.rephrase = `Sent a voice note${sec ? ` (${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')})` : ''}. Listen to it in the thread.`;
+      out.tags = ['voice'];
+    }
+    return out;
+  }
+  let text = tidy(expandShorthand(stripEmoji(original)));
+  text = text.replace(FILLER, '').replace(/\s{2,}/g, ' ').trim();
+  // greetings and sign offs
+  text = text.replace(/^(hi|hello|hey|hiya|yo|good (morning|afternoon|evening)|dear)\b(\s+[A-Za-z]+){0,3}\s*[,!.]+\s*/i, '').replace(/^(hi|hello|hey|hiya|yo|good (morning|afternoon|evening))\b[\s,!.]*/i, '');
+  // pleasantries carry no action
+  text = text.replace(/(^|[.!?]\s*)(i )?(hope|trust) (you are|you're|you guys are|all is|everything is) (well|good|fine|okay|doing (well|good|great))[^.!?]*[.!?]?/gi, '$1').replace(/(^|[.!?]\s*)how are you( doing| all)?( today)?\?/gi, '$1').trim();
+  const thanked = THANKS.test(text);
+  text = text.replace(/[,.!\s]*(thanks|thank you|cheers|regards|best regards|kind regards)( so much| a lot)?[.!]*\s*$/i, '').trim() || (thanked ? 'thank you' : '');
+
+  out.score = moodScore(original);
+  out.mood = moodLabel(out.score);
+  out.urgent = URGENT.test(original) || (/!{3,}/.test(original) && out.score <= 0);
+  const dl = original.match(DEADLINE); if (dl) out.deadline = dl[0].replace(/\s+/g, ' ').trim();
+  out.mentions = mentions(original);
+
+  const parts = sentences(text).map(rewriteSentence).filter(Boolean);
+  const kinds = new Set(parts.map((p) => p.kind));
+  // most useful lines first: asks, questions, concerns, then the rest
+  const order = { request: 0, question: 1, concern: 2, approval: 3, praise: 4, info: 5, thanks: 6, ack: 7 };
+  const picked = parts.slice().sort((a, b) => order[a.kind] - order[b.kind]).slice(0, 3);
+  let lines = picked.map((p) => endDot(cap(p.line.replace(/\s{2,}/g, ' '))));
+  if (parts.length > 3) lines.push(`Plus ${parts.length - 3} more point${parts.length - 3 > 1 ? 's' : ''} in the full message.`);
+  if (thanked && !kinds.has('thanks') && lines.length) lines.push('Says thank you.');
+  if (!lines.length) lines = [thanked ? 'Says thank you.' : 'Short message, nothing to action.'];
+  if (voice) lines.push('Also sent a voice note.');
+  out.rephrase = lines.join(' ').replace(/\s+\./g, '.').replace(/\.\./g, '.');
+
+  const tags = [];
+  if (kinds.has('request')) tags.push('request');
+  if (kinds.has('question')) tags.push('question');
+  if (out.urgent) tags.push('urgent');
+  if (out.deadline) tags.push('deadline');
+  if (kinds.has('approval') || APPROVAL.test(original)) tags.push('approval');
+  if (kinds.has('concern') || out.mood === 'upset' || out.mood === 'concerned') tags.push('concern');
+  if (kinds.has('praise') || out.mood === 'happy') tags.push('praise');
+  if (PAYMENT.test(original)) tags.push('payment');
+  if (MEETING.test(original)) tags.push('meeting');
+  if (FILES.test(original) || /https?:\/\//i.test(original)) tags.push('files');
+  if (voice) tags.push('voice');
+  out.tags = Array.from(new Set(tags));
+  return out;
+}
+
+// ---------- public: digest of one client's thread ----------
+function ago(ms) {
+  const m = Math.round(ms / 60000);
+  if (m < 60) { const mm = Math.max(m, 1); return `${mm} minute${mm === 1 ? '' : 's'}`; }
+  const h = Math.round(m / 60); if (h < 48) return `${h} hour${h === 1 ? '' : 's'}`;
+  const d = Math.round(h / 24); return `${d} day${d === 1 ? '' : 's'}`;
+}
+const MOOD_WORDS = { happy: 'happy', neutral: 'calm', concerned: 'a little concerned', upset: 'upset' };
+
+function digestThread(messages, firstName, now = Date.now()) {
+  const name = firstName || 'The client';
+  const all = (messages || []).filter((m) => m && (m.text || m.voiceUrl || m.from === 'system'));
+  const client = all.filter((m) => m.from === 'client');
+  const out = { summary: '', needsReply: false, pending: 0, waitingSince: null, waitingFor: '', mood: 'neutral', trend: 'steady', openAsks: [], flags: [], topics: {}, counts: { client: client.length, admin: all.filter((m) => m.from === 'admin').length, voice: client.filter((m) => m.voiceUrl).length } };
+  if (!client.length) { out.summary = `No messages from ${name} yet.`; return out; }
+
+  let lastAdmin = -1;
+  all.forEach((m, i) => { if (m.from === 'admin') lastAdmin = i; });
+  // system notes only need a reply when the client asked to keep working together
+  const pending = all.slice(lastAdmin + 1).filter((m) => m.from === 'client' || (m.from === 'system' && m.kind === 'continue'));
+  const pendingClient = pending.filter((m) => m.from === 'client');
+  out.pending = pending.length;
+  out.needsReply = pending.length > 0;
+  if (pending.length) { out.waitingSince = pending[0].at; out.waitingFor = ago(now - new Date(pending[0].at).getTime()); }
+
+  const analysed = client.map((m) => ({ m, a: analyzeMessage(m) }));
+  analysed.forEach(({ a }) => a.tags.forEach((t) => { out.topics[t] = (out.topics[t] || 0) + 1; }));
+
+  // mood: recent messages weigh more
+  const recent = analysed.slice(-8), earlier = analysed.slice(-16, -8);
+  const avg = (list) => list.length ? list.reduce((n, x) => n + x.a.score, 0) / list.length : 0;
+  const rAvg = avg(recent);
+  out.mood = moodLabel(rAvg * 1.2);
+  if (earlier.length >= 2) { const d = rAvg - avg(earlier); out.trend = d > 0.8 ? 'improving' : d < -0.8 ? 'dropping' : 'steady'; }
+
+  // open asks = requests and questions since your last reply
+  const pendingIds = new Set(pendingClient.map((m) => m.id));
+  analysed.filter(({ m }) => pendingIds.has(m.id)).forEach(({ m, a }) => {
+    if (a.tags.includes('request') || a.tags.includes('question') || a.tags.includes('voice') || a.tags.includes('concern')) out.openAsks.push({ id: m.id, at: m.at, text: a.rephrase, urgent: a.urgent, deadline: a.deadline });
+  });
+  pending.filter((m) => m.from === 'system').forEach((m) => out.openAsks.push({ id: m.id, at: m.at, text: m.text, urgent: false, deadline: '' }));
+
+  const pendAn = analysed.filter(({ m }) => pendingIds.has(m.id)).map((x) => x.a);
+  if (pendAn.some((a) => a.urgent)) out.flags.push('urgent');
+  const dls = pendAn.map((a) => a.deadline).filter(Boolean); if (dls.length) out.flags.push('deadline: ' + dls[dls.length - 1]);
+  if (pendAn.some((a) => a.tags.includes('payment'))) out.flags.push('payment');
+  if (pendAn.some((a) => a.tags.includes('meeting'))) out.flags.push('wants a call');
+  if (pendAn.some((a) => a.tags.includes('voice'))) out.flags.push('voice note to listen to');
+
+  // summary in plain words
+  const bits = [];
+  if (out.needsReply) {
+    bits.push(`${name} has ${pending.length === 1 ? 'one message' : pending.length + ' messages'} waiting for your reply (${out.waitingFor}).`);
+    if (out.openAsks.length) {
+      const main = out.openAsks.find((a) => a.urgent) || out.openAsks.find((a) => /^Asks/.test(a.text)) || out.openAsks[out.openAsks.length - 1];
+      const t = main.text.replace(/\.$/, '');
+      bits.push(`Main point: ${t.charAt(0).toLowerCase() + t.slice(1)}${main.urgent ? ' (marked urgent)' : ''}.`);
+      if (out.openAsks.length > 1) bits.push(`${out.openAsks.length - 1} more open point${out.openAsks.length > 2 ? 's' : ''} below.`);
+    }
+  } else {
+    bits.push(`You are up to date with ${name}.`);
+    const last = analysed[analysed.length - 1];
+    if (last) { const t = last.a.rephrase.replace(/\.$/, ''); bits.push(`Their last message: ${t.charAt(0).toLowerCase() + t.slice(1)}.`); }
+  }
+  bits.push(`Mood lately: ${MOOD_WORDS[out.mood]}${out.trend !== 'steady' ? ', ' + out.trend : ''}.`);
+  const praise = out.topics.praise || 0, concern = out.topics.concern || 0;
+  const pl = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  if (client.length >= 4) bits.push(`Across ${client.length} messages: ${pl(out.topics.request || 0, 'request', 'requests')}, ${pl(out.topics.question || 0, 'question', 'questions')}, ${praise} positive, ${pl(concern, 'with a concern', 'with concerns')}.`);
+  out.summary = bits.join(' ');
+  return out;
+}
+
+module.exports = { analyzeMessage, digestThread, _moodScore: moodScore };
