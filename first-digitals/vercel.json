@@ -1,8 +1,0 @@
-{
-  "rewrites": [
-    { "source": "/", "destination": "/index.html" },
-    { "source": "/video-editing-for-coaches", "destination": "/video-editing-for-coaches/index.html" },
-    { "source": "/video-editing-for-coaches/", "destination": "/video-editing-for-coaches/index.html" },
-    { "source": "/admin", "destination": "/admin.html" }
-  ]
-}
