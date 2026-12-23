@@ -1,0 +1,44 @@
+{
+  "rewrites": [
+    {
+      "source": "/my-project/request",
+      "destination": "/my-project/request.html"
+    },
+    {
+      "source": "/my-project/request/",
+      "destination": "/my-project/request.html"
+    },
+    {
+      "source": "/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/video-editing-for-coaches",
+      "destination": "/video-editing-for-coaches/index.html"
+    },
+    {
+      "source": "/video-editing-for-coaches/",
+      "destination": "/video-editing-for-coaches/index.html"
+    },
+    {
+      "source": "/admin",
+      "destination": "/admin.html"
+    },
+    {
+      "source": "/my-project",
+      "destination": "/my-project/index.html"
+    },
+    {
+      "source": "/my-project/",
+      "destination": "/my-project/index.html"
+    },
+    {
+      "source": "/contract",
+      "destination": "/contract/index.html"
+    },
+    {
+      "source": "/contract/",
+      "destination": "/contract/index.html"
+    }
+  ]
+}
