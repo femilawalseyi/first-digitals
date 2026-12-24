@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>FD Team | First Digitals</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#141213" />
+  <link rel="icon" href="/favicon.ico" sizes="48x48" />
+  <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96x96.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/app/team-apple.png" />
+  <link rel="manifest" href="/team/app.webmanifest" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="FD Team" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <meta name="application-name" content="FD Team" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/chat-files.css?v=1" />
+  <link rel="stylesheet" href="/css/team.css?v=4" />
+</head>
+<body>
+  <div class="tm-bg" aria-hidden="true"></div>
+  <header class="tm-top">
+    <div class="tm-top__brand"><img src="/assets/logo.png?v=33" alt="First Digitals" /><span class="tm-pill">Team</span></div>
+    <div class="tm-top__right" id="tmTopRight"></div>
+  </header>
+  <div class="tm-shell" id="tmShell">
+    <nav class="tm-rail" id="tmRail" hidden></nav>
+    <main class="tm-main" id="tmMain"><div class="tm-loading"><span class="tm-spin"></span></div></main>
+  </div>
+  <nav class="tm-bar" id="tmBar" hidden></nav>
+  <div class="tm-sheet" id="tmSheet" hidden>
+    <div class="tm-sheet__scrim" data-close></div>
+    <div class="tm-sheet__panel" role="dialog" aria-modal="true">
+      <button class="tm-sheet__x" type="button" data-close aria-label="Close"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <div id="tmSheetBody"></div>
+    </div>
+  </div>
+  <div class="tm-toast" id="tmToast" role="status" aria-live="polite" hidden></div>
+  <input type="file" id="tmFile" hidden />
+  <input type="file" id="tmPhoto" accept="image/png,image/jpeg,image/webp" hidden />
+  <script src="/js/chat-files.js?v=1"></script>
+  <script src="/js/fd-app.js?v=3" data-app="team"></script>
+  <script src="/js/team-fx.js?v=1" defer></script>
+  <script src="/js/team-call.js?v=2" defer></script>
+  <script src="/js/team-app.js?v=5" defer></script>
+</body>
+</html>
