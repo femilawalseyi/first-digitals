@@ -587,8 +587,12 @@ module.exports = function mountTeam(app, d) {
     const now = Date.now(); const rows = plan(s, now); const sc = scores(s, rows, now);
     const a = A.answerWorker(q, workerContext(s, w, rows, sc, now), now);
     let out = null;
+    // the answer is what matters: if saving the history fails (GitHub busy), still give the answer
     await mutateStore((st) => { const team = T(st); addThread(team, 'ai:' + w.id, w.id, q); const m = addThread(team, 'ai:' + w.id, 'ai', a.text, a.draft ? { draft: a.draft, clientId: a.clientId || '' } : {}); out = threadView(team, m, w.id);
-      const mine = team.threads.filter((x) => x.thread === 'ai:' + w.id); if (mine.length > 200) { const cut = new Set(mine.slice(0, mine.length - 200).map((x) => x.id)); team.threads = team.threads.filter((x) => !cut.has(x.id)); } });
+      const mine = team.threads.filter((x) => x.thread === 'ai:' + w.id); if (mine.length > 200) { const cut = new Set(mine.slice(0, mine.length - 200).map((x) => x.id)); team.threads = team.threads.filter((x) => !cut.has(x.id)); } }).catch((e) => {
+      console.error('team ai: history not saved:', e.message);
+      out = threadView(T(s), { id: 'tmp' + Date.now().toString(36), thread: 'ai:' + w.id, from: 'ai', text: a.text, at: nowIso(), ...(a.draft ? { draft: a.draft, clientId: a.clientId || '' } : {}) }, w.id);
+    });
     res.json({ ok: true, answer: out });
   }));
 
