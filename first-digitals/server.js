@@ -167,7 +167,7 @@ async function ensureGist() {
   return cachedGistId;
 }
 
-async function readStoreFresh() {
+async function gistReadFresh() {
   if (!GITHUB_TOKEN) {
     try { return normalizeStore(JSON.parse(fs.readFileSync(STORE, 'utf8'))); }
     catch (_) { return normalizeStore(seed); }
@@ -202,19 +202,19 @@ async function readStoreFresh() {
   return JSON.parse(JSON.stringify(parsed));
 }
 
-async function readStore() {
-  if (!GITHUB_TOKEN) return readStoreFresh();
+async function gistRead() {
+  if (!GITHUB_TOKEN) return gistReadFresh();
   if (memStore && (Date.now() - memStoreAt) < 2500) {
     return JSON.parse(JSON.stringify(memStore));
   }
   if (!inflightRead) {
-    inflightRead = readStoreFresh().finally(() => { inflightRead = null; });
+    inflightRead = gistReadFresh().finally(() => { inflightRead = null; });
   }
   const data = await inflightRead;
   return JSON.parse(JSON.stringify(data));
 }
 
-async function saveStoreRaw(nextStore) {
+async function gistSaveRaw(nextStore) {
   const normalized = normalizeStore(nextStore);
   if (!GITHUB_TOKEN) {
     fs.writeFileSync(STORE, JSON.stringify(normalized, null, 2));
@@ -236,15 +236,61 @@ async function saveStoreRaw(nextStore) {
   return normalized;
 }
 
-function mutateStore(mutator) {
+function gistMutate(mutator) {
   const op = writeChain.then(async () => {
-    const current = await readStoreFresh();
+    const current = await gistReadFresh();
     const result = await mutator(current);
-    await saveStoreRaw(current);
+    await gistSaveRaw(current);
     return result;
   });
   writeChain = op.catch(() => {});
   return op;
+}
+
+// ============================================================
+// DATABASE (Supabase / any Postgres): used when DATABASE_URL is set in Vercel.
+// No hourly save limit, saves never overwrite each other. On first start everything is copied over from the
+// GitHub Gist automatically, and a backup copy is still written to the Gist every few hours.
+// Remove DATABASE_URL to go back to the Gist (it holds the latest backup copy).
+// ============================================================
+const DATABASE_URL = cleanDbUrl(process.env.DATABASE_URL || process.env.SUPABASE_DB_URL || process.env.POSTGRES_URL || '');
+function cleanDbUrl(v) { return String(v || '').trim().replace(/^DATABASE_URL\s*=\s*/i, '').replace(/^['"]|['"]$/g, '').trim(); }
+const GIST_BACKUP_MS = 2 * 60 * 60 * 1000;
+let db = null;
+if (DATABASE_URL) {
+  db = require('./store-db.js').createDbStore({
+    url: DATABASE_URL,
+    normalize: normalizeStore,
+    seed: () => gistReadFresh(), // the Gist (or the local file when there is no GitHub token)
+    afterSave: async (d) => {
+      if (!GITHUB_TOKEN || !(await d.claim('gist-backup', GIST_BACKUP_MS))) return;
+      try { await gistSaveRaw(d.current()); } catch (e) { console.error('GitHub backup copy skipped:', e.message); }
+    }
+  });
+}
+function dbFriendly(e) {
+  if (!e || e.status) return e;
+  const m = String(e.message || '');
+  let msg = 'Could not reach the database. ';
+  if (/password authentication failed|SASL|28P01/i.test(m)) msg += 'The database password in DATABASE_URL is wrong. Copy the connection string again from Supabase and put your password in it.';
+  else if (/ENOTFOUND|EAI_AGAIN|getaddrinfo/i.test(m)) msg += 'The address in DATABASE_URL was not found. Copy the "Transaction pooler" string from Supabase again.';
+  else if (/Tenant or user not found/i.test(m)) msg += 'The user name in DATABASE_URL does not match the project. Copy the "Transaction pooler" string from Supabase again.';
+  else if (/timeout|ETIMEDOUT|ECONNREFUSED|ECONNRESET/i.test(m)) msg += 'It did not answer in time (if the Supabase project is paused, open supabase.com and press Restore). Please try again shortly.';
+  else msg += m.slice(0, 160);
+  const x = new Error(msg); x.status = 503; x.cause = e; return x;
+}
+async function readStoreFresh() {
+  if (!db) return gistReadFresh();
+  try { return await db.read(); } catch (e) { throw dbFriendly(e); }
+}
+async function readStore() {
+  if (!db) return gistRead();
+  if (Date.now() - db.lastSyncAt() < 1500) return db.current(); // checked a moment ago: use the copy in memory
+  return readStoreFresh();
+}
+async function mutateStore(mutator) {
+  if (!db) return gistMutate(mutator);
+  try { return await db.mutate(mutator); } catch (e) { throw dbFriendly(e); }
 }
 
 // ============================================================
@@ -337,14 +383,24 @@ app.use(express.urlencoded({ extended: true }));
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch((err) => {
   console.error(err);
-  res.status(err && err.ghLimit ? 503 : 500).json({ error: err.message || 'Server error' });
+  res.status(err && (err.ghLimit || err.status === 503) ? 503 : 500).json({ error: err.message || 'Server error' });
 });
 
 // ---- public API ----
 app.get('/api/health', (req, res) => res.json({
   ok: true,
-  storage: GITHUB_TOKEN ? 'github-gist' : (STORAGE_ROOT ? 'volume' : 'local'),
+  storage: db ? 'database' : GITHUB_TOKEN ? 'github-gist' : (STORAGE_ROOT ? 'volume' : 'local'),
   media: HAS_CLOUDINARY ? 'cloudinary' : 'local'
+}));
+
+// a quick check that the database is connected (safe to open: shows counts only, no data)
+app.get('/api/health/storage', wrap(async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  if (!db) return res.json({ ok: true, storage: GITHUB_TOKEN ? 'github-gist' : 'local', note: 'DATABASE_URL is not set, so the GitHub Gist is used.' });
+  try {
+    const st = await db.status(); const bak = GITHUB_TOKEN ? await db.metaGet('gist-backup') : null;
+    res.json({ ok: true, storage: 'database', rows: st.rows, sizeKB: Math.round(st.tableBytes / 1024), savesSinceStart: st.saves, copiedFromGistAt: st.migratedAt || undefined, lastGithubBackup: bak ? new Date(Number(bak.n)).toISOString() : 'not yet' });
+  } catch (e) { const f = dbFriendly(e); res.status(503).json({ ok: false, storage: 'database', error: f.message }); }
 }));
 
 app.get('/api/settings', wrap(async (req, res) => {

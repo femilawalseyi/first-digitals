@@ -68,7 +68,7 @@ module.exports = function mountTeamHr(app, d, I) {
     Object.values(team.projects || {}).forEach((p) => { Object.keys(p.skills || {}).forEach((k) => { if (!skill || k === skill) p.skills[k] = (p.skills[k] || []).filter((x) => x !== wid); }); });
     Object.values(team.items || {}).forEach((m) => { if (m && Array.isArray(m.assignees) && (!skill || m.skill === skill || !m.skill)) m.assignees = m.assignees.filter((x) => x !== wid); });
   }
-  async function applyCase(s, c, by, letterText, req) {
+  async function applyCase(s, c, by, letterText, req, after) {
     const team = T(s); const hr = HR(s); const w = team.workers.find((x) => x.id === c.workerId);
     if (!w) throw new Error('That person is no longer in the team.');
     if (letterText) c.letter = cleanText(letterText, 12000);
@@ -107,11 +107,19 @@ module.exports = function mountTeamHr(app, d, I) {
       hr.pay.push({ id: newId(), workerId: w.id, kind: 'dubai', year: c.year, rank: c.rank, at: nowIso(), by });
       addEvent(hr, w.id, 'dubai', 'You won the Dubai trip!', R.dubaiNote(w, c.rank, c.year));
     }
-    for (const m of mail) {
-      if (!m.to) continue;
-      try { await X().mailTo(s, m.to, { subject: m.subject, kicker: 'FIRST DIGITALS TEAM', title: m.title, lines: m.lines }); c.emailed = true; } catch (e) { c.emailError = e.message; }
-    }
-    pushWorkers([w.id], { title: c.kind === 'termination' ? 'A letter from First Digitals' : c.title, body: c.kind === 'termination' ? 'Please check your email.' : (c.reason || '').slice(0, 120), url: '/team/' }).catch(() => {});
+    // email + phone alert go out right AFTER the decision is saved (never while the save is held), exactly once
+    const pushMsg = { title: c.kind === 'termination' ? 'A letter from First Digitals' : c.title, body: c.kind === 'termination' ? 'Please check your email.' : (c.reason || '').slice(0, 120), url: '/team/' };
+    const send = async () => {
+      let emailed = false; let emailError = '';
+      for (const m of mail) {
+        if (!m.to) continue;
+        try { await X().mailTo(s, m.to, { subject: m.subject, kicker: 'FIRST DIGITALS TEAM', title: m.title, lines: m.lines }); emailed = true; } catch (e) { emailError = e.message; }
+      }
+      pushWorkers([w.id], pushMsg).catch(() => {});
+      if (!after) { if (emailed) c.emailed = true; if (emailError) c.emailError = emailError; return; }
+      if (emailed || emailError) await mutateStore((st) => { const cc = HR(st).cases.find((x) => x.id === c.id); if (cc) { if (emailed) cc.emailed = true; if (emailError) cc.emailError = emailError; } }).catch(() => {});
+    };
+    if (after) after.push(send); else await send();
   }
 
   // ---------- scoring windows (for the monthly review) ----------
@@ -451,14 +459,16 @@ module.exports = function mountTeamHr(app, d, I) {
   }));
   app.post('/api/team/hr/cases/:id/:act', requireWorker(async (req, res) => {
     if (!['approve', 'dismiss'].includes(req.params.act)) return res.status(404).json({ error: 'Not found.' });
-    let err = ''; let c = null;
+    let err = ''; let c = null; const after = [];
     await mutateStore(async (s) => {
+      after.length = 0;
       const team = T(s); c = HR(s).cases.find((x) => x.id === req.params.id);
       if (!c || c.status !== 'draft') { err = 'This was already decided.'; return; }
       if (!canHrApprove(team, c, req.w)) { err = 'HR can approve warnings only. The admin decides the rest.'; return; }
       if (req.params.act === 'dismiss') { c.status = 'dismissed'; c.decidedAt = nowIso(); c.decidedBy = req.w.name + ' (HR)'; c.note = clean((req.body || {}).note, 300); return; }
-      await applyCase(s, c, req.w.name + ' (HR)', (req.body || {}).letter, req);
+      await applyCase(s, c, req.w.name + ' (HR)', (req.body || {}).letter, req, after);
     });
+    for (const f of after) await f();
     if (err) return res.status(400).json({ error: err });
     res.json({ ok: true });
   }));
@@ -497,13 +507,15 @@ module.exports = function mountTeamHr(app, d, I) {
   app.get('/api/team-admin/hr/meetings/:id', requireAuth, wrap(async (req, res) => { const s = await readStore(); const m = HR(s).meetings.find((x) => x.id === req.params.id); if (!m) return res.status(404).json({ error: 'Not found.' }); res.json({ meeting: m }); }));
   app.post('/api/team-admin/hr/cases/:id/:act', requireAuth, wrap(async (req, res) => {
     if (!['approve', 'dismiss'].includes(req.params.act)) return res.status(404).json({ error: 'Not found.' });
-    let err = '';
+    let err = ''; const after = [];
     await mutateStore(async (s) => {
+      after.length = 0;
       const c = HR(s).cases.find((x) => x.id === req.params.id);
       if (!c || c.status !== 'draft') { err = 'This was already decided.'; return; }
       if (req.params.act === 'dismiss') { c.status = 'dismissed'; c.decidedAt = nowIso(); c.decidedBy = 'Admin'; c.note = clean((req.body || {}).note, 300); return; }
-      await applyCase(s, c, 'Admin', (req.body || {}).letter, req);
+      await applyCase(s, c, 'Admin', (req.body || {}).letter, req, after);
     });
+    for (const f of after) await f();
     if (err) return res.status(400).json({ error: err });
     res.json({ ok: true, ...adminHr(await readStore()) });
   }));
