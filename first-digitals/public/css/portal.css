@@ -691,3 +691,44 @@ html, body { overflow-x: clip; }
 .pt-proj.is-on span { color: var(--text); }
 .pt-proj__n { position: absolute; top: -6px; right: -6px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; display: grid; place-items: center; font: 800 11px Inter, system-ui, sans-serif; font-style: normal; background: var(--warn); color: #1b1200; }
 .pt-projs .pt-proj:active { transform: scale(.97); }
+
+/* ---------- Task 39: tab icons, chat tools, phone app layout ---------- */
+.pt-tab__ic { display: inline-grid; place-items: center; }
+.pt-tab__ic svg { width: 17px; height: 17px; }
+.pt-chat__tools { display: flex; align-items: center; gap: 8px; }
+.pt-lookbtn { width: 34px; height: 34px; border-radius: 11px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); display: grid; place-items: center; cursor: pointer; transition: background .15s, border-color .15s; }
+.pt-lookbtn:hover { border-color: color-mix(in srgb, var(--accent) 50%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.pt-chat__bar { gap: 10px; }
+
+@media (max-width: 640px) {
+  /* floating bottom tab bar, always in reach */
+  .pt-tabs { position: fixed; top: auto; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 40; width: auto; margin: 0; padding: 6px; gap: 4px; border-radius: 22px;
+    background: rgba(18, 14, 12, .92); border-color: rgba(255, 255, 255, .1); box-shadow: 0 18px 44px rgba(0, 0, 0, .55), 0 0 0 1px rgba(0, 0, 0, .4); }
+  .pt-tab { flex: 1; flex-direction: column; gap: 3px; padding: 8px 2px 7px; font-size: 11px; border-radius: 16px; min-width: 0; }
+  .pt-tab__ic svg { width: 21px; height: 21px; }
+  .pt-tab__l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .pt-tab__dot { position: absolute; top: 3px; left: calc(50% + 6px); min-width: 17px; height: 17px; font-size: 10px; box-shadow: 0 0 0 2px #120e0c; }
+  .pt-main { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  body.pt-has-bar .pt-toast { bottom: calc(96px + env(safe-area-inset-bottom)); }
+  body.pt-has-bar .fa-pill { bottom: calc(92px + env(safe-area-inset-bottom)) !important; }
+  body.pt-has-bar .fa-card { bottom: calc(92px + env(safe-area-inset-bottom)) !important; }
+
+  /* the big welcome card lives on the Roadmap page; other pages get the screen */
+  body.pt-has-bar:not(.pt-on-roadmap) .pt-hero,
+  body.pt-has-bar:not(.pt-on-roadmap) .pt-pwnote,
+  body.pt-has-bar:not(.pt-on-roadmap) .pt-next { display: none; }
+
+  /* tighter progress card */
+  .pt-hero__progress { padding: 14px 16px; gap: 14px; }
+  .pt-ring { width: 84px; height: 84px; }
+  .pt-ring__val strong { font-size: 20px; }
+  .pt-ring__val span { font-size: 10.5px; margin-top: 2px; }
+  .pt-tiles { gap: 8px; }
+  .pt-tile { padding: 9px 11px; }
+  .pt-tile strong { font-size: 17px; }
+  .pt-tile small { font-size: 10.5px; margin-bottom: 2px; }
+
+  /* Messages is a full screen chat */
+  body.pt-on-messages .pt-chat { height: calc(100vh - 58px - 110px - env(safe-area-inset-bottom)); height: calc(100dvh - 58px - 110px - env(safe-area-inset-bottom)); }
+  body.pt-on-messages .pt-main { padding-top: 8px; }
+}

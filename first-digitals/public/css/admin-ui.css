@@ -321,3 +321,21 @@ body.has-fs .card { border-color: var(--fs-line); }
 #dash .pa-proj small { font-size: 11.5px; color: rgba(255,255,255,.6); white-space: nowrap; }
 #dash .pa-proj.is-on { border-color: rgba(255,80,60,.7); background: rgba(160,20,30,.22); }
 #dash .pa-proj--add { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: rgba(255,255,255,.8); border-style: dashed; }
+
+/* ---------- phones: keep every screen inside the phone frame ---------- */
+@media (max-width: 760px) {
+  body.has-fs { overflow-x: hidden; }
+  #dash, body.has-fs .dash__main { min-width: 0; max-width: 100vw; }
+  body.has-fs .dash__main { overflow-wrap: anywhere; }
+  body.has-fs .dash__main :is(img, video, iframe, canvas) { max-width: 100%; }
+  body.has-fs .dash__main :is(input, select, textarea) { max-width: 100%; }
+  body.has-fs .dash__main pre { white-space: pre-wrap; }
+  body.has-fs .dash__main table { display: block; max-width: 100%; overflow-x: auto; }
+  body.has-fs .dash__main code { overflow-wrap: anywhere; }
+  .prow__meta > * { min-width: 0; overflow-wrap: anywhere; }
+  .prow__meta { overflow-wrap: anywhere; }
+  body.has-fs :is(.ta-feed, .ta-needs, .ta-person, .ta-skrow, .ta-grid, .ta-two, .ta-pc, .ta-chats, .tah-kv, .fdca-grid, .fdca-secs, .fdca-sec, .fdca-dl, #dash .pa-rows, #dash .pa-inbox, #dash .pa-item__main, .form, .alert-grid) > * { min-width: 0; }
+  body.has-fs :is(.ta-chip, .ta-row) { max-width: 100%; }
+  body.has-fs .ta-chip { white-space: normal; min-width: 0; }
+  body.has-fs .dash__main :is(ul, ol) li { min-width: 0; }
+}

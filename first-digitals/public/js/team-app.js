@@ -191,18 +191,21 @@
     if (navigator.setAppBadge) { try { n ? navigator.setAppBadge(n) : navigator.clearAppBadge(); } catch (_) {} }
   }
   ['#tmBar', '#tmRail'].forEach(function (s) { $(s).addEventListener('click', function (e) { var b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); }); });
+  var PALETTE = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7H16a5 5 0 0 0 5-5c0-4-4-7.2-9-7.2z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7.2" r="1.2"/><circle cx="15" cy="7.5" r="1.2"/></svg>';
   function renderTop() {
     var me = state.me;
+    if (window.FDLook) FDLook.fromAccount(me.look);
     $('#tmTopRight').innerHTML = '<button class="tm-me" type="button" id="meBtn">' + av(me.name, me.avatar, 'tm-av--sm') + '<span class="tm-me__name">' + esc(first(me.name)) + '</span></button>' +
       '<div class="tm-menu" id="meMenu" hidden><button data-m="profile">' + ic('user', 18) + 'My profile</button><button data-m="pay">' + ic('star', 18) + 'Pay and rewards</button><button data-m="meetings">' + ic('team', 18) + 'Meetings</button><button data-m="policy">' + ic('book', 18) + 'Employee policy</button>' +
       (state.me.hr ? '<button data-m="leave">' + ic('cal', 18) + 'Set leave or holiday</button>' : '') +
+      (window.FDLook ? '<button data-m="look">' + PALETTE + 'Appearance</button>' : '') +
       (window.FDApp ? '<button data-m="app">' + ic('bell', 18) + 'App and notifications</button>' : '') + '<hr /><button data-m="logout">' + ic('out', 18) + 'Log out</button></div>';
     var menu = $('#meMenu');
     $('#meBtn').onclick = function (e) { e.stopPropagation(); menu.hidden = !menu.hidden; };
     menu.onclick = function (e) {
       var b = e.target.closest('[data-m]'); if (!b) return; menu.hidden = true;
       var m = b.dataset.m;
-      if (m === 'profile') openProfile(); if (m === 'pay') openPay(); if (m === 'meetings') openMeetings(); if (m === 'policy') openPolicy(); if (m === 'leave') openLeave(); if (m === 'app') FDApp.openSettings(); if (m === 'logout') logout();
+      if (m === 'profile') openProfile(); if (m === 'pay') openPay(); if (m === 'meetings') openMeetings(); if (m === 'policy') openPolicy(); if (m === 'leave') openLeave(); if (m === 'app') FDApp.openSettings(); if (m === 'look' && window.FDLook) FDLook.open(); if (m === 'logout') logout();
     };
   }
   document.addEventListener('click', function (e) { var m = $('#meMenu'); if (m && !m.hidden && !e.target.closest('#meMenu')) m.hidden = true; });
@@ -517,7 +520,7 @@
     th.innerHTML = '<div class="tm-thread__bar"><button class="tm-thread__back" id="thBack" aria-label="Back">' + ic('back', 22) + '</button>' +
       (isDm ? personAv(P) + '<div class="tm-grow" style="min-width:0"><div class="tm-h2 tm-ell">' + esc(P.name) + (P.hr ? ' <span class="tm-chip" style="padding:1px 6px;font-size:10px">HR</span>' : '') + '</div><div class="tm-in__meta tm-ell">' + ic('lock', 12) + ' Private chat</div></div>'
         : isTeam ? '<span class="tm-av" style="background:var(--red-grad)">' + ic('team', 18) + '</span><div class="tm-grow"><div class="tm-h2">Team chat</div><div class="tm-in__meta">' + (state.data.team || []).length + ' people</div></div><div class="tm-stack">' + (state.data.team || []).slice(0, 5).map(function (w) { return av(w.name, w.avatar); }).join('') + '</div>'
-        : av(c.name, c.avatar, 'tm-av--c' + (c.golden ? ' tm-av--gold' : '')) + '<div class="tm-grow" style="min-width:0"><div class="tm-h2 tm-ell">' + esc(c.name) + '</div><div class="tm-in__meta tm-ell">' + esc(data.projects.map(function (p) { return p.title; }).join(' · ')) + '</div></div>') + '</div>' +
+        : av(c.name, c.avatar, 'tm-av--c' + (c.golden ? ' tm-av--gold' : '')) + '<div class="tm-grow" style="min-width:0"><div class="tm-h2 tm-ell">' + esc(c.name) + '</div><div class="tm-in__meta tm-ell">' + esc(data.projects.map(function (p) { return p.title; }).join(' · ')) + '</div></div>') + (window.FDLook ? '<button type="button" class="tm-lookbtn" data-fd-look title="Chat colour and pattern" aria-label="Chat colour and pattern">' + PALETTE + '</button>' : '') + '</div>' +
       (isDm ? '<div class="tm-thread__note tm-thread__note--dm">' + ic('lock', 14) + '<span>Only you and ' + esc(first(P.name)) + ' see this chat. The FD AI reads it to help the work along and keep things respectful.</span></div><div id="needBox" class="tm-needwrap"></div>'
         : isTeam ? '' : '<div class="tm-thread__note">' + ic('eye', 14) + '<span>The client sees every reply as <b>First Digitals</b>. Your name stays inside the team.</span></div><div id="forBox"></div>') +
       '<div class="tm-list" id="mlist"></div>' +
@@ -529,7 +532,7 @@
     var ta = $('#cText'), file = null;
     if (draft) { ta.value = draft; setTimeout(function () { ta.focus(); }, 50); }
     var grow = function () { ta.style.height = 'auto'; ta.style.height = Math.min(150, ta.scrollHeight) + 'px'; }; ta.addEventListener('input', grow); grow();
-    ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && window.matchMedia('(min-width: 960px)').matches) { e.preventDefault(); $('#cmp').requestSubmit(); } });
+    ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && (window.matchMedia('(min-width: 960px)').matches || (window.FDLook && FDLook.enterSends()))) { e.preventDefault(); $('#cmp').requestSubmit(); } });
     $('#cAttach').onclick = function () { var fin = $('#tmFile'); fin.accept = FDFiles.ACCEPT; fin.value = ''; fin.onchange = function () { var f = fin.files[0]; if (!f) return; var e = FDFiles.check(f); if (e) return toast(e, true); file = f; $('#chipbox').innerHTML = FDFiles.chip(f); }; fin.click(); };
     $('#chipbox').onclick = function (e) { if (e.target.closest('[data-fdf-remove]')) { file = null; $('#chipbox').innerHTML = ''; } };
     var sg = $('#sgDraft'); if (sg) sg.onclick = async function () {

@@ -34,6 +34,28 @@
     check: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
     chev: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>'
   };
+  function svg(d, w) { return '<svg viewBox="0 0 24 24" width="' + (w || 18) + '" height="' + (w || 18) + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>'; }
+  var GI = {
+    home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/><path d="M10 19.5v-5h4v5"/>',
+    people: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.8c1.7.8 2.7 2.5 3 5.2"/>',
+    work: '<rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M8.5 7V5.5A1.5 1.5 0 0 1 10 4h4a1.5 1.5 0 0 1 1.5 1.5V7M3 12.5h18"/>',
+    talk: '<path d="M4 5.5h16v10H9l-5 4z"/><path d="M8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01"/>',
+    hr: '<path d="M12 3 4.5 6v5.5c0 4.6 3.1 8 7.5 9.5 4.4-1.5 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2.2 2.2L15.5 10"/>',
+    ext: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+    refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/>',
+    layers: '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>',
+    clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+    spark: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1-4 4-6 7.5-6s6.5 2 7.5 6"/>',
+    star: '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/>',
+    shield: '<path d="M12 3 4.5 6v5.5c0 4.6 3.1 8 7.5 9.5 4.4-1.5 7.5-4.9 7.5-9.5V6z"/>',
+    inbox: '<path d="M3 13.5 5.5 5h13l2.5 8.5V19H3z"/><path d="M3 13.5h5l1.5 2.5h5l1.5-2.5h5"/>',
+    video: '<rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="m16 10.5 5-3v9l-5-3"/>',
+    chat: '<path d="M4 5.5h16v10H9l-5 4z"/>',
+    ok: '<circle cx="12" cy="12" r="8.5"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
+    arrow: '<path d="m9 6 6 6-6 6"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>'
+  };
 
   // ---------- styles ----------
   function injectStyles() {
@@ -78,7 +100,95 @@
       '.ta-empty{color:var(--ta-m);text-align:center;padding:24px;font-size:14px}',
       '.ta-toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:999;padding:11px 16px;border-radius:12px;background:#f5efe8;color:#161213;font:700 14px var(--font);box-shadow:0 14px 40px rgba(0,0,0,.5)}.ta-toast.is-bad{background:#ff8a7d}',
       '.ta-modal{position:fixed;inset:0;z-index:900;display:grid;place-items:center;background:rgba(0,0,0,.6);backdrop-filter:blur(4px)}.ta-modal__p{width:min(520px,calc(100% - 24px));max-height:calc(100vh - 40px);overflow-y:auto;background:#1a1213;border:1px solid var(--ta-l);border-radius:20px;padding:22px;position:relative}.ta-modal__p h3{margin:0 0 6px;font-size:19px}.ta-x{position:absolute;right:12px;top:12px;width:34px;height:34px;border-radius:50%;border:0;background:var(--ta-p2);color:#fff;cursor:pointer;font-size:18px}',
-      '@media(max-width:640px){.ta-card{padding:14px}.ta-head h2{font-size:22px}}'
+      '@media(max-width:640px){.ta-card{padding:14px}.ta-head h2{font-size:22px}}',
+      /* phone fit: nothing may push past the screen edge */
+      '.ta-two>*,.ta-grid>*,.ta-pc>*,.ta-chats>*,.ta-skrow>*,.ta-card,.ta-person{min-width:0}.ta-in{min-width:0;max-width:100%}',
+      '.ta-pc{grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr))}',
+      '.ta-linkbox{min-width:0}.ta-linkbox code{flex:1;min-width:0;overflow-wrap:anywhere;word-break:break-all}',
+      '@media(max-width:640px){.ta-body,.ta-card{overflow-wrap:anywhere}.ta-row{min-width:0}.ta-body img,.ta-body video,.ta-body iframe{max-width:100%}.ta-body pre,.ta-body table{max-width:100%;overflow-x:auto}}',
+      '#tab_team{--ta-p:rgba(255,255,255,.032);--ta-p2:rgba(255,255,255,.07);--ta-l:rgba(255,255,255,.085)}',
+      '.ta-grid--old{display:none!important}',
+      '.ta-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:2px 0 14px}',
+      '.ta-top h2{margin:0;font-size:28px;font-weight:800;letter-spacing:-.03em;line-height:1.1}',
+      '.ta-pulse{margin:6px 0 0;display:flex;align-items:center;gap:8px;color:var(--ta-m);font-size:13px;font-weight:600}',
+      '.ta-pulse i{width:8px;height:8px;border-radius:50%;background:var(--ta-ok);box-shadow:0 0 0 4px rgba(95,216,150,.15);flex:none}',
+      '.ta-pulse.is-wait i{background:var(--ta-w);box-shadow:0 0 0 4px rgba(255,207,92,.15)}',
+      '.ta-pulse.is-late i{background:var(--ta-b);box-shadow:0 0 0 4px rgba(255,110,95,.18);animation:taBeat 1.6s ease-in-out infinite}',
+      '@keyframes taBeat{50%{box-shadow:0 0 0 7px rgba(255,110,95,0)}}',
+      '.ta-top__a{display:flex;gap:8px;flex:none}',
+      '.ta-ibtn{height:40px;min-width:40px;padding:0 11px;border-radius:12px;border:1px solid var(--ta-l);background:var(--ta-p);color:#f1e6e3;display:inline-flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;font:700 13px var(--font);text-decoration:none;transition:background .15s,border-color .15s}',
+      '.ta-ibtn:hover{background:var(--ta-p2);border-color:rgba(255,255,255,.16)}',
+      '.ta-ibtn.is-spin svg{animation:taSpin .8s linear infinite}@keyframes taSpin{to{transform:rotate(360deg)}}',
+      '.ta-nav{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;padding:5px;border-radius:18px;background:rgba(255,255,255,.028);border:1px solid var(--ta-l);margin:0 0 12px;max-width:760px}',
+      '.ta-nav button{position:relative;display:flex;align-items:center;justify-content:center;gap:8px;min-width:0;padding:11px 6px;border:0;border-radius:13px;background:none;color:var(--ta-m);font:700 13.5px var(--font);cursor:pointer;transition:color .15s,background .15s}',
+      '.ta-nav button:hover{color:#fff;background:rgba(255,255,255,.04)}',
+      '.ta-nav button.is-on{color:#fff;background:linear-gradient(135deg,var(--red-deep),var(--red) 55%,var(--red-bright));box-shadow:0 10px 24px -12px rgba(255,45,30,.8),inset 0 1px 0 rgba(255,255,255,.18)}',
+      '.ta-nav button svg{flex:none}',
+      '.ta-nav__n{font-style:normal;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--red-bright);color:#fff;font-size:10.5px;font-weight:800;display:inline-grid;place-items:center;box-shadow:0 0 0 2px #120a0b}',
+      '.ta-nav button.is-on .ta-nav__n{background:#fff;color:var(--red-deep)}',
+      '.ta-sk--fold button[data-sk]:not(.is-on){display:none}.ta-sk .ta-skmore{border:1px dashed var(--ta-l);background:none;color:var(--ta-t,#fff);font:700 12px var(--font);padding:7px 12px;border-radius:999px;cursor:pointer}.ta-sk .ta-skmore:hover{border-color:rgba(255,45,30,.6)}',
+      '.ta-acts{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;margin-top:12px}.ta-acts .btn{min-height:40px;justify-content:center;border-radius:12px;font-size:13px}',
+      '.ta-sendbtn{white-space:nowrap;flex:none;min-width:64px}.ta-cform .ta-in{min-width:0;flex:1}',
+      '.ta-pc{grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr))!important}.ta-person>.ta-row:first-child{flex-wrap:nowrap;align-items:flex-start}.ta-person .ta-grow{min-width:0}.ta-person .ta-grow .ta-row{flex-wrap:wrap;gap:6px}.ta-person .ta-ring{flex:none}',
+      '.ta-subnav{display:flex;gap:2px;margin:0 0 16px;border-bottom:1px solid var(--ta-l);overflow-x:auto;scrollbar-width:none}',
+      '.ta-subnav::-webkit-scrollbar{display:none}',
+      '.ta-subnav button{flex:none;display:inline-flex;align-items:center;gap:7px;border:0;background:none;color:var(--ta-m);font:700 13.5px var(--font);padding:10px 14px 11px;border-bottom:2px solid transparent;margin-bottom:-1px;cursor:pointer}',
+      '.ta-subnav button:hover{color:#fff}',
+      '.ta-subnav button.is-on{color:#fff;border-bottom-color:var(--red-bright)}',
+      '.ta-card{border-radius:20px;background:linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,.018));box-shadow:0 1px 0 rgba(255,255,255,.03) inset}',
+      '.ta-card h3{font-size:16.5px;letter-spacing:-.01em}',
+      '.ta-hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px;padding:24px;border-radius:24px;margin-bottom:14px;border:1px solid rgba(255,80,60,.2);background:radial-gradient(120% 150% at 0% 0%,rgba(190,25,35,.32),transparent 55%),radial-gradient(80% 120% at 100% 100%,rgba(255,120,60,.08),transparent 60%),linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.015));position:relative;overflow:hidden}',
+      '.ta-hero__l{display:flex;flex-direction:column;justify-content:center;min-width:0}',
+      '.ta-kick{font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#ff9a90}',
+      '.ta-hero h3{margin:6px 0 8px;font-size:28px;line-height:1.15;font-weight:800;letter-spacing:-.025em}',
+      '.ta-hero p{margin:0;color:#cdbfbc;font-size:14px;line-height:1.55}',
+      '.ta-hero__act{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}',
+      '.ta-pill{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 14px;border-radius:999px;border:0;background:#fff;color:#1a0f10;font:800 13px var(--font);cursor:pointer;transition:transform .15s}',
+      '.ta-pill:hover{transform:translateY(-1px)}',
+      '.ta-pill--g{background:rgba(255,255,255,.08);color:#fff;border:1px solid var(--ta-l)}',
+      '.ta-kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-content:center}',
+      '.ta-kpi{padding:14px;border-radius:16px;background:rgba(0,0,0,.28);border:1px solid var(--ta-l);display:grid;gap:3px;min-width:0}',
+      '.ta-kpi i{width:30px;height:30px;border-radius:10px;display:grid;place-items:center;background:color-mix(in srgb,var(--c) 16%,transparent);color:var(--c);margin-bottom:6px}',
+      '.ta-kpi b{font-size:26px;font-weight:800;letter-spacing:-.03em;line-height:1}',
+      '.ta-kpi span{font-size:12px;color:var(--ta-m);font-weight:600}',
+      '.ta-kpi__bar{height:4px;border-radius:9px;background:rgba(255,255,255,.07);margin-top:8px;overflow:hidden}',
+      '.ta-kpi__bar em{display:block;height:100%;border-radius:9px;background:var(--c);transition:width .6s ease}',
+      '.ta-two--home{margin-bottom:0}',
+      '.ta-todo{display:grid;gap:8px;margin-top:10px}',
+      '.ta-todo__i{display:flex;align-items:center;gap:12px;width:100%;padding:12px;border-radius:14px;background:rgba(0,0,0,.22);border:1px solid var(--ta-l);color:inherit;text-align:left;font:inherit;cursor:pointer;transition:border-color .15s,background .15s}',
+      '.ta-todo__i:hover{border-color:color-mix(in srgb,var(--c) 55%,transparent);background:color-mix(in srgb,var(--c) 7%,rgba(0,0,0,.22))}',
+      '.ta-todo__i>i{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;flex:none;background:color-mix(in srgb,var(--c) 15%,transparent);color:var(--c)}',
+      '.ta-todo__i b{display:block;font-size:14px}.ta-todo__i small{display:block;color:var(--ta-m);font-size:12px;margin-top:2px}',
+      '.ta-todo__i>svg{color:var(--ta-m);flex:none}',
+      '.ta-allok{display:grid;justify-items:center;text-align:center;gap:6px;padding:22px 10px;color:var(--ta-ok)}',
+      '.ta-allok b{color:#fff;font-size:15px}.ta-allok span{color:var(--ta-m);font-size:13px}',
+      '.ta-strip{display:flex;gap:10px;overflow-x:auto;padding:12px 2px 4px;scrollbar-width:none}',
+      '.ta-strip::-webkit-scrollbar{display:none}',
+      '.ta-strip button{flex:none;width:76px;display:grid;justify-items:center;gap:3px;padding:8px 2px;border:0;border-radius:14px;background:none;color:inherit;cursor:pointer;font:inherit}',
+      '.ta-strip button:hover{background:rgba(255,255,255,.04)}',
+      '.ta-strip b{font-size:13px;max-width:72px;margin-top:4px}.ta-strip small{font-size:11px;color:var(--ta-m)}',
+      '.ta-sav{position:relative;width:60px;height:60px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--c) calc(var(--p)*1%),rgba(255,255,255,.08) 0)}',
+      '.ta-sav .ta-av{--s:52px;box-shadow:0 0 0 3px #150c0d}',
+      '.ta-sav>i{position:absolute;right:2px;bottom:2px;width:13px;height:13px;border-radius:50%;background:var(--ta-ok);box-shadow:0 0 0 3px #150c0d}',
+      '.ta-sav>i.is-away{background:var(--ta-bl)}.ta-sav>i.is-late{background:var(--ta-b)}',
+      '.ta-flash{animation:taFlash 1.4s ease}@keyframes taFlash{0%,60%{box-shadow:0 0 0 2px var(--red-bright)}100%{box-shadow:0 0 0 0 transparent}}',
+      '.ta-person{border-radius:20px;background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.018));transition:border-color .15s,transform .15s}',
+      '.ta-person:hover{border-color:rgba(255,255,255,.16)}',
+      '.ta-mini div{background:rgba(0,0,0,.26);border-radius:12px}',
+      '.ta-proj{border-radius:20px}',
+      '.ta-stat{border-radius:18px;background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.015))}',
+      '@media(max-width:900px){.ta-hero{grid-template-columns:1fr}}',
+      '@media(max-width:640px){',
+      ' .ta-top h2{font-size:24px}',
+      ' .ta-ibtn--txt span{display:none}',
+      ' .ta-nav{gap:2px;padding:4px;border-radius:16px;margin-bottom:10px}',
+      ' .ta-nav button{flex-direction:column;gap:4px;padding:9px 2px 8px;font-size:11px;border-radius:12px}',
+      ' .ta-nav__n{position:absolute;top:2px;left:calc(50% + 6px);min-width:16px;height:16px;font-size:9.5px}',
+      ' .ta-subnav button{padding:9px 12px 10px;font-size:13px}',
+      ' .ta-hero{padding:18px;gap:16px;border-radius:20px}',
+      ' .ta-hero h3{font-size:23px}',
+      ' .ta-kpi{padding:12px}.ta-kpi b{font-size:22px}',
+      '}'
     ].join('\n');
     document.head.appendChild(s);
   }
@@ -126,14 +236,30 @@
   }
 
   var VIEWS = [['overview', 'Overview'], ['people', 'People'], ['projects', 'Projects'], ['reviews', 'Reviews'], ['feed', 'AI routing'], ['chat', 'Chats'], ['hr', 'HR and pay'], ['meet', 'Meetings'], ['lab', 'Test lab'], ['policy', 'Policy']];
+  // five clear sections; each remembers the sub view you were last on
+  var GROUPS = [['home', 'Home', ['overview']], ['people', 'People', ['people']], ['work', 'Work', ['projects', 'reviews', 'feed']], ['talk', 'Talk', ['chat', 'meet']], ['hr', 'HR', ['hr', 'policy', 'lab']]];
+  var lastSub = {};
+  function groupOf(v) { for (var i = 0; i < GROUPS.length; i++) if (GROUPS[i][2].indexOf(v) >= 0) return GROUPS[i]; return GROUPS[0]; }
+  function viewLabel(v) { for (var i = 0; i < VIEWS.length; i++) if (VIEWS[i][0] === v) return VIEWS[i][1]; return v; }
+  function greet() { var h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; }
   function draw() {
     if (!panel || !data) return;
     var pend = data.workers.filter(function (w) { return w.status === 'pending'; }).length;
     var openRv = data.reviews.filter(function (r) { return r.status === 'open'; }).length;
     var dots = { overview: pend, reviews: openRv, feed: data.unassigned, hr: data.hrDrafts || 0, meet: data.liveCalls || 0, chat: data.dm ? (data.dm.unread || 0) + (data.dm.mine || []).length : 0 };
     var sc = panel.querySelector('.ta-body') ? window.scrollY : 0;
-    panel.innerHTML = '<div class="ta-head"><div><h2>Team</h2><p>Your workers, what they are on, and how fast the work moves.</p></div><div class="ta-row"><a class="btn btn--ghost btn--sm" href="/team/" target="_blank" rel="noopener">Open the team app</a></div></div>' +
-      '<div class="ta-seg">' + VIEWS.map(function (v) { return '<button type="button" data-view="' + v[0] + '" class="' + (view === v[0] ? 'is-on' : '') + '">' + v[1] + (dots[v[0]] ? '<span class="ta-dot">' + dots[v[0]] + '</span>' : '') + '</button>'; }).join('') + '</div><div class="ta-body">' +
+    var g = groupOf(view); lastSub[g[0]] = view;
+    var actN = data.workers.filter(function (w) { return w.status === 'active'; });
+    var lateN = actN.reduce(function (n, w) { return n + (w.late || 0); }, 0);
+    var pulse = lateN ? 'is-late' : pend || openRv || data.hrDrafts ? 'is-wait' : 'is-ok';
+    panel.innerHTML = '<div class="ta-top"><div class="ta-top__t"><h2>Team</h2><p class="ta-pulse ' + pulse + '"><i></i>' + actN.length + ' active' + (pend ? ' · ' + pend + ' waiting' : '') + ' · ' + (lateN ? lateN + ' late' : 'nothing late') + '</p></div>' +
+      '<div class="ta-top__a"><button type="button" class="ta-ibtn" data-refresh title="Refresh" aria-label="Refresh">' + svg(GI.refresh, 17) + '</button><a class="ta-ibtn ta-ibtn--txt" href="/team/" target="_blank" rel="noopener">' + svg(GI.ext, 16) + '<span>Team app</span></a></div></div>' +
+      '<nav class="ta-nav" aria-label="Team sections">' + GROUPS.map(function (G) {
+        var n = G[2].reduce(function (t, v) { return t + (dots[v] || 0); }, 0);
+        return '<button type="button" data-group="' + G[0] + '" class="' + (G === g ? 'is-on' : '') + '">' + svg(GI[G[0]], 19) + '<span>' + G[1] + '</span>' + (n ? '<em class="ta-nav__n">' + n + '</em>' : '') + '</button>';
+      }).join('') + '</nav>' +
+      (g[2].length > 1 ? '<div class="ta-subnav">' + g[2].map(function (v) { return '<button type="button" data-view="' + v + '" class="' + (view === v ? 'is-on' : '') + '">' + viewLabel(v) + (dots[v] ? '<span class="ta-dot">' + dots[v] + '</span>' : '') + '</button>'; }).join('') + '</div>' : '') +
+      '<div class="ta-body">' +
       (view === 'overview' ? vOverview() : view === 'people' ? vPeople() : view === 'projects' ? vProjects() : view === 'reviews' ? vReviews() : view === 'feed' ? vFeed() : view === 'chat' ? vChat() : (view === 'hr' || view === 'meet' || view === 'lab') ? '<div id="taHr"></div>' : vPolicy()) + '</div>';
     if (sc) window.scrollTo(0, sc);
     if (view === 'chat') { var l = $('#taChatList', panel); if (l) l.scrollTop = l.scrollHeight; var dl = $('#taDmList', panel); if (dl) dl.scrollTop = dl.scrollHeight; }
@@ -151,13 +277,32 @@
     var openP = act.reduce(function (n, w) { return n + w.open; }, 0), late = act.reduce(function (n, w) { return n + w.late; }, 0);
     var today = data.routed.filter(function (r) { return Date.now() - Date.parse(r.at) < 86400000; }).length;
     var away = act.filter(function (w) { return w.away; }).length;
-    return '<div class="ta-grid"><div class="ta-stat"><b>' + act.length + '</b><span>Active people</span></div><div class="ta-stat"><b style="color:' + (pend.length ? 'var(--ta-w)' : 'inherit') + '">' + pend.length + '</b><span>Waiting for approval</span></div><div class="ta-stat"><b>' + openP + '</b><span>Open pieces</span></div><div class="ta-stat"><b style="color:' + (late ? 'var(--ta-b)' : 'inherit') + '">' + late + '</b><span>Late pieces</span></div><div class="ta-stat"><b>' + today + '</b><span>Messages routed today</span></div><div class="ta-stat"><b>' + away + '</b><span>Away today</span></div></div>' +
-      (pend.length ? '<div class="ta-card"><h3>Waiting for approval <span class="ta-dot">' + pend.length + '</span></h3><p class="ta-sub">They signed up with the team link. Check their skills, then approve.</p><div class="ta-list">' + pend.map(function (w) {
-        return '<div class="ta-li">' + av(w.name, w.avatar) + '<div class="ta-grow" style="min-width:180px"><b>' + esc(w.name) + '</b><div class="ta-m">' + esc(w.email) + (w.phone ? ' · ' + esc(w.phone) : '') + ' · ' + ago(w.createdAt) + '</div><div class="ta-sk" style="margin-top:8px" data-skfor="' + w.id + '">' + data.skills.map(function (k) { return '<button type="button" data-sk="' + k.id + '" class="' + (w.skills.indexOf(k.id) >= 0 ? 'is-on' : '') + '">' + esc(k.role) + '</button>'; }).join('') + '</div></div>' +
+    var openRv = data.reviews.filter(function (r) { return r.status === 'open'; }).length;
+    var dmN = data.dm ? (data.dm.unread || 0) : 0;
+    var todo = [];
+    if (pend.length) todo.push(['user', 'var(--ta-w)', pend.length + (pend.length === 1 ? ' person is' : ' people are') + ' waiting for approval', 'Check their skills and approve', 'data-jump="taApprove"']);
+    if (late) todo.push(['clock', 'var(--ta-b)', late + (late === 1 ? ' piece is' : ' pieces are') + ' late', 'See who is on what', 'data-view="projects"']);
+    if (openRv) todo.push(['star', 'var(--ta-bl)', openRv + (openRv === 1 ? ' review is' : ' reviews are') + ' open', 'Work checked before the client sees it', 'data-view="reviews"']);
+    if (data.hrDrafts) todo.push(['shield', 'var(--ta-w)', data.hrDrafts + ' HR ' + (data.hrDrafts === 1 ? 'draft' : 'drafts') + ' to approve', 'Nothing is sent until you approve', 'data-view="hr"']);
+    if (data.unassigned) todo.push(['inbox', '#ff9a90', data.unassigned + ' client ' + (data.unassigned === 1 ? 'message has' : 'messages have') + ' no one on it', 'Pick who handles it', 'data-view="feed"']);
+    if (data.liveCalls) todo.push(['video', 'var(--ta-ok)', 'A team meeting is live', 'Join or read the captions', 'data-view="meet"']);
+    if (dmN) todo.push(['chat', 'var(--ta-bl)', dmN + ' unread in team chats', 'Private and team chats', 'data-view="chat"']);
+    var headline = late ? late + (late === 1 ? ' piece is running late' : ' pieces are running late') : todo.length ? todo.length + (todo.length === 1 ? ' thing needs you' : ' things need you') : 'Everything is on track';
+    var maxOpen = Math.max(openP, 1);
+    var kpi = function (ic, c, n, label, pct) { return '<div class="ta-kpi" style="--c:' + c + '"><i>' + svg(GI[ic], 16) + '</i><b>' + n + '</b><span>' + label + '</span><div class="ta-kpi__bar"><em style="width:' + Math.max(4, Math.min(100, pct)) + '%"></em></div></div>'; };
+    var team = act.slice().sort(function (a, b) { return ((b.score && b.score.score) || 0) - ((a.score && a.score.score) || 0); });
+    var top = '<div class="ta-hero"><div class="ta-hero__l"><span class="ta-kick">' + greet() + '</span><h3>' + headline + '</h3><p>' + act.length + (act.length === 1 ? ' person' : ' people') + ' active' + (away ? ', ' + away + ' away today' : '') + '. ' + openP + ' open ' + (openP === 1 ? 'piece' : 'pieces') + ', ' + today + ' client ' + (today === 1 ? 'message' : 'messages') + ' routed in the last 24 hours.</p>' +
+      '<div class="ta-hero__act"><button type="button" class="ta-pill" data-jump="taInvite">' + svg(GI.plus, 15) + 'Invite someone</button><button type="button" class="ta-pill ta-pill--g" data-view="people">' + svg(GI.people, 15) + 'See people</button></div></div>' +
+      '<div class="ta-kpis">' + kpi('people', 'var(--ta-ok)', act.length, 'Active people', act.length ? 100 * (act.length - away) / act.length : 0) + kpi('layers', 'var(--ta-bl)', openP, 'Open pieces', 100 * openP / Math.max(maxOpen, 30)) + kpi('clock', late ? 'var(--ta-b)' : 'var(--ta-ok)', late, 'Late pieces', openP ? 100 * late / openP : 0) + kpi('spark', '#ff9a90', today, 'Routed today', 100 * today / Math.max(today, 10)) + '</div></div>' +
+      '<div class="ta-two ta-two--home"><div class="ta-card"><h3>Needs you</h3>' + (todo.length ? '<div class="ta-todo">' + todo.map(function (t) { return '<button type="button" class="ta-todo__i" ' + t[4] + ' style="--c:' + t[1] + '"><i>' + svg(GI[t[0]], 17) + '</i><span class="ta-grow"><b>' + t[2] + '</b><small>' + t[3] + '</small></span>' + svg(GI.arrow, 16) + '</button>'; }).join('') + '</div>' : '<div class="ta-allok">' + svg(GI.ok, 30) + '<b>Nothing needs you right now</b><span>The AI routes client messages and the team is on time.</span></div>') + '</div>' +
+      '<div class="ta-card"><h3>The team</h3>' + (team.length ? '<div class="ta-strip">' + team.map(function (w) { var v = w.score && w.score.score != null ? w.score.score : null; var c = v == null ? 'rgba(255,255,255,.18)' : v >= 85 ? 'var(--ta-ok)' : v >= 65 ? 'var(--ta-w)' : 'var(--ta-b)'; return '<button type="button" data-view="people" title="' + esc(w.name) + '"><span class="ta-sav" style="--p:' + (v || 0) + ';--c:' + c + '">' + av(w.name, w.avatar) + (w.away ? '<i class="is-away"></i>' : w.late ? '<i class="is-late"></i>' : '<i></i>') + '</span><b class="ta-ell">' + esc(String(w.name).split(' ')[0]) + '</b><small>' + (v == null ? 'new' : v + ' score') + '</small></button>'; }).join('') + '</div>' : '<p class="ta-m">No one active yet. Invite someone to get started.</p>') + '</div></div>';
+    return top + '<div class="ta-grid ta-grid--old"><div class="ta-stat"><b>' + act.length + '</b><span>Active people</span></div><div class="ta-stat"><b style="color:' + (pend.length ? 'var(--ta-w)' : 'inherit') + '">' + pend.length + '</b><span>Waiting for approval</span></div><div class="ta-stat"><b>' + openP + '</b><span>Open pieces</span></div><div class="ta-stat"><b style="color:' + (late ? 'var(--ta-b)' : 'inherit') + '">' + late + '</b><span>Late pieces</span></div><div class="ta-stat"><b>' + today + '</b><span>Messages routed today</span></div><div class="ta-stat"><b>' + away + '</b><span>Away today</span></div></div>' +
+      (pend.length ? '<div class="ta-card" id="taApprove"><h3>Waiting for approval <span class="ta-dot">' + pend.length + '</span></h3><p class="ta-sub">They signed up with the team link. Check their skills, then approve.</p><div class="ta-list">' + pend.map(function (w) {
+        return '<div class="ta-li">' + av(w.name, w.avatar) + '<div class="ta-grow" style="min-width:180px"><b>' + esc(w.name) + '</b><div class="ta-m">' + esc(w.email) + (w.phone ? ' · ' + esc(w.phone) : '') + ' · ' + ago(w.createdAt) + '</div><div class="ta-sk ta-sk--fold" style="margin-top:8px" data-skfor="' + w.id + '">' + data.skills.map(function (k) { return '<button type="button" data-sk="' + k.id + '" class="' + (w.skills.indexOf(k.id) >= 0 ? 'is-on' : '') + '">' + esc(k.role) + '</button>'; }).join('') + '<button type="button" class="ta-skmore" data-skmore>' + (w.skills.length ? 'Change skills' : 'Pick skills') + '</button></div></div>' +
           '<div class="ta-row"><button class="btn btn--primary btn--sm" data-approve="' + w.id + '">Approve</button><button class="btn btn--danger btn--sm" data-decline="' + w.id + '">Decline</button></div></div>';
       }).join('') + '</div></div>' : '') +
       '<div class="ta-two"><div class="ta-card"><h3>' + IC.link + ' Team link</h3><p class="ta-sub">Share this anywhere. People who join with it wait for your approval.</p><div class="ta-linkbox"><code>' + esc(data.joinUrl) + '</code><button class="btn btn--ghost btn--sm" data-copy="' + esc(data.joinUrl) + '">Copy</button></div><div class="ta-row" style="margin-top:10px;gap:8px;flex-wrap:wrap"><button class="btn btn--ghost btn--sm" data-newkey>Make a new link</button><span class="ta-m">The old link stops working.</span></div></div>' +
-      '<div class="ta-card"><h3>Personal invite</h3><p class="ta-sub">A one-person link. They join straight away, no approval needed. Works for 14 days.</p><form data-form="invite"><div class="ta-two" style="gap:8px"><input class="ta-in" name="name" placeholder="Name" required /><input class="ta-in" name="email" type="email" placeholder="Email (optional)" /></div><span class="ta-lab">Role</span><div class="ta-sk" id="taInvSk">' + data.skills.map(function (k) { return '<button type="button" data-sk="' + k.id + '">' + esc(k.role) + '</button>'; }).join('') + '</div>' +
+      '<div class="ta-card" id="taInvite"><h3>Personal invite</h3><p class="ta-sub">A one-person link. They join straight away, no approval needed. Works for 14 days.</p><form data-form="invite"><div class="ta-two" style="gap:8px"><input class="ta-in" name="name" placeholder="Name" required /><input class="ta-in" name="email" type="email" placeholder="Email (optional)" /></div><span class="ta-lab">Role</span><div class="ta-sk" id="taInvSk">' + data.skills.map(function (k) { return '<button type="button" data-sk="' + k.id + '">' + esc(k.role) + '</button>'; }).join('') + '</div>' +
       '<div class="ta-row" style="margin-top:12px;gap:8px;flex-wrap:wrap"><button class="btn btn--primary btn--sm" type="submit" name="send" value="0">Create link</button><button class="btn btn--ghost btn--sm" type="submit" name="send" value="1">Create and email it</button></div></form><div id="taInvOut"></div>' +
       (data.invites.length ? '<div class="ta-list" style="margin-top:12px">' + data.invites.map(function (i) { return '<div class="ta-li"><div class="ta-grow"><b>' + esc(i.name) + '</b> <span class="ta-m">' + esc(i.email || '') + ' · ' + esc(i.skills.map(roleName).join(', ') || 'any role') + ' · expires ' + ago(i.expiresAt).replace(' ago', '') + '</span></div><button class="btn btn--ghost btn--sm" data-delinv="' + i.id + '">Cancel</button></div>'; }).join('') + '</div>' : '') + '</div></div>' +
       '<div class="ta-card"><h3>' + IC.ai + ' Latest from the AI</h3><p class="ta-sub">Client messages it passed to the team, and who has acted on them.</p>' + feedList(data.routed.slice(0, 5)) + (data.routed.length > 5 ? '<button class="btn btn--ghost btn--sm" data-view="feed" style="margin-top:10px">See all</button>' : '') + '</div>';
@@ -175,7 +320,7 @@
         '<div class="ta-mini"><div><b>' + w.open + '</b><span>Open</span></div><div><b style="color:' + (w.late ? 'var(--ta-b)' : 'inherit') + '">' + w.late + '</b><span>Late</span></div><div><b>' + (s.points || 0) + '</b><span>Points</span></div><div><b>' + (s.done ? Math.round(100 * s.onTime / s.done) + '%' : '—') + '</b><span>On time</span></div></div>' +
         (s.parts ? '<div class="ta-m">Speed ' + s.parts.speed + ' · Quality ' + s.parts.quality + ' · Replies ' + s.parts.response + ' · Reliability ' + s.parts.reliability + '</div>' : '') +
         '<div class="ta-m">Last seen ' + ago(w.lastSeenAt) + ' · ' + (w.push ? w.push + ' device' + (w.push > 1 ? 's' : '') + ' with notifications' : 'no notifications yet') + (w.salary ? ' · salary ' + Number(w.salary).toLocaleString() + ' ' + esc(w.currency) : '') + '</div>' +
-        (w.status !== 'gone' ? '<div class="ta-row" style="flex-wrap:wrap;gap:6px"><button class="btn btn--ghost btn--sm" data-edit="' + w.id + '">Edit</button>' + (w.status === 'active' ? '<button class="btn btn--ghost btn--sm" data-leave="' + w.id + '">Set leave</button>' : '') + '<button class="btn btn--ghost btn--sm" data-reset="' + w.id + '">Login link</button></div>' : '') + '</div>';
+        (w.status !== 'gone' ? '<div class="ta-acts"><button class="btn btn--ghost btn--sm" data-edit="' + w.id + '">Edit</button>' + (w.status === 'active' ? '<button class="btn btn--ghost btn--sm" data-leave="' + w.id + '">Set leave</button>' : '') + '<button class="btn btn--ghost btn--sm" data-reset="' + w.id + '">Login link</button></div>' : '') + '</div>';
     }).join('') + '</div>' + leavesCard();
   }
   function leavesCard() {
@@ -264,7 +409,7 @@
       if (!m.who) return '<div class="ta-msg ta-msg--sys">' + esc(m.text) + ' · ' + ago(m.at) + '</div>';
       var w = worker(m.from);
       return '<div class="ta-msg">' + (m.from === 'admin' ? '<span class="ta-av ta-av--sm">FD</span>' : av(m.who, w.avatar, 'ta-av--sm')) + '<div class="ta-msg__b"><b>' + esc(m.from === 'admin' ? 'You (admin)' : m.who) + '</b> <span class="ta-m">' + ago(m.at) + '</span><br />' + linkify(m.text) + (m.file && window.FDFiles ? '<div style="margin-top:6px">' + FDFiles.bubble(m.file) + '</div>' : '') + '</div></div>';
-    }).join('') : '<div class="ta-empty">No messages yet.</div>') + '</div><form data-form="chat" class="ta-row ta-cform"><input class="ta-in" name="text" placeholder="Message the whole team" autocomplete="off" /><button class="btn btn--primary btn--sm" type="submit">Send</button></form>';
+    }).join('') : '<div class="ta-empty">No messages yet.</div>') + '</div><form data-form="chat" class="ta-row ta-cform"><input class="ta-in" name="text" placeholder="Message the whole team" autocomplete="off" /><button class="btn btn--primary btn--sm ta-sendbtn" type="submit">Send</button></form>';
   }
   function needBlock(nd) {
     if (!nd || (!nd.mine.length && !nd.waiting.length)) return '';
@@ -326,6 +471,9 @@
   // ---------- events ----------
   async function onClick(e) {
     var b;
+    if ((b = e.target.closest('[data-group]'))) { var G = GROUPS.filter(function (x) { return x[0] === b.dataset.group; })[0]; if (G) { view = lastSub[G[0]] || G[2][0]; draw(); window.scrollTo(0, 0); } return; }
+    if ((b = e.target.closest('[data-refresh]'))) { b.classList.add('is-spin'); api('/api/team-admin').then(function (d) { data = d; draw(); toast('Up to date'); }).catch(function (er) { toast(er.message, true); }); return; }
+    if ((b = e.target.closest('[data-jump]'))) { var el = document.getElementById(b.dataset.jump); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); el.classList.add('ta-flash'); setTimeout(function () { el.classList.remove('ta-flash'); }, 1400); } return; }
     if ((b = e.target.closest('[data-view]'))) { view = b.dataset.view; draw(); window.scrollTo(0, 0); return; }
     if ((b = e.target.closest('[data-dmsel]'))) { chatSel = b.dataset.dmsel; if (!dmData || dmData.person.id !== chatSel) dmData = null; draw(); return; }
     if ((b = e.target.closest('[data-copy]'))) return copy(b.dataset.copy);
@@ -339,6 +487,7 @@
     if ((b = e.target.closest('[data-edit]'))) return editWorker(b.dataset.edit);
     if ((b = e.target.closest('[data-leave]'))) return leaveFor(b.dataset.leave);
     if ((b = e.target.closest('[data-unleave]'))) { if (confirm('Cancel this leave?')) act('/api/team-admin/leave/' + b.dataset.unleave, { method: 'DELETE' }, 'Leave cancelled'); return; }
+    if ((b = e.target.closest('[data-skmore]'))) { var fold = b.parentNode.classList.toggle('ta-sk--fold'); b.textContent = fold ? 'Change skills' : 'Done'; return; }
     if ((b = e.target.closest('[data-reset]'))) { try { var r = await api('/api/team-admin/workers/' + b.dataset.reset + '/reset-link', { method: 'POST' }); modal('<h3>Login link</h3><p class="ta-m">Send this to them. It lets them set a new password and works for 24 hours.</p><div class="ta-linkbox"><code>' + esc(r.url) + '</code><button class="btn btn--ghost btn--sm" data-copy2="' + esc(r.url) + '">Copy</button></div>').addEventListener('click', function (ev) { var c = ev.target.closest('[data-copy2]'); if (c) copy(c.dataset.copy2); }); } catch (x) { toast(x.message, true); } return; }
     if ((b = e.target.closest('[data-proj]'))) { openProj[b.dataset.proj] = !openProj[b.dataset.proj]; draw(); return; }
     if ((b = e.target.closest('.ta-who [data-w]'))) {

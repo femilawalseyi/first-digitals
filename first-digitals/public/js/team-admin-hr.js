@@ -9,7 +9,7 @@
   function ago(iso) { var t = Date.parse(iso); if (!t) return '—'; var s = Math.round((Date.now() - t) / 1000); if (s < 60) return 'just now'; if (s < 3600) return Math.round(s / 60) + ' min ago'; if (s < 86400) return Math.round(s / 3600) + ' h ago'; return Math.round(s / 86400) + ' d ago'; }
   function day(iso) { var d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); }
   function money(n, cur) { return (cur || 'NGN') + ' ' + Number(n || 0).toLocaleString(); }
-  var KIND = { warning: ['Warning', 'ta-chip--w'], penalty: ['Penalty', 'ta-chip--b'], termination: ['Termination', 'ta-chip--b'], 'skill-pause': ['Pause a skill', 'ta-chip--w'], 'skill-return': ['Give a skill back', 'ta-chip--ok'], bonus: ['Bonus', 'ta-chip--ok'], raise: ['Raise', 'ta-chip--ok'], dubai: ['Dubai trip', 'ta-chip--ok'] };
+  var KIND = { warning: ['Warning', 'ta-chip--w'], penalty: ['Penalty', 'ta-chip--b'], termination: ['Termination', 'ta-chip--b'], 'skill-pause': ['Pause a skill', 'ta-chip--w'], 'skill-return': ['Give a skill back', 'ta-chip--ok'], bonus: ['Bonus', 'ta-chip--ok'], raise: ['Raise', 'ta-chip--ok'], dubai: ['Dubai trip', 'ta-chip--ok'], concern: ['Private concern', 'ta-chip--w'] };
   var hr = null, loadedAt = 0, busyLoad = false, ctx = null, host = null, curView = '', sub = { hr: 'drafts', lab: 'read' }, labOut = {};
 
   function styles() {
@@ -74,7 +74,7 @@
       '<p>' + esc(c.reason) + '</p>' + (c.amount && c.kind === 'bonus' ? '<p><b>' + money(c.amount) + '</b> this month</p>' : '') +
       (c.evidence && c.evidence.length ? '<ul class="tah-ev">' + c.evidence.slice(0, 8).map(function (e) { return '<li>' + esc(typeof e === 'string' ? e : e.text || JSON.stringify(e)) + '</li>'; }).join('') + '</ul>' : '') +
       (draft ? (c.letter ? '<textarea class="tah-letter" data-letter>' + esc(c.letter) + '</textarea>' : '') +
-        '<div class="tah-acts"><button class="btn btn--primary btn--sm" data-hract="approve" data-id="' + c.id + '">' + (c.kind === 'termination' ? 'Approve: send letter and close account' : c.letter ? 'Approve and send' : 'Approve') + '</button><button class="btn btn--ghost btn--sm" data-hract="dismiss" data-id="' + c.id + '">Dismiss</button>' + (c.kind === 'warning' ? '<span class="ta-m">HR can also approve warnings.</span>' : '') + '</div>'
+        '<div class="tah-acts"><button class="btn btn--primary btn--sm" data-hract="approve" data-id="' + c.id + '">' + (c.kind === 'termination' ? 'Approve: send letter and close account' : c.kind === 'concern' ? 'Mark as handled (tells ' + esc(String(c.fromName || 'them').split(' ')[0]) + ')' : c.letter ? 'Approve and send' : 'Approve') + '</button><button class="btn btn--ghost btn--sm" data-hract="dismiss" data-id="' + c.id + '">Dismiss</button>' + (c.kind === 'warning' ? '<span class="ta-m">HR can also approve warnings.</span>' : c.kind === 'concern' ? '<span class="ta-m">Only you can see this. ' + esc(String(c.workerName || '').split(' ')[0]) + ' is not told.</span>' : '') + '</div>'
         : '<div class="ta-m" style="margin-top:8px">' + (c.status === 'approved' ? 'Approved' : 'Dismissed') + ' by ' + esc(c.decidedBy || '—') + ' · ' + ago(c.decidedAt) + '</div>') + '</div>';
   }
   function vHr() {

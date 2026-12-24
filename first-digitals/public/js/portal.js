@@ -243,6 +243,7 @@
   // TOP BAR
   // ============================================================
   function renderTop(c) {
+    if (window.FDLook && c) FDLook.fromAccount(c.look);
     topRight.innerHTML =
       '<button class="pt-bell" type="button" id="ptBell" aria-label="Notifications">' + BELL + '<span class="pt-bell__n" id="ptBellN" hidden></span></button>' +
       '<button class="pt-me' + (c.avatar ? '' : ' pt-me--nopic') + '" type="button" id="ptMe" aria-haspopup="true" aria-expanded="false">' +
@@ -251,6 +252,7 @@
       '<div class="pt-menu" id="ptMenu" hidden>' +
       '<button type="button" data-act="picture">' + (c.avatar ? 'Change my picture' : 'Add a picture') + '</button>' +
       '<button type="button" data-act="password">' + (c.hasPassword ? 'Change password' : 'Add a password') + '</button>' +
+      (window.FDLook ? '<button type="button" data-act="look">Appearance</button>' : '') +
       (window.FDApp ? '<button type="button" data-act="app">App and notifications</button>' : '') +
       '<a href="/my-project/request">Start a new project</a>' +
       '<a href="/" data-site-link>Back to website</a>' +
@@ -266,6 +268,7 @@
       if (act === 'app') { menu.hidden = true; FDApp.openSettings(); }
       if (act === 'picture') { menu.hidden = true; openPicture(); }
       if (act === 'password') { menu.hidden = true; openPassword(); }
+      if (act === 'look') { menu.hidden = true; if (window.FDLook) FDLook.open(); }
     });
   }
 
@@ -403,6 +406,7 @@
           : '<div><strong>Add a password</strong><span>So you can log in on any phone or computer, without waiting for a login link.</span></div>') +
         '<div class="pt-pwnote__acts"><button class="pt-btn pt-btn--accent" type="button" id="ptPwAdd">' + (c.pwTemp ? 'Change password' : 'Add password') + '</button><button class="pt-btn pt-btn--ghost" type="button" id="ptPwLater">Later</button></div></div>' : '';
     main.innerHTML = hero + '<div id="ptCtBanner"></div>' + pwBanner + banner + tabs + '<section id="ptPanel"></section>';
+    tabClass(state.tab);
     var nb = $('#ptNextBtn'); if (nb) nb.addEventListener('click', openContinue);
     var bav = $('#ptBigAv'); if (bav) bav.addEventListener('click', openPicture);
     var pa = $('#ptPwAdd'); if (pa) pa.addEventListener('click', openPassword);
@@ -427,15 +431,29 @@
       '<circle cx="60" cy="60" r="' + r + '" fill="none" stroke="url(#ptRingG)" stroke-width="10" stroke-linecap="round" stroke-dasharray="' + cf.toFixed(1) + '" stroke-dashoffset="' + off.toFixed(1) + '"/></svg>' +
       '<div class="pt-ring__val"><div><strong>' + pct + '%</strong><span>done</span></div></div></div>';
   }
+  var TAB_IC = {
+    roadmap: '<path d="M9 4 3.5 6v14L9 18l6 2 5.5-2V4L15 6z"/><path d="M9 4v14M15 6v14"/>',
+    messages: '<path d="M4 5.5h16v10.5H9.5L4 20z"/><path d="M8.5 10.5h7"/>',
+    reviews: '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/>',
+    report: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'
+  };
   function tabBtn(id, label, dot) {
-    return '<button class="pt-tab' + (state.tab === id ? ' is-on' : '') + '" type="button" role="tab" data-tab="' + id + '">' + label +
+    return '<button class="pt-tab' + (state.tab === id ? ' is-on' : '') + '" type="button" role="tab" data-tab="' + id + '"><span class="pt-tab__ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (TAB_IC[id] || '') + '</svg></span><span class="pt-tab__l">' + label + '</span>' +
       (dot ? '<span class="pt-tab__dot">' + dot + '</span>' : '') + '</button>';
   }
+  function tabClass(id) {
+    ['roadmap', 'messages', 'reviews', 'report'].forEach(function (t) { document.body.classList.toggle('pt-on-' + t, t === id); });
+    document.body.classList.add('pt-has-bar');
+  }
   function setTab(id) {
+    var was = state.tab;
     state.tab = id;
     history.replaceState(null, '', '#' + id);
     main.querySelectorAll('.pt-tab').forEach(function (b) { b.classList.toggle('is-on', b.getAttribute('data-tab') === id); });
+    tabClass(id);
     renderPanel();
+    // phones: each tab opens at its top, like pages in an app
+    if (was !== id && window.matchMedia('(max-width: 640px)').matches) window.scrollTo(0, 0);
   }
   // Swipe left or right on the panel to move between Roadmap, Messages, Reviews and Report (touch screens).
   (function initTabSwipe() {
@@ -739,7 +757,7 @@
       } catch (err) { toast(err.message); }
       ta.disabled = false; ta.focus();
     });
-    iform.text.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && window.matchMedia('(min-width: 641px)').matches) { e.preventDefault(); iform.requestSubmit(); } });
+    iform.text.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && (window.matchMedia('(min-width: 641px)').matches || (window.FDLook && FDLook.enterSends()))) { e.preventDefault(); iform.requestSubmit(); } });
     var ap = $('#ptApprove'), ask = $('#ptAskChanges'), form = $('#ptChangesForm');
     if (ap) ap.addEventListener('click', async function () {
       ap.disabled = true;
@@ -779,8 +797,9 @@
 
   // ---------- messages ----------
   function renderChat(panel) {
-    panel.innerHTML = '<div class="pt-card pt-chat"><div class="pt-chat__bar"><span>Chat with First Digitals</span><div class="pt-live" id="ptLiveChat"></div></div><div class="pt-chat__list" id="ptList"></div>' + aboutBar() +
+    panel.innerHTML = '<div class="pt-card pt-chat"><div class="pt-chat__bar"><span>Chat with First Digitals</span><div class="pt-chat__tools">' + (window.FDLook ? '<button type="button" class="pt-lookbtn" id="ptLookBtn" title="Chat colour and pattern" aria-label="Chat colour and pattern"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7H16a5 5 0 0 0 5-5c0-4-4-7.2-9-7.2z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7.2" r="1.2"/><circle cx="15" cy="7.5" r="1.2"/></svg></button>' : '') + '<div class="pt-live" id="ptLiveChat"></div></div></div><div class="pt-chat__list" id="ptList"></div>' + aboutBar() +
       '<div class="pt-files" id="ptFiles"></div><form class="pt-compose" id="ptCompose"></form></div>';
+    var lkb = $('#ptLookBtn'); if (lkb) lkb.addEventListener('click', function () { FDLook.open(); });
     var sel = $('#ptAboutSel');
     if (sel) { sel.value = state.about; if (sel.value !== state.about) { state.about = ''; sel.value = ''; } sel.addEventListener('change', function () { state.about = sel.value; sel.parentNode.classList.toggle('is-set', !!sel.value); }); sel.parentNode.classList.toggle('is-set', !!sel.value); }
     $('#ptList').addEventListener('click', function (e) {
@@ -909,7 +928,7 @@
       '<button class="pt-ib pt-ib--accent" type="submit" aria-label="Send">' + IC.send + '</button>';
     var ta = f.querySelector('textarea');
     ta.addEventListener('input', function () { ta.style.height = 'auto'; ta.style.height = Math.min(160, ta.scrollHeight) + 'px'; });
-    ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && window.matchMedia('(min-width: 641px)').matches) { e.preventDefault(); f.requestSubmit(); } });
+    ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && (window.matchMedia('(min-width: 641px)').matches || (window.FDLook && FDLook.enterSends()))) { e.preventDefault(); f.requestSubmit(); } });
     $('#ptMic').onclick = startRec;
     var fin = $('#ptFileIn');
     $('#ptAttach').onclick = function () { fin.click(); };
