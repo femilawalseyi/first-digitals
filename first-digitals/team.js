@@ -476,7 +476,7 @@ module.exports = function mountTeam(app, d) {
     res.setHeader('Cache-Control', 'no-store');
     await syncRouting().catch((e) => console.error('team sync:', e.message));
     const s = await readStore(); const w = T(s).workers.find((x) => x.id === req.w.id);
-    mutateStore((st) => { const x = T(st).workers.find((k) => k.id === w.id); if (x) x.lastSeenAt = nowIso(); }).catch(() => {});
+    if (w && Date.now() - (Date.parse(w.lastSeenAt || 0) || 0) > 15 * 60000) mutateStore((st) => { const x = T(st).workers.find((k) => k.id === w.id); if (x) x.lastSeenAt = nowIso(); }).catch(() => {}); // at most every 15 min
     res.json(homeFor(s, w));
   }));
   app.get('/api/team/policy', requireWorker(async (req, res) => res.json({ version: POLICY.VERSION, sections: POLICY.SECTIONS }), { pending: true }));
@@ -524,7 +524,9 @@ module.exports = function mountTeam(app, d) {
     const c = portal.clients.find((k) => k.id === req.params.clientId);
     if (!c || !canSeeClient(team, portal, req.w, c.id)) return res.status(404).json({ error: 'You are not on this client\'s work.' });
     const list = portal.messages.filter((m) => m.clientId === c.id).slice(-300).map((m) => chatView(m, c, team, req.w.id));
-    mutateStore((st) => { const x = T(st).workers.find((k) => k.id === req.w.id); if (x) { x.seen = x.seen || {}; x.seen['c:' + c.id] = nowIso(); } }).catch(() => {});
+    const lastAt = portal.messages.reduce((mx, m) => (m.clientId === c.id ? Math.max(mx, Date.parse(m.at) || 0) : mx), 0);
+    const meNow = team.workers.find((k) => k.id === req.w.id) || {};
+    if (lastAt > (Date.parse((meNow.seen || {})['c:' + c.id] || 0) || 0)) mutateStore((st) => { const x = T(st).workers.find((k) => k.id === req.w.id); if (x) { x.seen = x.seen || {}; x.seen['c:' + c.id] = nowIso(); } }).catch(() => {}); // only when there is something new
     const inbox = inboxOf(team, req.w.id).filter((r) => r.clientId === c.id).map((r) => ({ id: r.id, need: r.need, at: r.at }));
     res.json({ client: { id: c.id, name: c.name, first: String(c.name || '').split(/\s+/)[0], avatar: c.avatar || '', golden: !!c.golden }, messages: list, inbox,
       projects: liveProjects(portal).filter((p) => p.clientId === c.id).map((p) => ({ id: p.id, title: p.title || 'Project', items: (p.items || []).map((i) => ({ id: i.id, title: i.title })) })) });

@@ -88,7 +88,10 @@ module.exports = function mountDm(app, d, I) {
     if (!dir[pid] || pid === me) return res.status(404).json({ error: 'That person is not on the team.' });
     const key = keyOf(me, pid); const msgs = team.threads.filter((m) => m.thread === key);
     const now = Date.now(); const an = analyzeKey(team, key, msgs, dir, itemsFor(s), now);
-    mutateStore((st) => { const M = meta(T(st)); M.seen[me] = M.seen[me] || {}; M.seen[me][key] = nowIso(); }).catch(() => {});
+    // only save "seen" when there is something new to mark (a chat left open checks every few seconds, and every save is a GitHub request)
+    const lastAt = msgs.reduce((mx, m) => Math.max(mx, Date.parse(m.at) || 0), 0);
+    const seenAt = Date.parse(((meta(team).seen || {})[me] || {})[key] || 0) || 0;
+    if (lastAt > seenAt) mutateStore((st) => { const M = meta(T(st)); M.seen[me] = M.seen[me] || {}; M.seen[me][key] = nowIso(); }).catch(() => {});
     const p = dir[pid];
     res.json({ person: { id: p.id, name: p.name, avatar: p.avatar, hr: p.hr, admin: p.admin, active: p.active, roles: p.roles }, messages: msgs.slice(-200).map((m) => msgView(dir, m, me)), needs: DA.forPerson(an.needs, me) });
   }

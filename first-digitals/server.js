@@ -77,6 +77,17 @@ const GIST_FILENAME = 'first-digitals-store.json';
 let cachedGistId = (process.env.GITHUB_GIST_ID || '').trim() || null;
 let memStore = null;
 let memStoreAt = 0;
+let gistEtag = null; // GitHub does not count "not changed" (304) answers against the hourly limit
+const GH_API = (process.env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, '');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// GitHub limits: a busy account gets 403/429 for a while. Wait a little and try again, then explain in plain words.
+function ghLimited(res, txt) { return res.status === 429 || (res.status === 403 && /rate limit|abuse|secondary/i.test(txt || '')); }
+function ghWait(res, attempt) { const ra = Number(res.headers.get('retry-after')); return Math.min(4000, ra > 0 ? ra * 1000 : 900 * (attempt + 1)); }
+function ghFriendly(res, txt, what) {
+  if (ghLimited(res, txt)) { const e = new Error('Saving is paused for a few minutes because GitHub is limiting requests on your account (this clears by itself, usually within the hour). Please try again shortly.'); e.status = 503; e.ghLimit = true; return e; }
+  if (res.status === 401) return new Error(`GitHub ${what} failed: the GitHub token in Vercel is wrong or has expired (401). Make a new token with the "gist" permission and update GITHUB_TOKEN.`);
+  return new Error(`GitHub ${what} failed (${res.status}): ${String(txt || '').slice(0, 140)}`);
+}
 let inflightRead = null;
 let writeChain = Promise.resolve();
 
@@ -116,7 +127,7 @@ function ghHeaders() {
 async function ensureGist() {
   if (cachedGistId) return cachedGistId;
   // Search authenticated user's gists for our CMS store file
-  const listRes = await fetch('https://api.github.com/gists?per_page=100', { headers: ghHeaders() });
+  const listRes = await fetch(`${GH_API}/gists?per_page=100`, { headers: ghHeaders() });
   if (!listRes.ok) {
     const txt = await listRes.text().catch(() => '');
     throw new Error(`GitHub token check failed (${listRes.status}): ${txt.slice(0, 140)}`);
@@ -134,7 +145,7 @@ async function ensureGist() {
     if (fs.existsSync(repoStore)) initial = normalizeStore(JSON.parse(fs.readFileSync(repoStore, 'utf8')));
   } catch (_) {}
 
-  const createRes = await fetch('https://api.github.com/gists', {
+  const createRes = await fetch(`${GH_API}/gists`, {
     method: 'POST',
     headers: ghHeaders(),
     body: JSON.stringify({
@@ -163,8 +174,19 @@ async function readStoreFresh() {
   }
   const gistId = await ensureGist();
   // cache buster + no-cache: right after a save GitHub can hand back the old copy for a few seconds
-  const res = await fetch(`https://api.github.com/gists/${gistId}?fresh=${Date.now()}`, { headers: { ...ghHeaders(), 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }, cache: 'no-store' });
-  if (!res.ok) throw new Error(`GitHub Gist read failed (${res.status})`);
+  let res = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const h = { ...ghHeaders(), 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' };
+    if (gistEtag && memStore) h['If-None-Match'] = gistEtag; // "has it changed?" costs nothing when the answer is no
+    res = await fetch(`${GH_API}/gists/${gistId}?fresh=${Date.now()}`, { headers: h, cache: 'no-store' });
+    if (res.status === 304 && memStore) { memStoreAt = Date.now(); return JSON.parse(JSON.stringify(memStore)); }
+    if (res.ok) break;
+    const txt = await res.text().catch(() => '');
+    if ((ghLimited(res, txt) || res.status >= 500) && attempt < 2) { await sleep(ghWait(res, attempt)); continue; }
+    if (ghLimited(res, txt) && memStore) { memStoreAt = Date.now(); return JSON.parse(JSON.stringify(memStore)); } // keep showing the last copy we have
+    throw ghFriendly(res, txt, 'read');
+  }
+  const etag = res.headers.get('etag');
   const gist = await res.json();
   const fileObj = gist.files && gist.files[GIST_FILENAME];
   if (!fileObj) return normalizeStore(seed);
@@ -176,6 +198,7 @@ async function readStoreFresh() {
   const parsed = normalizeStore(JSON.parse(rawText || '{}'));
   memStore = parsed;
   memStoreAt = Date.now();
+  gistEtag = etag || null;
   return JSON.parse(JSON.stringify(parsed));
 }
 
@@ -198,21 +221,18 @@ async function saveStoreRaw(nextStore) {
     return normalized;
   }
   const gistId = await ensureGist();
-  const res = await fetch(`https://api.github.com/gists/${gistId}`, {
-    method: 'PATCH',
-    headers: ghHeaders(),
-    body: JSON.stringify({
-      files: {
-        [GIST_FILENAME]: { content: JSON.stringify(normalized, null, 2) }
-      }
-    })
-  });
-  if (!res.ok) {
+  const body = JSON.stringify({ files: { [GIST_FILENAME]: { content: JSON.stringify(normalized, null, 2) } } });
+  let res = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    res = await fetch(`${GH_API}/gists/${gistId}`, { method: 'PATCH', headers: ghHeaders(), body });
+    if (res.ok) break;
     const txt = await res.text().catch(() => '');
-    throw new Error(`GitHub Gist save failed (${res.status}): ${txt.slice(0, 140)}`);
+    if ((ghLimited(res, txt) || res.status >= 500 || res.status === 409) && attempt < 2) { await sleep(ghWait(res, attempt)); continue; }
+    throw ghFriendly(res, txt, 'save');
   }
   memStore = normalized;
   memStoreAt = Date.now();
+  gistEtag = null; // next read fetches the new copy once, then goes back to cheap "has it changed?" checks
   return normalized;
 }
 
@@ -317,7 +337,7 @@ app.use(express.urlencoded({ extended: true }));
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch((err) => {
   console.error(err);
-  res.status(500).json({ error: err.message || 'Server error' });
+  res.status(err && err.ghLimit ? 503 : 500).json({ error: err.message || 'Server error' });
 });
 
 // ---- public API ----
