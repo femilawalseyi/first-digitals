@@ -81,9 +81,12 @@ module.exports = function mountTeam(app, d) {
     });
   }
   const isHr = (w) => !!(w && w.status === 'active' && (w.skills || []).includes('hr'));
+  // appearance choices (chat colour and pattern, chart colour and style, text size...). Only known values are kept.
+  const LOOK_OPTS = { chat: ['brand', 'ocean', 'violet', 'emerald', 'rose', 'sunset', 'teal', 'graphite', 'pink', 'gold'], pattern: ['none', 'dots', 'grid', 'diagonal', 'waves', 'bubbles', 'confetti', 'doodle', 'hearts'], shape: ['round', 'soft', 'square'], chart: ['brand', 'ocean', 'violet', 'emerald', 'rose', 'sunset', 'teal', 'graphite', 'pink', 'gold'], cstyle: ['smooth', 'solid', 'striped', 'glow'], text: ['sm', 'md', 'lg', 'xl'] };
+  const cleanLook = (v) => { const o = {}; const x = v && typeof v === 'object' ? v : {}; Object.keys(LOOK_OPTS).forEach((k) => { if (LOOK_OPTS[k].includes(x[k])) o[k] = x[k]; }); ['calm', 'enter'].forEach((k) => { if (typeof x[k] === 'boolean') o[k] = x[k]; }); return o; };
   const publicWorker = (w, full) => {
     const o = { id: w.id, name: w.name, first: String(w.name || '').split(/\s+/)[0], avatar: w.avatar || '', skills: w.skills || [], roles: (w.skills || []).map(A.roleName), hr: isHr(w), status: w.status };
-    if (full) Object.assign(o, { email: w.email, phone: w.phone || '', createdAt: w.createdAt, approvedAt: w.approvedAt || null, push: (w.push || []).length });
+    if (full) Object.assign(o, { email: w.email, phone: w.phone || '', createdAt: w.createdAt, approvedAt: w.approvedAt || null, push: (w.push || []).length, look: w.look || null });
     return o;
   };
 
@@ -284,6 +287,7 @@ module.exports = function mountTeam(app, d) {
     return X().P(s).messages.filter((m) => m.from === 'client' && m.at >= team.routeFrom && !seen.has(m.id)).slice(-40);
   }
   async function syncRouting() {
+    await require('./team-train.js').ready(1500);
     const s0 = await readStore(); if (!unrouted(s0).length) return;
     await Sense().prime(unrouted(s0).map((m) => m.text), 3000);
     let notes = [];
@@ -334,13 +338,27 @@ module.exports = function mountTeam(app, d) {
     const team = T(s); const mineRows = rows.filter((r) => doersOfRow(team, s, r).includes(w.id));
     const l = awayOf(team, w.id, now);
     const tasks = mineRows.filter((r) => !r.delivered || r.status === 'changes').map((r) => ({ itemId: r.itemId, title: r.title, client: r.client, skill: r.skill, stdH: r.stdH, allowedH: r.allowedH, dueAt: r.dueAt, startAt: r.startAt,
-      briefReady: r.briefReady, missing: r.missing, change: r.change, submitted: !!r.submitAt && r.status !== 'changes' }));
+      briefReady: r.briefReady, missing: r.missing, change: r.change, submitted: !!r.submitAt && r.status !== 'changes', clientId: r.clientId }));
     const inbox = inboxOf(team, w.id, now).map((r) => ({ client: r.client, clientFirst: r.clientFirst, clientId: r.clientId, items: r.items, need: r.need, deadline: r.deadline }));
     const reviewsForMe = team.reviews.filter((r) => r.status === 'open' && r.by !== w.id && !(r.comments || []).some((c) => c.by === w.id) && (isHr(w) || canSeeClient(team, X().P(s), w, r.clientId))).map((r) => ({ title: r.title, by: r.byName }));
     const myReviews = team.reviews.filter((r) => r.by === w.id).map((r) => ({ title: r.title, status: r.status, comments: (r.comments || []).length }));
     const cover = l && l.cover ? Object.values(l.cover).map((id) => (team.workers.find((x) => x.id === id) || {}).name).filter(Boolean).join(', ') : '';
     const dm = internals.dm ? internals.dm.summary(s, w.id, now, rows) : { people: [], mine: [], waiting: [], unread: 0 };
-    return { dm, name: w.name, skills: w.skills, away: l ? { kind: l.kind, until: leaveUntil(l), cover } : null, tasks, inbox, reviewsForMe, myReviews, score: sc[w.id] || null, rank: sc[w.id] && sc[w.id].rank, of: sc[w.id] && sc[w.id].of, policy: POLICY.TOPICS };
+    // what the AI may tell this worker about the company, their clients and teammates
+    const st = s.settings || {}; const portal = X().P(s);
+    const company = { name: st.agencyName || 'First Digitals', tagline: st.tagline || '', offers: [1, 2].map((n) => ({ title: st['offer' + n + 'Title'] || '', caption: st['offer' + n + 'Caption'] || '' })) };
+    const clients = (portal.clients || []).filter((c) => canSeeClient(team, portal, w, c.id)).map((c) => ({ name: c.name, projects: liveProjects(portal).filter((p) => p.clientId === c.id).length, open: tasks.filter((x) => !x.submitted && x.client === c.name).length }));
+    const mates = team.workers.filter((x) => x.id !== w.id && x.status === 'active').map((x) => ({ id: x.id, name: x.name, first: String(x.name || '').split(/\s+/)[0], roles: (x.skills || []).map(A.roleName) }));
+    // HR people and what the records show about them (only used when this worker raises a concern; never shown as a list)
+    const hrRec = (team.hr && typeof team.hr === 'object') ? team.hr : {};
+    const hrPeople = team.workers.filter((x) => x.id !== w.id && x.status === 'active' && isHr(x)).map((x) => {
+      const ms = (hrRec.meetings || []).filter((m) => m.organizerId === x.id && Math.abs(now - Date.parse(m.startedAt || m.at || 0)) < 7 * 86400000);
+      return { id: x.id, name: x.name, first: String(x.name || '').split(/\s+/)[0], meetings: ms.length, minutes: ms.reduce((a, m) => a + (m.minutes || 0), 0),
+        flagged: ms.filter((m) => (m.flags || []).length).length, cases: (hrRec.cases || []).filter((c) => c.workerId === x.id && c.kind !== 'concern' && c.status !== 'dismissed' && Math.abs(now - Date.parse(c.at || 0)) < 30 * 86400000).length };
+    });
+    return { dm, name: w.name, skills: w.skills || [], away: l ? { kind: l.kind, until: leaveUntil(l), cover } : null, tasks, inbox, reviewsForMe, myReviews, score: sc[w.id] || null, rank: sc[w.id] && sc[w.id].rank, of: sc[w.id] && sc[w.id].of,
+      policy: POLICY.ALL, sections: POLICY.SECTIONS, company, clients, team: mates, hrPeople, workerId: w.id,
+      recent: team.threads.filter((x) => x.thread === 'ai:' + w.id && x.from === 'ai').slice(-6).map((x) => ({ text: String(x.text || ''), at: x.at })) };
   }
   function doersOfRow(team, s, r) {
     const p = X().P(s).projects.find((x) => x.id === r.projectId); return p ? doers(team, p, r.skill, r.itemId) : [];
@@ -444,6 +462,11 @@ module.exports = function mountTeam(app, d) {
     if (w.status === 'gone') return res.status(403).json({ error: 'This account is closed.', gone: true, exit: w.exit || null });
     setSession(res, w); res.json({ ok: true, status: w.status });
   }));
+  app.post('/api/team/look', requireWorker(async (req, res) => {
+    const look = cleanLook((req.body || {}).look);
+    await mutateStore((st) => { const x = T(st).workers.find((k) => k.id === req.w.id); if (x) x.look = look; });
+    res.json({ ok: true, look });
+  }, { pending: true }));
   app.post('/api/team/logout', (req, res) => { res.setHeader('Set-Cookie', 'fd_team=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0'); res.json({ ok: true }); });
   app.post('/api/team/forgot', wrap(async (req, res) => {
     const email = clean((req.body || {}).email, 160).toLowerCase();
@@ -476,7 +499,7 @@ module.exports = function mountTeam(app, d) {
     res.setHeader('Cache-Control', 'no-store');
     await syncRouting().catch((e) => console.error('team sync:', e.message));
     const s = await readStore(); const w = T(s).workers.find((x) => x.id === req.w.id);
-    if (w && Date.now() - (Date.parse(w.lastSeenAt || 0) || 0) > 15 * 60000) mutateStore((st) => { const x = T(st).workers.find((k) => k.id === w.id); if (x) x.lastSeenAt = nowIso(); }).catch(() => {}); // at most every 15 min
+    if (w && Date.now() - (Date.parse(w.lastSeenAt || 0) || 0) > 15 * 60000) await mutateStore((st) => { const x = T(st).workers.find((k) => k.id === w.id); if (x) x.lastSeenAt = nowIso(); }).catch(() => {}); // at most every 15 min
     res.json(homeFor(s, w));
   }));
   app.get('/api/team/policy', requireWorker(async (req, res) => res.json({ version: POLICY.VERSION, sections: POLICY.SECTIONS }), { pending: true }));
@@ -526,7 +549,7 @@ module.exports = function mountTeam(app, d) {
     const list = portal.messages.filter((m) => m.clientId === c.id).slice(-300).map((m) => chatView(m, c, team, req.w.id));
     const lastAt = portal.messages.reduce((mx, m) => (m.clientId === c.id ? Math.max(mx, Date.parse(m.at) || 0) : mx), 0);
     const meNow = team.workers.find((k) => k.id === req.w.id) || {};
-    if (lastAt > (Date.parse((meNow.seen || {})['c:' + c.id] || 0) || 0)) mutateStore((st) => { const x = T(st).workers.find((k) => k.id === req.w.id); if (x) { x.seen = x.seen || {}; x.seen['c:' + c.id] = nowIso(); } }).catch(() => {}); // only when there is something new
+    if (lastAt > (Date.parse((meNow.seen || {})['c:' + c.id] || 0) || 0)) await mutateStore((st) => { const x = T(st).workers.find((k) => k.id === req.w.id); if (x) { x.seen = x.seen || {}; x.seen['c:' + c.id] = nowIso(); } }).catch(() => {}); // only when there is something new
     const inbox = inboxOf(team, req.w.id).filter((r) => r.clientId === c.id).map((r) => ({ id: r.id, need: r.need, at: r.at }));
     res.json({ client: { id: c.id, name: c.name, first: String(c.name || '').split(/\s+/)[0], avatar: c.avatar || '', golden: !!c.golden }, messages: list, inbox,
       projects: liveProjects(portal).filter((p) => p.clientId === c.id).map((p) => ({ id: p.id, title: p.title || 'Project', items: (p.items || []).map((i) => ({ id: i.id, title: i.title })) })) });
@@ -564,6 +587,7 @@ module.exports = function mountTeam(app, d) {
       text: m.text, file: m.file || null, voiceUrl: m.voiceUrl || '', voiceSec: m.voiceSec || 0, at: m.at, kind: m.kind || '', hr: !!(w && isHr(w)), draft: m.draft || '', clientId: m.clientId || '' };
   }
   app.get('/api/team/thread/:key', requireWorker(async (req, res) => {
+    if (req.params.key === 'ai' && process.env.SENSE_OFF !== '1') require('./team-ai-meaning.js').build(Sense()).catch(() => {}); // get the meaning reader ready while they type
     res.setHeader('Cache-Control', 'no-store');
     const key = req.params.key === 'ai' ? 'ai:' + req.w.id : req.params.key === 'team' ? 'team' : null;
     if (!key) return res.status(404).json({ error: 'Not found.' });
@@ -580,20 +604,37 @@ module.exports = function mountTeam(app, d) {
     res.json({ ok: true, message: m });
   }));
   app.post('/api/team/ai', requireWorker(async (req, res) => {
-    const q = clean((req.body || {}).q, 500); if (!q) return res.status(400).json({ error: 'Ask me something.' });
+    const q = clean((req.body || {}).q, 2000); if (!q) return res.status(400).json({ error: 'Ask me something.' });
     if (limited('tai:' + req.w.id, 60, 10 * 60000)) return res.status(429).json({ error: 'Please wait a moment.' });
+    await require('./team-train.js').ready(1500);
     await syncRouting().catch(() => {});
     const s = await readStore(); const w = T(s).workers.find((x) => x.id === req.w.id);
     const now = Date.now(); const rows = plan(s, now); const sc = scores(s, rows, now);
-    const a = A.answerWorker(q, workerContext(s, w, rows, sc, now), now);
-    let out = null;
+    // word rules first; when they are unsure, the built-in meaning reader works out what kind of question it is
+    const a = await require('./team-ai-meaning.js').answer(A, q, workerContext(s, w, rows, sc, now), now, process.env.SENSE_OFF === '1' ? null : Sense(), 2500).catch(() => A.answerWorker(q, workerContext(s, w, rows, sc, now), now));
+    let out = null; const did = { concern: null, blockers: [] };
     // the answer is what matters: if saving the history fails (GitHub busy), still give the answer
-    await mutateStore((st) => { const team = T(st); addThread(team, 'ai:' + w.id, w.id, q); const m = addThread(team, 'ai:' + w.id, 'ai', a.text, a.draft ? { draft: a.draft, clientId: a.clientId || '' } : {}); out = threadView(team, m, w.id);
+    await mutateStore((st) => { const team = T(st); addThread(team, 'ai:' + w.id, w.id, q);
+      // what the AI decided to do: a private concern for the admin, and "held up" notes (never sent to HR or the client by itself)
+      const H = app.locals.teamHr;
+      (a.actions || []).forEach((x) => {
+        try {
+          if (x.type === 'concern' && H && H.fileConcern) { const r = H.fileConcern(st, { fromId: w.id, subjectId: x.subjectId, cues: x.cues, quote: x.quote, evidence: x.evidence }); if (r) did.concern = { id: r.case.id, updated: r.updated, about: r.case.workerName, title: r.case.title }; }
+          if (x.type === 'blocker' && H && H.addBlocker) { const b = H.addBlocker(st, { workerId: w.id, workerName: w.name, kind: x.kind, owner: x.owner, label: x.label, text: x.text, keepText: !!x.keepText, source: 'AI chat' }); if (b) did.blockers.push({ kind: x.kind, owner: x.owner, label: x.label }); }
+        } catch (e) { console.error('team ai action:', e.message); }
+      }); const m = addThread(team, 'ai:' + w.id, 'ai', a.text, a.draft ? { draft: a.draft, clientId: a.clientId || '' } : {}); out = threadView(team, m, w.id);
       const mine = team.threads.filter((x) => x.thread === 'ai:' + w.id); if (mine.length > 200) { const cut = new Set(mine.slice(0, mine.length - 200).map((x) => x.id)); team.threads = team.threads.filter((x) => !cut.has(x.id)); } }).catch((e) => {
       console.error('team ai: history not saved:', e.message);
       out = threadView(T(s), { id: 'tmp' + Date.now().toString(36), thread: 'ai:' + w.id, from: 'ai', text: a.text, at: nowIso(), ...(a.draft ? { draft: a.draft, clientId: a.clientId || '' } : {}) }, w.id);
     });
-    res.json({ ok: true, answer: out });
+    // tell the admin (only the admin) about a new concern or something only they can clear
+    try {
+      const first = String(w.name || '').split(/\s+/)[0];
+      if (did.concern && !did.concern.updated) await X().pushAdmin(s, { title: 'Private concern from ' + first, body: did.concern.title + '. Open Team, then HR, to read it. Only you can see this.', url: '/admin?team=hr' }).catch(() => {});
+      const adminB = did.blockers.filter((b) => b.owner === 'admin');
+      if (adminB.length) await X().pushAdmin(s, { title: first + ' is held up', body: adminB.map((b) => b.label).join(', '), url: '/admin?team=hr' }).catch(() => {});
+    } catch (_) {}
+    res.json({ ok: true, answer: out, did });
   }));
 
   // ----- roadmap work -----

@@ -57,6 +57,7 @@
   .ok{color:#4ade80}.bad{color:#f87171}
   .safe li{margin:4px 0}
   [hidden]{display:none!important}
+  @media (max-width:600px){#trHist tr:first-child{display:none}#trHist tr{display:block;border-top:1px solid var(--line);padding:8px 0}#trHist td{display:block;border:0;padding:2px 0}#trLog td{display:block;border:0;padding:2px 0}#trLog tr{display:block;border-top:1px solid var(--line);padding:6px 0}}
   .tag.tone{background:rgba(96,165,250,.18)}.tag.rude{background:rgba(248,113,113,.2)}.tag.ex{background:rgba(230,195,106,.2)}
   .space{display:flex;gap:6px;margin:-8px 0 18px}.space a{padding:7px 12px;border-radius:999px;border:1px solid var(--line);text-decoration:none;color:inherit;font-size:13.5px}.space a.on{background:var(--red);border-color:var(--red)}
   .try{display:flex;gap:8px}.try input{flex:1;font:inherit;color:inherit;background:#1b0f0f;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
@@ -91,6 +92,18 @@
       <p class="muted" style="margin-top:0">See how the team AI reads a whole sentence. The answer comes from the merged reader: work-chat rules, a meaning model, a rude-or-not model and this learning space, all together.</p>
       <form class="try" id="tryF"><input id="tryI" placeholder="I am really disappointed, this is the second time the video came late" maxlength="600"><button class="pri">Read it</button></form>
       <div id="tryOut" style="margin-top:12px"></div>
+    </section>
+    <section class="card" id="trainCard">
+      <h2>Training packs</h2>
+      <p class="muted" style="margin-top:0">Teach the team AI new words and meanings (for example video-editing words in long sentences) without uploading code. A pack only adds understanding: it can't send anything, change penalties or approvals, or see chats. Every pack takes a test first and is refused if anything gets worse.</p>
+      <div class="stats" id="trStats"></div>
+      <div class="tools" style="margin-top:12px"><button id="trUndo">Undo the last pack</button><button id="trOnOff">Switch packs off</button></div>
+      <h2 style="margin-top:18px">Trainer key</h2>
+      <p class="muted" style="margin-top:0;font-size:13.5px">The key lets your trainer (for example your Arena agent) send packs to <code>/api/train</code> only. It can't open chats, clients, workers or this page. Making a new key stops the old one.</p>
+      <div id="trKey"></div>
+      <div class="tools" style="margin-top:10px"><button class="pri" id="trNewKey">Make a new key</button><button class="danger" id="trKeyOff">Switch the key off</button></div>
+      <h2 style="margin-top:18px">Packs</h2><table id="trHist"></table>
+      <h2 style="margin-top:18px">Activity</h2><table id="trLog"></table>
     </section>
     <section class="card">
       <div class="tabs" id="tabs"><button data-t="browse" class="on">Browse sentences</button><button data-t="sources">Sources</button><button data-t="safety">Safety test</button><button data-t="erase">Erase</button></div>
@@ -148,6 +161,7 @@
   function show() {
     api('GET', B + '/summary').then(function (sm) {
       $('lockView').hidden = true; $('dataView').hidden = false; $('lockBtn').hidden = false;
+      trLoad();
       var s = sm.status; var ex = s.model.exam;
       $('ovBar').style.width = Math.min(100, s.bytes / s.cap * 100).toFixed(1) + '%';
       $('ovLine').textContent = 'Round ' + s.round + ': ' + mb(s.bytes) + ' of ' + mb(s.cap) + ' read · ' + (s.on ? 'learning now' : s.full ? 'round finished' : 'off') + ' · ' + mb(s.total) + ' stored in ' + s.where;
@@ -189,6 +203,33 @@
   $('bNext').addEventListener('click', function () { bOff += 40; browse(); });
   $('tabs').addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; Array.prototype.forEach.call($('tabs').children, function (x) { x.classList.toggle('on', x === b); }); Array.prototype.forEach.call(document.querySelectorAll('[data-p]'), function (p) { p.hidden = p.getAttribute('data-p') !== b.getAttribute('data-t'); }); });
   $('eraseBtn').addEventListener('click', function () { if (!confirm('Erase all team sentence learning? This cannot be undone.')) return; if (prompt('Type ERASE to confirm') !== 'ERASE') return; api('POST', B + '/erase').then(function () { show(); alert('Erased.'); }).catch(function () { alert('Could not erase. Unlock again and retry.'); }); });
+
+  // ---------- training packs ----------
+  var tr = null;
+  function trPaint(t) {
+    tr = t; var a = t.active; var k = t.key || {};
+    $('trStats').innerHTML = [[t.on ? (a ? 'On' : 'Built-in only') : 'Off', t.on ? (a ? 'using "' + (a.name || a.id) + '"' : 'no pack sent yet') : 'the AI uses only its built-in words'],
+      [a && a.sizes ? Number(a.sizes.swaps + a.sizes.phrases).toLocaleString() : '0', 'words and phrases taught'], [a && a.sizes ? Number(a.sizes.examples).toLocaleString() : '0', 'example questions'],
+      [a && a.score ? a.score.before + ' → ' + a.score.after : '—', a && a.score ? 'its own ' + a.score.n + ' test sentences, before → after' : 'test sentences'], [String((t.history || []).length), 'packs kept (undo goes back one)']]
+      .map(function (c) { return '<div class="stat"><b>' + esc(c[0]) + '</b><span>' + esc(c[1]) + '</span></div>'; }).join('') + (t.loadError ? '<p class="bad" style="font-size:13px">' + esc(t.loadError) + '</p>' : '');
+    $('trOnOff').textContent = t.on ? 'Switch packs off' : 'Switch packs on';
+    $('trUndo').disabled = !a;
+    $('trKey').innerHTML = k.exists ? '<div class="muted" style="font-size:13.5px">A key is active. Made ' + esc(when(k.at)) + (k.last ? ' · last used ' + esc(when(k.last)) : ' · not used yet') + '.</div>' : '<div class="muted" style="font-size:13.5px">No key. Make one to let your trainer send packs.</div>';
+    $('trKeyOff').disabled = !k.exists;
+    $('trHist').innerHTML = (t.history || []).length ? '<tr><th>Pack</th><th>Sent</th><th>Taught</th><th>Its tests</th></tr>' + t.history.map(function (h) { return '<tr><td>' + esc(h.name) + (a && h.id === a.id ? ' <span class="tag ex">in use</span>' : '') + (h.note ? '<div class="muted" style="font-size:12.5px">' + esc(h.note) + '</div>' : '') + '</td><td class="muted" style="white-space:nowrap">' + esc(when(h.at)) + '</td><td>' + (h.sizes ? (h.sizes.swaps + h.sizes.phrases) + ' words, ' + h.sizes.examples + ' examples' : '') + '</td><td>' + (h.score ? h.score.before + ' → ' + h.score.after + ' of ' + h.score.n : '') + '</td></tr>'; }).join('') : '<tr><td class="muted">No packs yet.</td></tr>';
+    $('trLog').innerHTML = (t.log || []).map(function (l) { return '<tr><td style="white-space:nowrap" class="muted">' + esc(when(l.at)) + '</td><td>' + esc(l.what) + ' <span class="muted">(' + esc(l.by) + ')</span></td></tr>'; }).join('') || '<tr><td class="muted">Nothing yet.</td></tr>';
+  }
+  function trLoad() { api('GET', B + '/train').then(trPaint).catch(function (e) { if (e.status === 404) $('trainCard').hidden = true; }); }
+  $('trUndo').addEventListener('click', function () { if (!confirm('Go back to the pack before this one?')) return; api('POST', B + '/train/undo').then(trPaint).catch(function () { alert('Could not undo. Try again.'); }); });
+  $('trOnOff').addEventListener('click', function () { var on = !(tr && tr.on); if (!on && !confirm('Switch packs off? The team AI goes back to its built-in words until you switch them on again.')) return; api('POST', B + '/train/on', { on: on }).then(trPaint); });
+  $('trKeyOff').addEventListener('click', function () { if (!confirm('Switch the trainer key off? Nothing can send packs until you make a new one.')) return; api('POST', B + '/train/key/off').then(function () { trLoad(); }); });
+  $('trNewKey').addEventListener('click', function () {
+    if (tr && tr.key && tr.key.exists && !confirm('Make a new key? The old key stops working right away.')) return;
+    api('POST', B + '/train/key').then(function (r) {
+      trLoad();
+      setTimeout(function () { $('trKey').innerHTML = '<div style="background:rgba(230,195,106,.12);border:1px solid rgba(230,195,106,.4);border-radius:12px;padding:12px"><b>Your new trainer key</b> <span class="muted">(shown only once; copy it now)</span><div style="font-family:ui-monospace,monospace;word-break:break-all;margin:8px 0;font-size:14px" id="trKeyVal">' + esc(r.key) + '</div><button id="trCopy">Copy</button></div>'; $('trCopy').addEventListener('click', function () { try { navigator.clipboard.writeText(r.key); $('trCopy').textContent = 'Copied'; } catch (_) { alert('Select the key and copy it.'); } }); }, 400);
+    }).catch(function () { alert('Could not make a key. Try again.'); });
+  });
   show();
 })();
 </script>

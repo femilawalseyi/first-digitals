@@ -89,4 +89,6 @@ const TOPICS = {
   meetings: short('meetings'), exit: short('exit'), pay: short('pay'), leave: short('leave'), score: short('score') + ' ' + short('time'),
   hr: short('hr'), review: short('review'), skills: short('skills')
 };
-module.exports = { VERSION, SECTIONS, TOPICS };
+// every section by id (used by the workers' AI for questions the short topics above don't cover)
+const ALL = { ...TOPICS }; SECTIONS.forEach((x) => { if (!ALL[x.id]) ALL[x.id] = short(x.id); });
+module.exports = { VERSION, SECTIONS, TOPICS, ALL };

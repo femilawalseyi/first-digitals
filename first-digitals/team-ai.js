@@ -36,6 +36,10 @@ const SKILLS = [
   { id: 'hr', name: 'HR & Supervision', role: 'HR', types: [], stdH: 0, words: /\b(hr|human resources)\b/ }
 ];
 const SKILL = {}; SKILLS.forEach((s) => { SKILL[s.id] = s; });
+// training packs (team-train.js): extra words and phrases, loaded from the database; empty when there is no pack
+let TRmod = null; const TR = () => { if (TRmod === null) { try { TRmod = require('./team-train.js'); } catch (_) { TRmod = false; } } return TRmod || null; };
+const trSyn = (t) => { const T = TR(); return T ? T.applySyn(t) : t; };
+const trTest = (fn, k, t) => { const T = TR(); return !!(T && T[fn](k, t)); };
 const WORK_SKILLS = SKILLS.filter((s) => s.id !== 'hr');
 const skillName = (id) => (SKILL[id] ? SKILL[id].name : 'General');
 const roleName = (id) => (SKILL[id] ? SKILL[id].role : 'Team member');
@@ -213,9 +217,9 @@ function splitClauses(text) {
   return out.filter((x) => x.replace(/[^a-z0-9]/gi, '').length > 1);
 }
 function skillHits(text) {
-  const t = ' ' + String(text || '').toLowerCase() + ' ';
-  const out = [];
-  WORK_SKILLS.forEach((s) => { const m = t.match(new RegExp(s.words.source, 'gi')); if (m) out.push({ skill: s.id, w: m.length }); });
+  const t = ' ' + trSyn(String(text || '').toLowerCase()) + ' ';
+  const out = []; const T = TR();
+  WORK_SKILLS.forEach((s) => { const m = t.match(new RegExp(s.words.source, 'gi')); const extra = T ? T.skillCount(s.id, t) : 0; const n = (m ? m.length : 0) + extra; if (n) out.push({ skill: s.id, w: n }); });
   // "caption" alone leans to social media; "video" in the same clause pulls it back to the editor
   return out.sort((a, b) => b.w - a.w);
 }
@@ -449,19 +453,228 @@ function taskLine(t, now) {
 }
 const POLICY_TOPICS = [
   { re: /\b(meeting|meetings|call|calls|standup|stand-up)\b/, key: 'meetings' },
-  { re: /\b(termina\w*|fire|fired|sack\w*|let go|dismiss\w*)\b/, key: 'exit' },
-  { re: /\b(bonus|bonuses|raise|increase|salary|pay|paid|dubai|trip|reward)\b/, key: 'pay' },
-  { re: /\b(leave|holiday|vacation|sick|off day|day off|time off)\b/, key: 'leave' },
+  { re: /\b(termina\w*|fire|fired|sack\w*|let go|dismiss\w*|warnings?|penalt(y|ies)|i'?m late|am late|i'?m behind|miss(ed)? (a |the |my )?deadlines?|(don'?t|do not|didn'?t|did not|can'?t|cannot) deliver)\b/, key: 'exit' },
+  { re: /\b(bonus|bonuses|raise|increase|salary|salaries|pay|paid|payment|payments|payroll|paycheck|payday|wages?|my money|dubai|trip|rewards?|incentives?)\b/, key: 'pay' },
+  { re: /\b(leave|holidays?|vacations?|sick|ill|unwell|not (feeling )?well|hospital|travel(l?ing)?|off days?|days? off|time off|rest days?|break from work)\b/, key: 'leave' },
   { re: /\b(score|grade|graded|rank|ranking|points|fair)\b/, key: 'score' },
   { re: /\b(hr|supervisor|supervision|rude|interfere\w*|disrespect\w*)\b/, key: 'hr' },
   { re: /\b(review|send to (the )?client|approve)\b/, key: 'review' },
-  { re: /\b(skill|skills|two jobs|multiple|workload|too much)\b/, key: 'skills' }
+  { re: /\b(skill|skills|two jobs|multiple|workload|too much)\b/, key: 'skills' },
+  { re: /\b(one voice|(clients?|customers?) (see|know) (my|our|who)|see my name|(talk|talking|speak|speaking|write|writing|reply|replying) to (the |a |our )?(clients?|customers?)|how (should|do) i (talk|write|reply|speak) to)\b/, key: 'one-voice' },
+  { re: /\b(stuck|blocked|blockers?|holding me (back|up)|no tools|can'?t (work|edit|design)|cannot (work|edit|design)|no (internet|light|power|electricity|network|data)|power (cut|outage)|nepa|(light|power|electricity) (is |has been |don |don |go |went )?(off|gone|out|not (on|back))|(generator|laptop|computer|pc|phone|system|network|software|internet) (is |has )?(down|spoilt|spoiled|broken|bad|not working|crashed|dead))\b/, key: 'blockers' },
+  { re: /\b(unfair|appeal|final say|disagree|not fair)\b/, key: 'final' },
+  { re: /\b(work points?|time allowed|allowed time|how (long|much time) (is|for|do i get for|do we get for) (a|an|each|one))\b/, key: 'time' },
+  { re: /\b(when (does|do|will) (the |my |our )?(work|clock|timer|time) (start|begin)|when (do|will) (i|we) start|(clock|timer) (start|begin))\b/, key: 'start' },
+  { re: /\b(what (does|do) (the |this )?ai (read|see|study|watch|check)|what do you (read|study|watch|monitor|check)|are you (watching|monitoring|reading|recording)|do you read)\b/, key: 'ai' }
 ];
+
+// ---------- understanding everyday questions (typos, the company, the team, small talk) ----------
+// spelling slips on the words that matter: "polices" -> "policies", "salery" -> "salary", "comapny" -> "company"
+const FIX_WORDS = ['policy', 'policies', 'company', 'salary', 'holiday', 'holidays', 'meeting', 'meetings', 'deadline', 'deadlines', 'review', 'reviews', 'client', 'clients',
+  'service', 'services', 'business', 'schedule', 'payment', 'teammate', 'teammates', 'colleague', 'colleagues', 'supervisor', 'warning', 'warnings', 'termination',
+  'guidelines', 'regulations', 'bonuses', 'vacation', 'customer', 'customers', 'agency', 'branding', 'project', 'projects', 'skills', 'priority', 'promotion', 'feedback'];
+const FIX_SET = new Set(FIX_WORDS);
+const FIX_MAP = { polices: 'policies', policys: 'policies', policie: 'policies', plicy: 'policy', pollicy: 'policy', polcy: 'policy', ploicy: 'policy', rulez: 'rules', compny: 'company', salry: 'salary', bonous: 'bonus', bonuss: 'bonus', clints: 'clients', clint: 'client' };
+function osa(a, b) {
+  const m = a.length; const n = b.length; if (Math.abs(m - n) > 2) return 3;
+  const d = Array.from({ length: m + 1 }, (_, i) => [i].concat(new Array(n).fill(0))); for (let j = 1; j <= n; j++) d[0][j] = j;
+  for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[m][n];
+}
+function fixTypos(t) {
+  const T = TR();
+  return t.replace(/[a-z]{4,}/g, (wd) => {
+    if (T && T.knownWord(wd)) return wd;
+    if (FIX_MAP[wd]) return FIX_MAP[wd];
+    if (FIX_SET.has(wd) || wd.length < 6) return wd;
+    let best = null; let bd = 9;
+    for (const v of FIX_WORDS) { const dd = osa(wd, v); if (dd < bd) { bd = dd; best = v; } }
+    return bd === 1 || (bd === 2 && wd.length >= 8) ? best : wd;
+  });
+}
+const STOP = new Set('the a an and or but if of to in on at for from by with about as is are was were be been being am do does did have has had i me my mine you your we our us they them their he she his her it its this that these those what which who whom whose when where why how can could would should will shall may might must there here please tell know want need get got give make let just also very really much many some any all each every more most other into over than then so too not no yes ok okay hi hello hey thanks thank one two'.split(' '));
+const stem = (x) => x.replace(/(ings|ing|ies|ied|es|ed|s)$/, (m) => (m === 'ies' || m === 'ied' ? 'y' : '')).slice(0, 7);
+const words = (x) => (String(x).toLowerCase().match(/[a-z]{3,}/g) || []).filter((y) => !STOP.has(y)).map(stem);
+// best policy section for a question no rule caught (needs at least two shared meaningful words, or one strong one)
+function bestSection(t, sections) {
+  const q = [...new Set(words(t))]; if (!q.length || !sections || !sections.length) return null;
+  const docs = sections.map((s) => new Set(words(s.title + ' ' + s.body.join(' '))));
+  const df = (x) => docs.filter((d) => d.has(x)).length;
+  let best = null; let bs = 0; let bh = 0;
+  docs.forEach((d, i) => {
+    let sc = 0; let hits = 0; const titleW = new Set(words(sections[i].title));
+    for (const x of q) if (d.has(x)) { hits++; sc += Math.log(1 + sections.length / df(x)) + (titleW.has(x) ? 1 : 0); }
+    if (sc > bs) { bs = sc; best = sections[i]; bh = hits; }
+  });
+  return best && (bh >= 2 || bs >= 3.2) ? best : null;
+}
+const sectionText = (s) => `${s.title}:\n\n${s.body.map((b) => '• ' + b).join('\n')}`;
+const firstSentence = (b) => { const m = String(b).match(/^.*?[.!?](\s|$)/); return (m ? m[0] : String(b)).trim(); };
+// ---------- long messages that say several things at once ----------
+// e.g. a complaint about HR + a request for footage + "will I be penalised?" + "what do I do now?" in one breath.
+// Each part is found on its own and answered in a sensible order; actions (a private concern for the admin,
+// a "held up" note) are returned for the server to carry out. Nothing is ever sent to HR or the client by itself.
+const CONDUCT_CUES = [
+  { key: 'shout', re: /\b(shout(s|ed|ing)?|yell(s|ed|ing)?|scream(s|ed|ing)?|raised? (her|his|their) voice|bark(s|ed)?)\b/ },
+  { key: 'rude', re: /\b(rude(ly|ness)?|insult(s|ed|ing)?|abus(e|es|ed|ive)|disrespect\w*|(no|not|never) (dey )?respect\w*|talks? (to|with) (me|us) (anyhow|anyway|badly|any how|rudely)|talk(s|ed)? down to|like (i am|i'?m|we are) (a |an )?(small |little )?(child|boy|girl|kid|baby|slave|nobody)|belittl\w*|condescend\w*|mock(s|ed|ing)?|insult\w*)\b/ },
+  { key: 'embarrass', re: /\b(embarrass\w*|humiliat\w*|in front of (the )?(whole |entire |rest of the )?(everybody|everyone|team|people|others|all|office|group|clients?|call|meeting|staff|colleagues)|disgrac\w*|(called|calls|said|says|told me|tells me)[^.?!]{0,25}\b(was|is|are|were|looks?|looked)( so| very| just)? (rubbish|trash|useless|stupid|nonsense|terrible|awful|garbage|amateur\w*|childish|bad))\b/ },
+  { key: 'threat', re: /\b(threaten\w*|harass\w*|bull(y|ies|ied|ying)|intimidat\w*)\b/ },
+  { key: 'meetings', re: /\b((too |so )?many meetings|(endless|long|pointless|useless|constant|back-to-back|daily|countless|unending|plenty) meetings?|meetings? (for|of|lasting|that last) (hours|\w+ hours|\d+ hours)|hours? (of|in) meetings?|(sit|sitting|stuck|trapped) in meetings?|(makes?|making|made|forc\w*) (us|me) (sit|join|attend|come)[^.?!]{0,20}\bmeetings?|meetings? (she|he|hr|they) (schedul|call|organi[sz]|book|hold)\w*|extra meetings?|unnecessary meetings?|meetings? (that are |which are )?(not|never) (even |really )?(necessary|needed|useful)|useless meetings?|(calls?|calling|holds?|holding|forc\w*) (us |me )?(for |into |to )?(meetings?|calls?) every\w*|every (single )?day[^.?!]{0,40}\bmeetings?|meetings? every (single )?day|wetin (i|we) don do|what (i|we) (have|'ve) done (this|for the|in the) week|asks? (me|us) (for )?(updates?|reports?) (all the time|every day|every time))\b/ },
+  { key: 'override', re: /\b(overrul\w*|over-?rid\w*|chang(e|ed|es|ing) my (edit|design|colou?r\w*|grade|grading|cut|work|video|music|font|layout)|(edit|design|colou?r\w*|grade|grading|cut|video|music)[^.?!]{0,25}\bwithout (asking|telling|consulting) me|force(s|d)? (me|us) to (change|redo|use)|do it (her|his) way|tells? me how to (edit|design|do my job))\b/ },
+  { key: 'interrupt', re: /\b(interrupt\w*|disturb\w*|dey disturb|distract\w*|keeps? (calling|pinging|messaging|bothering) me|won'?t (let|allow) me (work|focus|finish)|micro-?manag\w*|breathing down my neck|pressur\w*|interfer\w*|meddl\w*|poke nose|poking (her|his) nose|(pings?|pinging|calls?|calling|messag\w*|texts?|texting|chas\w*) (me|us) every (few |ten |five |\d+ |single )?(minutes?|hours?|time)|every (few|ten|five|\d+) minutes|(asking|asks|ask) (me |us )?for (an )?updates? (every|all the time|constantly|non-?stop)|barely (been )?able to (work|focus|finish))\b/ },
+  { key: 'withhold', re: /\b(holding back|hold(s|ing)? back|withhold\w*|refus(e|es|ed|ing) to (give|send|share|pay|approve)|won'?t (give|send|share|pay|approve)|has(n'?t| not) (given|sent|shared|paid) me|blocking me|keeps? (the|my) [a-z-]+ from me)\b/ },
+  { key: 'general', re: /\b(tired of|fed up (with)?|sick of|frustrat\w*|unfair to me|not fair to me|annoy\w*|stress(es|ed|ing)? me|making (my )?(work|life|job) (hard|difficult)|giving me (a hard time|problems|wahala)|wahala|toxic|enough is enough|can'?t (take|stand) (it|this|her|him) (any ?more)?)\b/ }
+];
+const POLICY_LINES = {
+  shout: 'Nobody may be shouted at.', rude: 'HR must be respectful. Rudeness is not allowed.', embarrass: 'No one may be blamed or embarrassed in front of others; problems are raised privately and with facts.',
+  threat: 'Threats or harassment are never allowed.', meetings: 'Strategy meetings are capped at 1 hour a week, there are no "what have you done this week?" meetings (progress is in the app), and Monday to Wednesday are focus days.',
+  override: 'You are the expert on your own work: HR may suggest changes, but may not overrule your edit or design.', interrupt: 'Slowing work down with constant interruptions is not allowed.',
+  withhold: 'HR is there to clear what holds you back, never to hold things back.', general: ''
+};
+function conductCues(t) { const T = TR(); return CONDUCT_CUES.filter((c) => c.re.test(t) || (T && T.cue(c.key, t))).map((c) => c.key); }
+function multiParts(t, w) {
+  const hrNames = (w.hrPeople || []).map((h) => h.first.toLowerCase()).filter(Boolean);
+  const mates = (w.team || []).filter((m) => m.id && m.first);
+  const nameRe = (n) => new RegExp('\\b' + n.replace(/[^a-z]/g, '') + '\\b');
+  const hrRef = /\b(hr|h\.r\.?|human resources?|the supervisor|our supervisor|my supervisor|people manager)\b/.test(t) || hrNames.some((n) => nameRe(n).test(t));
+  const cues = conductCues(t);
+  const parts = {};
+  // who the complaint is about: an HR person (named or "HR"), or a named teammate
+  // a question about the rules ("can HR change my edit?", "remind me what the policy says about meetings") is not a complaint,
+  // unless it also describes something that happened ("is it normal that HR makes us sit in meetings for hours?")
+  const who = '(she|he|they|hr|this \\w+|that \\w+' + hrNames.concat(mates.map((m) => m.first.toLowerCase())).map((n) => '|' + n.replace(/[^a-z]/g, '')).join('') + ')';
+  const happened = new RegExp('\\b' + who + '\\b[^.?!]{0,15}\\b(\\w+(s|ed)|keeps?|kept|always|never|has been|have been|is always|told|made|took|gave)\\b[^.?!]{0,40}\\b(me|us|my|our)\\b').test(t);
+  const asking = /^\s*(can|could|may|is|are|does|do|should|will|would|what|how|who|why|when|if)\b|\b(remind me|tell me (what|whether|if)|what (does|do) the (policy|rules?) say)\b/.test(t);
+  const hurtCue = cues.some((c) => ['shout', 'rude', 'embarrass', 'threat'].includes(c));
+  const shortQ = asking && !happened && !(hurtCue && /\b(me|us)\b/.test(t) && !/\b(policy|rules?|allowed)\b/.test(t));
+  if (cues.length && !shortQ && (cues.some((c) => c !== 'general') || hrRef)) {
+    let subject = null;
+    const namedHr = (w.hrPeople || []).find((h) => nameRe(h.first.toLowerCase()).test(t));
+    if (namedHr) subject = { ...namedHr, hr: true };
+    else if (hrRef && (w.hrPeople || []).length) subject = { ...w.hrPeople[0], hr: true, general: (w.hrPeople || []).length > 1 };
+    else { const m = mates.find((x) => nameRe(x.first.toLowerCase()).test(t)); if (m) subject = { id: m.id, name: m.name, first: m.first, hr: false }; }
+    const pron = /\b(she|he|they|this (woman|man|guy|lady|person)|that (woman|man|guy|lady|person))\b/.test(t);
+    if (subject || hrRef || (pron && cues.some((c) => c !== 'general'))) parts.complaint = { cues: cues.filter((c) => c !== 'general').length ? cues.filter((c) => c !== 'general') : ['general'], subject, hrRef };
+  }
+  const mat = /\b(raw (videos?|files?|footage|clips?)|footage|b-?roll|clips?|assets|materials?|source files?|the (videos|pictures|photos|images|files)|brief)\b/;
+  const ask = /\b(request|ask (them|the client|the customer|him|her)? ?for|need|get (me )?|send( me)?|sends|chase|collect|remaining|still not sent|has(n'?t| not) (sent|shared)|did(n'?t| not) send|never sent|yet to send|waiting for)\b/;
+  if (trTest('part', 'more', t) || /\b(remaining|the rest of (the )?(footage|videos|clips|files)|more (footage|clips|videos)|next (two|three|four|five|\d+|few) videos|other videos)\b/.test(t)) parts.more = true;
+  if (trTest('part', 'files', t) || (mat.test(t) && ask.test(t)) || /\b(request|ask for|get) (the )?(videos?|files?|pictures?|photos?|images?) from (the )?(client|customer)\b/.test(t) || /\b(client|customer)[^.?!]{0,30}\b(has(n'?t| not)|did(n'?t| not)|never|yet to|still (has(n'?t| not)|not)) (sent|shared|provided|given)\b/.test(t)) parts.files = true;
+  if (trTest('part', 'penalty', t) || /\b(penali[sz]\w*|punish\w*|blamed?|be warned|get a warning|a warning|queried|query me|sack\w*|be fired|get fired|lose my job|in trouble|affect my score|hurt my score|reduce my (pay|score|salary|bonus)|deduct\w*|cut my (pay|salary|bonus))\b/.test(t)) parts.penalty = true;
+  if (trTest('part', 'late', t) || /\b(won'?t|will not|wont|can'?t|cannot|not going to|may not|might not|no way i can) (be able to )?(meet|make|finish|deliver|submit|beat)\b|\b(will|would|might) be late\b|\b(miss|missing) the deadline\b|\bdelay(ed)?\b|\balready (be )?(late|behind)\b/.test(t)) parts.late = true;
+  if (trTest('part', 'now', t) || /\b(what (do|should|can|must) i do( now| next)?|what now|way forward|wetin i (go|fit|suppose) do|advi[sc]e me|what is the next step|what next)\b/.test(t)) parts.now = true;
+  if (trTest('part', 'relay', t) || /\b(let (them|the client|the customer|him|her) know|tell (them|the client|the customer)|inform (them|the client|the customer)|if (the client|the customer|they) (asks?|complains?))\b/.test(t)) parts.relay = true;
+  return parts;
+}
+function firstUrl(x) { const m = String(x || '').match(/https?:\/\/[^\s)]+/); return m ? m[0].replace(/[.,;]+$/, '') : ''; }
+function composeMulti(t, w, now, first, q) {
+  const raw = String(q || t).replace(/\s+/g, ' ').trim();
+  const parts = multiParts(t, w); const keys = Object.keys(parts).filter((k) => k !== 'more');
+  const said = (w.recent || []).filter((m) => now - Date.parse(m.at || 0) < 6 * 3600000).map((m) => m.text).join('\n');
+  const words = t.trim().split(/\s+/).length;
+  if (!parts.complaint && (keys.length < 2 || (keys.length === 2 && parts.now && words < 14))) return null;
+  const out = []; const actions = []; let draft = ''; let clientId = '';
+  const open = (w.tasks || []).filter((x) => !x.submitted); const waiting = open.filter((x) => !x.briefReady); const inbox = w.inbox || [];
+  let R = null; try { R = require('./team-hr-ai.js'); } catch (_) {}
+  const blockers = R ? R.detectBlockers(t).filter((b) => b.kind !== 'files' || !parts.files) : [];
+  // 1. the complaint: listen, say what the policy says, pass it to the admin privately
+  if (parts.complaint) {
+    const c = parts.complaint; const sub = c.subject; const who = sub ? sub.first : 'HR';
+    const hurt = c.cues.some((k) => ['shout', 'rude', 'embarrass', 'threat'].includes(k));
+    const again = !!(sub && sub.id && said.split('\n').some((l) => /(wrote this up|added this) .*admin/.test(l) && l.includes(sub.first)));
+    const lines = [...new Set(c.cues.map((k) => POLICY_LINES[k]).filter(Boolean))].filter((l) => !said.includes(l));
+    let txt = again ? `I hear you, ${first}. ${hurt ? "That's not okay." : "That's not how it should be."}` : `I'm sorry, ${first}. ${hurt ? 'Being treated like that is not okay, and you were right to say it.' : 'That sounds really frustrating, and you were right to say it.'}`;
+    if (lines.length) txt += `\n\n${again ? 'The policy also says' : 'What the policy says'}:\n${lines.map((l) => '• ' + l).join('\n')}`;
+    const ev = [];
+    if (sub && sub.hr) {
+      if (c.cues.includes('meetings') && sub.meetings) ev.push(`${sub.first} held ${sub.meetings} meeting${sub.meetings === 1 ? '' : 's'} in the last 7 days${sub.flagged ? `, and ${sub.flagged === sub.meetings ? (sub.meetings === 1 ? 'it was' : 'all were') : sub.flagged + ' were'} flagged for breaking the meeting rules` : ''}`);
+      if (sub.cases) ev.push(`there ${sub.cases > 1 ? 'are' : 'is'} ${sub.cases} other note${sub.cases > 1 ? 's' : ''} about ${sub.first}'s conduct from the last 30 days`);
+    }
+    if (sub && sub.id) {
+      actions.push({ type: 'concern', subjectId: sub.id, cues: c.cues, quote: raw.slice(0, 900), evidence: ev.map((e) => e.charAt(0).toUpperCase() + e.slice(1) + '.') });
+      if (again) txt += `\n\nI've added this to the note for the admin, word for word. ${who} still can't see it.`;
+      else txt += `\n\nWhat I did: I wrote this up for the admin privately, in your words${ev.length ? `, with what the records show: ${ev.join('; ')}` : ''}. ${sub.hr ? `${who} can't see it.` : `${who} can't see it, and neither can HR.`} Nothing is sent to anyone until the admin decides, and I'll tell you here when they have looked at it.`;
+    } else {
+      txt += `\n\nI couldn't tell who you mean, so I haven't passed it on. Tell me their name, or message the admin privately in Chats.`;
+    }
+    // files that HR is holding back count as being held up (so the delay is not held against the worker)
+    if (c.cues.includes('withhold') && sub && sub.hr) actions.push({ type: 'blocker', kind: 'files', owner: 'admin', label: 'Files or details missing', text: 'Files needed for the work have not arrived. Details are with the admin.', keepText: true });
+    out.push(txt);
+  }
+  // which piece is the worker talking about? ("Video 2"), else the next one due
+  const named = open.find((x) => new RegExp('\\b' + String(x.title || '').toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, '\\s*') + '\\b').test(t.replace(/[^a-z0-9 ]/g, ' ')));
+  // 2. the files / footage
+  if (parts.files) {
+    const sent = inbox.filter((r) => /client sent details|sent (the )?(details|files|footage|brief)/i.test(r.need || '') && firstUrl(r.need));
+    const cl = sent[0] || (named && inbox.find((r) => r.client === named.client)) || inbox[0] || {};
+    const clientName = cl.client || (named && named.client) || (open[0] && open[0].client) || ''; const cf = cl.clientFirst || String(clientName).split(/\s+/)[0] || 'there';
+    if (sent.length) {
+      const link = firstUrl(sent[0].need);
+      out.push(said.includes(link) ? `The footage ${sent[0].client} sent is still here: ${link} (also in Today).` : `About the footage: good news, ${sent[0].client} already sent it: ${link}${sent.length > 1 ? ` (and ${sent.length - 1} more message${sent.length > 2 ? 's' : ''} with files)` : ''}. It's also in Today, on the piece.`);
+      if (parts.more) {
+        const NUM = { two: 2, three: 3, four: 4, five: 5, six: 6, few: 3 }; const nm = t.match(/\bnext (two|three|four|five|six|few|\d+) (videos?|designs?|pieces?)\b/);
+        const howMany = nm ? (NUM[nm[1]] || parseInt(nm[1], 10) || 3) : 4;
+        const kindW = nm ? nm[2].replace(/s$/, '') : /\bvideos?\b/.test(t) ? 'video' : /\bdesigns?\b/.test(t) ? 'design' : '';
+        const pool = open.filter((x) => x.client === sent[0].client && (!named || x.itemId !== named.itemId) && (!kindW || new RegExp('\\b' + kindW, 'i').test(x.title + ' ' + (x.skill || ''))));
+        const notReady = pool.filter((x) => !x.briefReady); const later = notReady.length ? notReady : pool.filter((x) => x.startAt && x.startAt > now);
+        const others = (later.length ? later : pool.slice(1)).slice(0, howMany).map((x) => x.title);
+        draft = `Hi ${cf}, thank you for the footage! Could you please also send the footage for ${others.length ? others.slice(0, -1).join(', ') + (others.length > 1 ? ' and ' : '') + others[others.length - 1] : 'the remaining videos'}? As soon as it's in, we'll get started and keep you posted.`;
+        clientId = sent[0].clientId || cl.clientId || '';
+        out.push(`For the rest of the footage, here's a message you can send ${clientName || 'the client'} (it goes out as First Digitals, so they won't see your name):\n\n"${draft}"`);
+      } else out.push('If something is still missing from it, tell me and I\'ll write the message to the client for you.');
+    } else {
+      const wt = named || waiting[0] || open[0];
+      const what = wt && wt.missing && wt.missing.length ? wt.missing.join(', ') : 'the raw footage';
+      draft = `Hi ${cf}, could you please send ${what}${wt ? ` for ${wt.title}` : ''}${waiting.length > 1 ? ' and the other pieces' : ''}? As soon as it's in, we'll get started and keep you posted. Thank you!`;
+      clientId = cl.clientId || (wt && wt.clientId) || '';
+      out.push(`About the footage: I can't message the client for you, but here is a message you can send${clientName ? ` to ${clientName}` : ''} (it goes out as First Digitals, so they won't see your name):\n\n"${draft}"`);
+      actions.push({ type: 'blocker', kind: 'client', owner: 'client', label: 'Waiting for the client', text: raw.slice(0, 600) });
+    }
+  }
+  blockers.filter((b) => b.kind !== 'client' || !parts.files).forEach((b) => actions.push({ type: 'blocker', kind: b.kind, owner: b.owner, label: b.label, text: raw.slice(0, 600) }));
+  // tell the worker what was noted, and who can see it
+  const noted = actions.filter((x) => x.type === 'blocker' && x.kind !== 'client' && !x.keepText);
+  if (noted.length && R) out.push(`I've noted that you're held up: ${noted.map((x) => `${x.label.toLowerCase()} (${R.OWNER_NAME[x.owner] || x.owner} will see it)`).join('; ')}. That time won't count against you.`);
+  // 3. "will I be penalised?" / "I'll be late"
+  if (parts.penalty || parts.late) {
+    const held = actions.filter((a) => a.type === 'blocker').map((a) => a.label);
+    const soon = named || open.filter((x) => x.briefReady && x.dueAt).sort((a, b) => a.dueAt - b.dueAt)[0];
+    let txt = '';
+    if (parts.penalty) {
+      const why = held.length ? `I've noted "${held[0]}" on your record, so that time counts as being held up, not as late work` : parts.complaint ? 'what held you back is in the note for the admin, so it counts as being held up, not as late work' : 'tell me what held you back and I\'ll note it';
+      txt = `Will you be penalised? Not for time you were held up: ${why}. A warning is only drafted when nothing is delivered for 3 working days in a row with nothing holding you back, and even then the admin reads the full story and decides.`;
+    }
+    if (parts.late && soon && soon.dueAt) txt += `${txt ? '\n\n' : ''}${soon.title} is ${dueWords(soon.dueAt, now)}. If you can't make it, tell the client early in the chat with a new time; being honest early is always better.`;
+    else if (parts.late && soon) txt += `${txt ? '\n\n' : ''}${soon.title} has no due time yet, because its brief isn't complete. Its clock only starts once everything is in.`;
+    if (txt) out.push(txt);
+  }
+  // 4. "if the client asks, let them know..."
+  if (parts.relay && !draft) {
+    const cl = inbox[0] || {}; const cf = cl.clientFirst || 'there'; const soon = named || open.filter((x) => x.briefReady).sort((a, b) => (a.dueAt || 9e15) - (b.dueAt || 9e15))[0];
+    draft = `Hi ${cf}, a quick update${soon ? ` on ${soon.title}` : ''}: it's taking a little longer than planned, and we'll have it with you as soon as possible. Thank you for your patience!`;
+    clientId = cl.clientId || (soon && soon.clientId) || '';
+    out.push(`I can't message the client for you, but here is an update you can send them (as First Digitals):\n\n"${draft}"`);
+  }
+  // 5. what to do now (always when asked; otherwise only the first time in a while)
+  if (parts.now || ((keys.length >= 3 || parts.complaint) && !said.includes('What to do now:'))) {
+    const plan = answerWorker('what do I need to do now', w, now, { single: true });
+    const steps = []; String(plan.text || '').split('\n').forEach((l) => { if (/^\d+\.\s/.test(l)) steps.push(l); else if (/^\s+•/.test(l) && steps.length && steps.length <= 3) steps[steps.length - 1] += '\n' + l; });
+    if (steps.length) out.push(`What to do now:\n${steps.slice(0, 3).join('\n')}`);
+    else if (parts.now && plan.text) out.push(plan.text);
+  }
+  if (!out.length) return null;
+  return { text: out.join('\n\n'), actions, ...(draft && clientId ? { draft, clientId } : {}), multi: keys };
+}
+
 // w: { name, skills, away, tasks:[...], inbox:[routed not done], reviewsForMe:[...], myReviews:[...], score, rank, of, policy:{key: text} }
-function answerWorker(q, w, now) {
+function answerWorker(q, w, now, opt) {
   now = now || Date.now();
-  const t = ' ' + String(q || '').toLowerCase().replace(/[’']/g, "'") + ' ';
+  const t = ' ' + fixTypos(trSyn(String(q || '').toLowerCase().replace(/[’']/g, "'"))) + ' ';
   const first = String(w.name || '').split(/\s+/)[0] || 'there';
+  const yes = /^\s*(do|did|can) you (understand|know|get)\b/.test(t) ? 'Yes. ' : '';
   const open = (w.tasks || []).filter((x) => !x.submitted);
   const ready = open.filter((x) => x.briefReady).sort((a, b) => (b.change ? 1 : 0) - (a.change ? 1 : 0) || (a.dueAt || 9e15) - (b.dueAt || 9e15));
   const waiting = open.filter((x) => !x.briefReady);
@@ -469,7 +682,23 @@ function answerWorker(q, w, now) {
   const dmMine = (w.dm && w.dm.mine) || []; const dmWait = (w.dm && w.dm.waiting) || [];
   const say = (text, extra) => ({ text, ...(extra || {}) });
   if (/^\s*(hi|hello|hey|good (morning|afternoon|evening)|yo)\b[\s!.?]*$/.test(t)) return say(`Hi ${first}. Ask me "what do I need to do now?", "what did the client say?", "when is it due?" or anything about the policy.`);
-  if (/\b(thanks|thank you|thx|nice one)\b/.test(t) && t.length < 30) return say('Any time. Shout if anything is holding you back, so the team can clear it fast.');
+  if (/\b(thanks|thank you|thank u|thanku|thx|tnx|tanks|nice one|appreciate it)\b/.test(t) && t.length < 40) return say('Any time. Shout if anything is holding you back, so the team can clear it fast.');
+  // "tell Grace I'll be late": the AI does not pass messages on; point to the private chat
+  const relay = t.match(/^\s*(please |pls |abeg )?(tell|inform|let|remind|notify|ask) (?:the |my |our )?(?!me\b|us\b)([a-z]+)(?: (?:know|that|to))?\b/);
+  if (relay && !/^(what|how|why|when|where|who|if)$/.test(relay[3])) {
+    const who = /^(everyone|everybody|all|team|teammates|guys)$/.test(relay[3]) ? 'the team' : relay[3].charAt(0).toUpperCase() + relay[3].slice(1);
+    return say(`I can't pass messages on, ${first}, but you can tell ${who} yourself in Chats${who === 'the team' ? ' (Team chat)' : ' (private chat)'}. They'll see it straight away.`);
+  }
+  // small talk
+  if (/^\s*(hi|hello|hey)?[\s,]*(how are you|how're you|how are things|how is it going|how's it going|how do you do|what's up|whats up|how far)\b/.test(t) && t.length < 45) return say(`I'm good, thanks for asking, ${first}! Ready when you are. Ask me "what do I need to do now?" or anything about the company or the policy.`);
+  if (/^\s*(are you (there|awake|online|working)|you there|anyone there)\b/.test(t)) return say(`Yes, I'm here, ${first}. What do you need?`);
+  if (/^\s*(good ?night|bye|goodbye|see you|later|talk later)\b/.test(t) && t.length < 30) return say(`Bye for now, ${first}. Have a good one.`);
+  if (/^\s*(ok|okay|alright|cool|great|nice|noted|sure|fine|got it)[\s!.]*$/.test(t)) return say('👍 I\'m here if you need anything else.');
+  if (/\b(who are you|what are you|your name|are you (a )?(bot|robot|human|person|real|ai)|what can you do|how can you help|what do you do|what can i ask)\b/.test(t)) {
+    return say(`I'm FD AI, the assistant built into the First Digitals team app. Only you see this chat. I can tell you:\n\n• what to work on now, and when each piece is due\n• what a client said and what they still need to send\n• your score, pay, bonuses and leave\n• about the company, our services, your clients and teammates\n• any part of the employee policy\n\nJust ask in your own words.`);
+  }
+  // several things in one message (complaints, requests, questions together)
+  if (!(opt && opt.single)) { const mm = composeMulti(t, w, now, first, q); if (mm) return mm; }
   // private chats: who is waiting on me, what I promised, who I am waiting on
   if (/\b(waiting (on|for) me|need(s|ed)? from me|want(s)? from me|i owe|owe (anyone|anybody)|asked me|private chats?|(teammates?|colleagues?|anyone|anybody) (need|needs|want|wants|waiting)|who needs me|anyone waiting|anybody waiting|people waiting|i promised|my promises|waiting on (them|him|her|anyone)|who am i waiting)\b/.test(t)) {
     if (!dmMine.length && !dmWait.length) return say('Nobody is waiting on you in your private chats, and you are not waiting on anyone. 👍');
@@ -491,7 +720,7 @@ function answerWorker(q, w, now) {
     return say(`Here is a reply you can send to ${r.client} (edit it first if you like):\n\n"${draft}"`, { draft, clientId: r.clientId });
   }
   // what did the client say
-  if (/\b(client|customer)s?\b.*\b(say|said|want|wants|need|needs|ask|asked|complain\w*|feedback|tell|told|message)\b|\b(what('s| is| did) (they|he|she) (say|want|need))|\b(any (new )?(messages?|feedback|complaints?))\b|\binbox\b/.test(t)) {
+  if (/\b(client|customer)s?\b.*\b(say|said|want|wants|need|needs|ask|asked|complain\w*|feedback|tell|told|message)\b|\b(what('s| is| did) (they|he|she) (say|want|need))|\b(any (new )?(messages?|feedback|complaints?))\b|\binbox\b/.test(t) || (inbox.length && ((m) => !!m && (/^(client|customer|clients|customers|they|he|she)$/.test(m[3]) || inbox.some((r) => String(r.clientFirst || '').toLowerCase() === m[3])))(t.match(/\b(did|has|have) (the )?([a-z]+) (reply|replied|respond|responded|answer|answered|text|texted|write|written|message|messaged|say|said)\b/)))) {
     const named = inbox.filter((r) => t.includes(' ' + String(r.clientFirst || '').toLowerCase() + ' '));
     const list = (named.length ? named : inbox).slice(0, 4);
     if (!list.length) return say('No client message is waiting for you. Everything the AI passed to you is done.');
@@ -516,16 +745,55 @@ function answerWorker(q, w, now) {
     return say([mine.length ? `Your work in review: ${mine.map((r) => `${r.title} (${r.comments} comment${r.comments === 1 ? '' : 's'})`).join(', ')}. When you are happy, press "Send to client". You decide the final version.` : '',
       others.length ? `Teammates' work you can look at: ${others.slice(0, 4).map((r) => `${r.title} by ${r.by}`).join(', ')}.` : ''].filter(Boolean).join('\n\n'));
   }
+  // reaching the admin or HR
+  if (/\b(contact|reach|talk to|speak (to|with)|message|call|complain to|tell) (the )?(admin|boss|owner|manager|ceo|hr)\b/.test(t)) {
+    return say('Open Chats and pick the admin (or HR) to message them privately. Say what you need with the facts, and they will see it straight away.');
+  }
+  const co = w.company || {}; const coName = co.name || 'First Digitals';
+  // my skills / my role (before the policy topics, so "my skills" is about me, not the skills policy)
+  if (/\b(my (skills?|roles?|job|position|title|department)|what (is|are) my (skills?|roles?|job)|what do i do here|what am i (here )?for|what is my work)\b/.test(t)) {
+    const sk = (w.skills || []).filter(Boolean);
+    if (!sk.length) return say(`You don't have a skill on your profile yet, ${first}, so no work can be given to you. Ask the admin (or HR) to add your skill in the Team section, for example Video Editing or Graphic Design. Then your pieces show up in Today.`);
+    return say(`You are on the team as ${sk.map(roleName).join(' and ')}. Work that needs ${sk.length > 1 ? 'these skills' : 'this skill'} comes to you automatically.`);
+  }
   // policy questions
-  const pol = POLICY_TOPICS.find((p) => p.re.test(t) && !/\b(do now|next|today)\b/.test(t));
-  if (pol && w.policy && w.policy[pol.key] && !/\b(due|deadline)\b/.test(t)) return say(w.policy[pol.key], { policy: pol.key });
+  const pol = POLICY_TOPICS.find((p) => p.re.test(t) && !/\b(do now|what('s| is)? next|next (task|piece|thing|job)|(do|work on|start) (first )?today|today'?s (work|plan|tasks?))\b/.test(t));
+  if (pol && w.policy && w.policy[pol.key] && (pol.key === 'exit' || !/\b(due|deadline)\b/.test(t))) return say(yes + w.policy[pol.key], { policy: pol.key });
+    // the employee policy as a whole
+  if (/\b(polic(y|ies)|rules?|guidelines?|handbook|regulations?|code of conduct|terms and conditions|expected of me|my expectations|what applies to me|do'?s and don'?ts)\b/.test(t) && (w.sections || []).length) {
+    const keep = ['welcome', 'one-voice', 'start', 'time', 'score', 'review', 'blockers', 'meetings', 'leave', 'pay', 'exit', 'final'];
+    const list = keep.map((id) => w.sections.find((x) => x.id === id)).filter(Boolean);
+    return say(`${yes}Here is the ${coName} employee policy in short:\n\n` + list.map((x) => `• ${x.title}: ${firstSentence(x.body[x.id === 'welcome' ? 1 : 0] || x.body[0])}`).join('\n') +
+      `\n\nAsk me about any part, for example "how is my score worked out?" or "how do bonuses work?". You can read the full policy any time: tap your photo at the top, then Employee policy.`, { policy: 'all' });
+  }
+  // the company / the brand / what we do
+  if (/\b(company|brand|agency|business|organi[sz]ation|firm|first digitals|about us|who are we|who we are|what (exactly |really |actually )?do we do|what we do|what is this place|mission|vision|our values|core values|industry|sector|line of business|tagline|slogan|motto|our promise|services?|what do we offer|what we offer|disciplines|what do we sell)\b/.test(t) && !/\b(client|customer)'?s?'? brand\b/.test(t) && !/\b(now|today|next|due|deadline)\b/.test(t)) {
+    const disc = SKILLS.filter((k) => k.id !== 'hr').map((k) => k.name);
+    const offers = (co.offers || []).filter((o) => o && o.title);
+    return say(`${yes}${coName} is a creative agency${co.tagline ? `. Our promise: "${co.tagline}"` : ''}.\n\nWhat we do (${disc.length} disciplines, one standard): ${disc.join(', ')}.` +
+      (offers.length ? `\n\nMain offers right now: ${offers.map((o) => o.title + (o.caption ? ` (${o.caption.charAt(0).toLowerCase() + o.caption.slice(1)})` : '')).join(' and ')}.` : '') +
+      `\n\nHow we show up: clients see every reply as "${coName}", so we write like the company: polite, clear and fast. The person doing the work is the expert on that work, and every piece is reviewed by the team before the client sees it.` +
+      `\n\nAsk me "who are our clients?" or "what are the policies?" to learn more.`);
+  }
+  // our clients
+  if (/\b(who are|which|list|name|names of|how many|all) (of )?(our |my |the )?(clients|customers)\b|\b(our|my) (clients|customers)\b|\b(clients|customers) (do we have|we have|i have|am i on|i work)\b|\bwho (am i|do i|will i|do we|are we) work(ing)? (for|with)\b|\bwho (do|does) (we|i) (serve|do work for)\b/.test(t)) {
+    const cl = w.clients || [];
+    if (!cl.length) return say(`You are not on any client's work yet, ${first}. ${(w.skills || []).length ? 'When the admin adds you to a project, your clients show up in Today.' : 'First the admin needs to add your skill to your profile; then client work comes to you.'}`);
+    return say(`You work with ${cl.length} client${cl.length > 1 ? 's' : ''}:\n\n` + cl.slice(0, 12).map((c) => `• ${c.name}${c.projects ? ` (${c.projects} project${c.projects > 1 ? 's' : ''})` : ''}${c.open ? `: ${c.open} open piece${c.open > 1 ? 's' : ''} for you` : ''}`).join('\n') + '\n\nOpen Today to see the work and their messages.');
+  }
+  // teammates
+  if (/\b(team ?mates?|colleagues?|co-?workers?|team members?|who (is|are|else is) (on|in) (my |the |our )?team|who else works|who works here|my team|on the team|in the team)\b/.test(t) && !/\b(tell|send|ask|show) (the|my) team\b/.test(t)) {
+    const tm = w.team || [];
+    if (!tm.length) return say(`Right now you are the only one in the team app, ${first}. When others join, I'll show them here, and you can chat with them in Chats.`);
+    return say(`Your teammates:\n\n` + tm.slice(0, 15).map((m) => `• ${m.name}${m.roles && m.roles.length ? ' (' + m.roles.join(', ') + ')' : ''}`).join('\n') + '\n\nYou can message any of them privately in Chats.');
+  }
   // due / time
   if (/\b(due|deadline|when|how long|how much time|time (do i have|left|allocated|allowed))\b/.test(t)) {
     if (!ready.length) return say(waiting.length ? `Nothing is on the clock yet. ${waiting.length} piece${waiting.length > 1 ? 's are' : ' is'} waiting for the client's brief.` : 'You have no open pieces right now.');
     return say('Your time:\n\n' + ready.slice(0, 6).map((x) => `• ${x.title} (${x.client}): ${fmtH(x.allowedH)} allowed, ${dueWords(x.dueAt, now)}`).join('\n'));
   }
   // what to do now (default for "what next", "todo", "what should I do")
-  if (/\b(now|next|todo|to do|to-do|what should i|what do i|what can i|tasks?|work on|today|priority|priorities|first)\b/.test(t) || t.trim().length < 3) {
+  if (/\b(now|next|todo|to do|to-do|what should i|what do i|what can i|tasks?|work on|today|priority|priorities|first|supposed to|meant to|focus|my work|my job today)\b/.test(t) || t.trim().length < 3) {
     if (w.away) return say(`You are on ${w.away.kind || 'leave'} until ${w.away.until}. Rest. ${w.away.cover ? w.away.cover + ' is covering your work.' : ''}`);
     const lines = [];
     if (inbox.length === 1) lines.push(`First, answer ${inbox[0].client}. ${inbox[0].need}`);
@@ -537,12 +805,15 @@ function answerWorker(q, w, now) {
     if (lines.length && waiting.length && ready.length < 4) lines.push(`${waiting.length} piece${waiting.length > 1 ? 's are' : ' is'} still waiting for the client's brief (${(waiting[0].missing || []).join(', ') || 'details'}). The clock starts when it comes in. You can ask for it in Chats.`);
     if (!lines.length && waiting.length) lines.push(`Nothing on the clock. ${waiting[0].title} for ${waiting[0].client} is waiting for ${waiting[0].missing && waiting[0].missing.length ? waiting[0].missing.join(', ') : 'the brief'}. Ask the client for it in Chats.`);
     if ((w.reviewsForMe || []).length) lines.push(`When you have a minute, look at ${w.reviewsForMe[0].by}'s ${w.reviewsForMe[0].title} in Reviews.`);
+    if (!lines.length && !(w.skills || []).filter(Boolean).length && w.skills) return say(`Nothing for you yet, ${first}: your profile has no skill, so no work can come to you. Ask the admin (or HR) to add your skill in the Team section. After that your pieces and their due times show up in Today.`);
     if (!lines.length) return say(`You're all clear, ${first}. No open work right now. Check Reviews to help a teammate.`);
     return say(`Here is your plan, ${first}:\n\n` + lines.map((l, i) => `${i + 1}. ${l}`).join('\n'), { top: ready[0] ? ready[0].itemId : null });
   }
-  if (pol && w.policy && w.policy[pol.key]) return say(w.policy[pol.key], { policy: pol.key });
-  return say(`I can tell you what to do now, what a client said, when work is due, what a brief is missing, your score, or explain the policy. Try "what do I need to do now?"`);
+  if (pol && w.policy && w.policy[pol.key]) return say(yes + w.policy[pol.key], { policy: pol.key });
+  const sec = bestSection(t, w.sections);
+  if (sec) return say(`${yes}Here is what the policy says about that.\n\n${sectionText(sec)}`, { policy: sec.id, unsure: true });
+  return say(`Sorry ${first}, I didn't quite get that. I can help with:\n\n• your work: what to do now, due times, briefs, reviews\n• clients: what they said, who our clients are\n• you: your score, pay and bonuses, leave, your skills\n• the company, our services, your teammates and the policy\n\nTry asking another way, for example "what do I need to do now?" or "what are the policies?"`, { unsure: true });
 }
 
 module.exports = { setLearned, moodOf, STRONG, soonDeadline, sentencesOf, stripPleasantries, UPSET, PROBLEM, SKILLS, SKILL, WORK_SKILLS, skillName, roleName, skillOfItem, effortOf, allowedHours, DAY_HOURS, BRIEF, briefCheck, askForBrief,
-  splitClauses, skillHits, itemsIn, routeMessage, neededLine, phraseOf, scoreWorker, scoreTips, speedOf, answerWorker, fmtH, dueWords };
+  splitClauses, skillHits, itemsIn, routeMessage, neededLine, phraseOf, scoreWorker, scoreTips, speedOf, answerWorker, fmtH, dueWords, fixTypos, bestSection, multiParts, conductCues };

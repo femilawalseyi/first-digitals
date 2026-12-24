@@ -303,6 +303,8 @@ function mount(app, d) {
   app.get(B + '/summary', requireAuth, needCode, noStore, wrap(async (req, res) => res.json(await L.summary())));
   app.get(B + '/browse', requireAuth, needCode, noStore, wrap(async (req, res) => res.json(await L.browse(req.query.shard, req.query.offset, req.query.kind, req.query.q))));
   app.post(B + '/erase', requireAuth, needCode, noStore, wrap(async (req, res) => { const st = await L.erase(); refreshLive(); res.json(st); }));
+  // training packs: new words and meanings without a code upload (trainer key, or this page)
+  try { require('./team-train.js').mount(app, { wrap, requireAuth, needCode, noStore, B }); } catch (e) { console.error('training packs not available:', e.message); }
   app.get(['/learning/:token/team'], noStore, (req, res) => {
     const a = Buffer.from(String(req.params.token || '')); const b = Buffer.from(linkToken);
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return res.status(404).send('Not found');

@@ -42,7 +42,7 @@ module.exports = function mountTeamHr(app, d, I) {
   function addBlocker(s, b) {
     const hr = HR(s); const team = T(s);
     if (hr.blockers.some((x) => x.status === 'open' && x.workerId === b.workerId && x.kind === b.kind)) return null;
-    const x = { id: newId(), workerId: b.workerId, workerName: wName(team, b.workerId), kind: b.kind, owner: b.owner, label: b.label || (R.BLOCKERS.find((k) => k.kind === b.kind) || {}).label || 'Something else', text: clean(b.text, 600), at: b.at || nowIso(), source: b.source || 'worker', status: 'open', closedAt: null, closedBy: '', note: '' };
+    const x = { id: newId(), workerId: b.workerId, workerName: wName(team, b.workerId), kind: b.kind, owner: b.owner, label: b.label || (R.BLOCKERS.find((k) => k.kind === b.kind) || {}).label || 'Something else', text: clean(b.source === 'AI chat' && !b.keepText ? R.blockerSnippet(b.text, b.kind) : b.text, 600), at: b.at || nowIso(), source: b.source || 'worker', status: 'open', closedAt: null, closedBy: '', note: '' };
     hr.blockers.push(x); trim(hr.blockers, CAPS.blockers);
     return x;
   }
@@ -62,6 +62,24 @@ module.exports = function mountTeamHr(app, d, I) {
     hr.cases.push(x); trim(hr.cases, CAPS.cases);
     return x;
   }
+  // a worker's concern about HR (or a teammate), raised in the private AI chat: admin-only, never shown to the person it is about
+  function fileConcern(s, o) {
+    const hr = HR(s); const team = T(s);
+    const subj = team.workers.find((x) => x.id === o.subjectId); const from = team.workers.find((x) => x.id === o.fromId);
+    if (!subj || !from || subj.id === from.id) return null;
+    const day = R.dayKey(Date.now()); const key = `concern:${from.id}:${subj.id}:${day}`;
+    const quote = clean(o.quote, 900); const cueNames = { shout: 'shouting', rude: 'rudeness', embarrass: 'embarrassing them in front of others', threat: 'threats or harassment', meetings: 'too many or unnecessary meetings', override: 'overruling their work', interrupt: 'constant interruptions', withhold: 'holding things back', general: 'general treatment' };
+    const what = (o.cues || []).map((k) => cueNames[k] || k).join(', ');
+    const old = hr.cases.find((x) => x.key === key && x.status === 'draft');
+    if (old) { old.evidence = (old.evidence || []).concat([{ at: nowIso(), text: quote }]).slice(-8); old.quote = quote; old.reason = old.reason.replace(/ \(\d+ messages?\)$/, '') + ` (${old.evidence.length} messages)`; return { case: old, updated: true }; }
+    const ev = (o.evidence || []).filter(Boolean);
+    const x = addCase(s, { key, kind: 'concern', rule: 'concern', workerId: subj.id, title: `Concern from ${from.name.split(' ')[0]} about ${subj.name.split(' ')[0]}${isHr(subj) ? ' (HR)' : ''}`,
+      reason: `${from.name} raised this privately in the AI chat on ${R.niceDay(Date.now())}: ${what || 'how they are treated'}.${ev.length ? ' What the records show: ' + ev.join(' ') : ' Nothing in the records backs it up yet; it may be worth a private word with both.'}`,
+      evidence: [{ at: nowIso(), text: quote }], quote, source: 'AI chat', letter: '' });
+    if (!x) return null;
+    x.fromId = from.id; x.fromName = from.name;
+    return { case: x, updated: false };
+  }
   const canHrApprove = (team, c, w) => !!(w && isHr(w) && c.kind === 'warning' && c.role !== 'hr' && c.workerId !== w.id);
   function unassignSkill(s, wid, skill) {
     const team = T(s);
@@ -73,6 +91,11 @@ module.exports = function mountTeamHr(app, d, I) {
     if (!w) throw new Error('That person is no longer in the team.');
     if (letterText) c.letter = cleanText(letterText, 12000);
     c.status = 'approved'; c.decidedAt = nowIso(); c.decidedBy = by;
+    if (c.kind === 'concern') {
+      const from = team.workers.find((x) => x.id === c.fromId);
+      if (from) { addThread(team, 'ai:' + from.id, 'ai', `The admin has looked into the concern you raised on ${R.niceDay(Date.parse(c.at))}. Thank you for speaking up${c.note ? `. Note from the admin: ${c.note}` : ''}.`); if (after) after.push(async () => { pushWorkers([from.id], { title: 'Your concern was looked into', body: 'Open FD AI for details.', url: '/team/' }).catch(() => {}); }); }
+      return;
+    }
     const mail = [];
     const letterMail = (subject, title) => mail.push({ to: w.email, subject, title, lines: String(c.letter || '').split(/\n{2,}/).map((p) => p.trim()).filter(Boolean) });
     if (c.kind === 'warning' || c.kind === 'penalty') {
@@ -262,6 +285,7 @@ module.exports = function mountTeamHr(app, d, I) {
     return hr.calls.some((c) => c.status === 'live' && !Object.values(c.peers || {}).some((p) => !p.left && now - (p.seen || 0) < 75000) && now - Date.parse(c.startedAt) > 60000);
   }
   async function sweepNow(opt) {
+    await require('./team-train.js').ready(1500);
     const s0 = await readStore();
     if (!(opt && opt.force) && !needsSweep(s0, Date.now())) return { skipped: true };
     try { const since = (HR(s0).scanAt || ''); await Sense().prime(T(s0).threads.filter((m) => m.at > since && m.from && m.from !== 'system' && m.from !== 'ai').slice(-60).map((m) => m.text), 4000); } catch (_) {}
@@ -603,6 +627,6 @@ module.exports = function mountTeamHr(app, d, I) {
     res.status(404).json({ error: 'Unknown tool.' });
   }));
 
-  return { sweepNow, HR, adminHr };
+  return { sweepNow, HR, adminHr, fileConcern, addBlocker: (s, b) => addBlocker(s, b) };
 };
 module.exports.normHr = normHr;

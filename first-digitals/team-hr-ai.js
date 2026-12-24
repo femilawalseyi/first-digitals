@@ -36,14 +36,25 @@ const BLOCKERS = [
   { kind: 'device', owner: 'hr', label: 'Laptop or phone problem', re: /\b(?:laptop|computer|pc|system|phone|charger|hard ?drive|ssd|mouse|screen)\b[^.?!]{0,30}\b(?:broke|broken|spoil(?:t|ed)|bad|crash(?:ed|ing)?|not working|dead|stolen|faulty|died|keeps? (?:hanging|freezing)|hanging)\b/i },
   { kind: 'software', owner: 'hr', label: 'Software or access missing', re: /\b(?:no access|can'?t access|cannot access|locked out|need (?:the )?(?:password|login|access)|don'?t have (?:the )?(?:password|login|access))\b|\b(?:subscription|licen[cs]e|adobe|premiere|after effects|canva pro|figma|capcut pro|stock (?:footage|music))\b[^.?!]{0,25}\b(?:expired|ended|needed|renew|not paid|unpaid|blocked)\b/i },
   { kind: 'power', owner: 'other', label: 'No electricity', re: /\b(?:no (?:light|power|electricity)|nepa|phcn|power (?:outage|cut|failure)|generator (?:is )?(?:bad|spoilt)|no fuel)\b/i },
-  { kind: 'client', owner: 'client', label: 'Waiting for the client', re: /\b(?:waiting (?:for|on) (?:the )?client|client (?:hasn'?t|has not|didn'?t|did not|is yet to|still hasn'?t) (?:sent|replied|responded|answered|approved|shared))\b/i },
+  { kind: 'client', owner: 'client', label: 'Waiting for the client', re: /\b(?:waiting (?:for|on) (?:the )?(?:client|customer)|(?:client|customer) (?:has (?:still |yet )?not|hasn'?t (?:yet |still )?|still (?:has not|hasn'?t|has'?nt|not|never|didn'?t|did not)|didn'?t|did not|never|is (?:still )?yet to|has yet to) (?:sent|replied|responded|answered|approved|shared|provided|given|delivered|uploaded))\b/i },
   { kind: 'files', owner: 'admin', label: 'Files or details missing', re: /\b(?:no|missing|haven'?t (?:got|received)|didn'?t (?:get|receive)|need)\b[^.?!]{0,15}\b(?:files?|footage|assets|logo files?|brief|fonts?|brand kit|login details)\b(?![^.?!]{0,20}\bfrom (?:the )?client\b)/i },
   { kind: 'health', owner: 'self', label: 'Sick or emergency', re: /\b(?:i(?:'m| am) (?:sick|ill|unwell)|in (?:the )?hospital|malaria|typhoid|fever|emergency|bereave\w*|funeral|lost (?:my|a) (?:mum|dad|mother|father|brother|sister|relative))\b/i }
 ];
 const OWNER_NAME = { hr: 'HR', admin: 'the admin', client: 'the client', other: 'nobody (outside problem)', self: 'the worker (leave may be needed)' };
+// only the part of a message that is about the hold-up (so a private complaint in the same message is never copied into a record HR can see)
+function blockerSnippet(text, kind) {
+  const b = BLOCKERS.find((x) => x.kind === kind); const t = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!b) return '';
+  const bits = t.split(/(?<=[.?!;])\s+|,\s+|\s+(?:and|but|so|because|which means that|on top of that|plus)\s+/i).map((x) => x.trim()).filter(Boolean);
+  const hit = bits.filter((x) => b.re.test(x) || packSays(kind, x));
+  const out = hit.join('; ').slice(0, 240);
+  return out ? out.charAt(0).toUpperCase() + out.slice(1) : b.label + '.';
+}
+let TRmod = null; const TR = () => { if (TRmod === null) { try { TRmod = require('./team-train.js'); } catch (_) { TRmod = false; } } return TRmod || null; };
+const packSays = (kind, t) => { const T = TR(); return !!(T && T.blocker(kind, T.applySyn(String(t || '').toLowerCase()))); };
 function detectBlockers(text) {
   const t = String(text || ''); const out = [];
-  BLOCKERS.forEach((b) => { if (b.re.test(t)) out.push({ kind: b.kind, owner: b.owner, label: b.label }); });
+  BLOCKERS.forEach((b) => { if (b.re.test(t) || packSays(b.kind, t)) out.push({ kind: b.kind, owner: b.owner, label: b.label }); });
   // "HR said they will pay for data" style mentions make HR the owner
   if (out.length && /\bhr\b|\bhuman resources?\b/i.test(t)) out.forEach((b) => { if (b.owner === 'admin' || b.owner === 'other') b.owner = b.kind === 'power' ? 'other' : 'hr'; });
   return out.filter((b, i, l) => l.findIndex((x) => x.kind === b.kind) === i);
@@ -236,6 +247,6 @@ function readMessage(text) {
   return { sentences, dropped: sentences.filter((s) => !A.stripPleasantries(s)), parts, blockers: detectBlockers(text), conduct: lineFlags({ text }), learned: learned ? { tone: learnedSays('tone', text), rude: learnedSays('rude', text) } : null };
 }
 
-module.exports = { RULES, RULE_NAME, BLOCKERS, OWNER_NAME, detectBlockers, lineFlags, analyzeConduct, meetingSummary, analyzeMeeting, ladder, penaltyOf, workDaysBefore, noDelivery,
+module.exports = { blockerSnippet, RULES, RULE_NAME, BLOCKERS, OWNER_NAME, detectBlockers, lineFlags, analyzeConduct, meetingSummary, analyzeMeeting, ladder, penaltyOf, workDaysBefore, noDelivery,
   monthlyReview, bonusPct, raisePct, money, dubaiRace, terminationLetter, warningLetter, skillPauseNote, bonusNote, raiseNote, dubaiNote, celebrateText, farewellText,
   readMessage, setLearned, learnedSays, dayKey, monthKey, monthName, niceDay, dow, hourOf, DAY, H, TZ_MIN };

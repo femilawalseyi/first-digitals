@@ -220,8 +220,11 @@ module.exports = function mountPortal(app, d) {
       day: dayOf(p), days: p.days || 30
     };
   }
+  // appearance choices (chat colour and pattern, chart colour and style, text size...). Only known values are kept.
+  const LOOK_OPTS = { chat: ['brand', 'ocean', 'violet', 'emerald', 'rose', 'sunset', 'teal', 'graphite', 'pink', 'gold'], pattern: ['none', 'dots', 'grid', 'diagonal', 'waves', 'bubbles', 'confetti', 'doodle', 'hearts'], shape: ['round', 'soft', 'square'], chart: ['brand', 'ocean', 'violet', 'emerald', 'rose', 'sunset', 'teal', 'graphite', 'pink', 'gold'], cstyle: ['smooth', 'solid', 'striped', 'glow'], text: ['sm', 'md', 'lg', 'xl'] };
+  const cleanLook = (v) => { const o = {}; const x = v && typeof v === 'object' ? v : {}; Object.keys(LOOK_OPTS).forEach((k) => { if (LOOK_OPTS[k].includes(x[k])) o[k] = x[k]; }); ['calm', 'enter'].forEach((k) => { if (typeof x[k] === 'boolean') o[k] = x[k]; }); return o; };
   function publicClient(c) {
-    return { id: c.id, name: c.name, firstName: String(c.name || '').split(/\s+/)[0], email: c.email, avatar: c.avatar || '', golden: !!c.golden, rating: c.rating || 0, hasPassword: !!c.pwHash, pwTemp: !!(c.pwHash && c.pwTemp), pwResetOk: !!c.pwHash && isFresh(c), lead: !!c.lead };
+    return { id: c.id, name: c.name, firstName: String(c.name || '').split(/\s+/)[0], email: c.email, avatar: c.avatar || '', golden: !!c.golden, rating: c.rating || 0, hasPassword: !!c.pwHash, pwTemp: !!(c.pwHash && c.pwTemp), pwResetOk: !!c.pwHash && isFresh(c), lead: !!c.lead, look: c.look || null };
   }
   function publicProject(p) {
     return {
@@ -806,6 +809,11 @@ module.exports = function mountPortal(app, d) {
 
 
   // ---------- password: add one, or change it ----------
+  app.post('/api/portal/look', requireClient(async (req, res) => {
+    const look = cleanLook((req.body || {}).look);
+    await mutateStore((st) => { const x = P(st).clients.find((k) => k.id === req.portalClient.id); if (x) x.look = look; });
+    res.json({ ok: true, look });
+  }));
   app.post('/api/portal/password', requireClient(async (req, res) => {
     const c = req.portalClient; const b = req.body || {};
     if (limited('pw:' + c.id, 10, 15 * 60 * 1000)) return res.status(429).json({ error: 'Too many tries. Please wait 15 minutes.' });
