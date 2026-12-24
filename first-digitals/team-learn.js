@@ -242,12 +242,23 @@ function createTeamLearner(o) {
     ix.on = !!on; await saveIndex(ix); return status(ix);
   }
   async function setUse(use) { const ix = await getIndex(true); ix.use = !!use; note(ix, use ? 'The team AI uses what it learned again.' : 'The team AI now ignores what it learned.'); await saveIndex(ix); live = null; return status(ix); }
+  // the code check never depends on storage: if the storage is slow or down, the right code still opens the page
+  const memLock = { fails: 0, until: 0 };
+  function storageWhy(e) { const m = String((e && e.message) || e || ''); return /rate limit|403|429/i.test(m) ? 'GitHub is limiting requests right now (it resets within the hour).' : /401|bad credentials/i.test(m) ? 'The GitHub token on Vercel was refused. It may have expired: make a new one and update GITHUB_TOKEN.' : /abort|timeout|ETIMEDOUT|ECONN|fetch failed/i.test(m) ? 'GitHub did not answer in time.' : 'The learning storage had a problem: ' + m.slice(0, 120); }
+  const inTime = (p, ms) => { let t; return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error('timeout')), ms); })]).finally(() => clearTimeout(t)); };
   async function tryCode(code) {
-    const ix = await getIndex(true); ix.lock = ix.lock || { fails: 0, until: 0 };
+    let ix;
+    try { ix = await inTime(getIndex(true), 6000); } catch (e) {
+      if (memLock.until > now()) return { ok: false, error: `Too many wrong tries. Try again in ${Math.ceil((memLock.until - now()) / 60000)} min.` };
+      if (codeOk(code)) { memLock.fails = 0; return { ok: true, storage: storageWhy(e) }; }
+      memLock.fails++; if (memLock.fails >= 4) { memLock.fails = 0; memLock.until = now() + 15 * 60000; return { ok: false, error: 'Wrong code. Locked for 15 minutes.' }; }
+      return { ok: false, error: `Wrong code. ${4 - memLock.fails} tries left.` };
+    }
+    ix.lock = ix.lock || { fails: 0, until: 0 };
     if (ix.lock.until > now()) return { ok: false, error: `Too many wrong tries. Try again in ${Math.ceil((ix.lock.until - now()) / 60000)} min.` };
-    if (codeOk(code)) { ix.lock = { fails: 0, until: 0 }; await saveIndex(ix); return { ok: true }; }
-    ix.lock.fails++; if (ix.lock.fails >= 4) { ix.lock = { fails: 0, until: now() + 15 * 60000 }; await saveIndex(ix); return { ok: false, error: 'Wrong code. Locked for 15 minutes.' }; }
-    await saveIndex(ix); return { ok: false, error: `Wrong code. ${4 - ix.lock.fails} tries left.` };
+    if (codeOk(code)) { ix.lock = { fails: 0, until: 0 }; try { await inTime(saveIndex(ix), 5000); } catch (e) { return { ok: true, storage: storageWhy(e) }; } return { ok: true }; }
+    ix.lock.fails++; if (ix.lock.fails >= 4) { ix.lock = { fails: 0, until: now() + 15 * 60000 }; await inTime(saveIndex(ix), 5000).catch(() => {}); return { ok: false, error: 'Wrong code. Locked for 15 minutes.' }; }
+    await inTime(saveIndex(ix), 5000).catch(() => {}); return { ok: false, error: `Wrong code. ${4 - ix.lock.fails} tries left.` };
   }
   const mask = (t) => String(t).replace(ROUGH, (w) => w[0] + '*'.repeat(Math.max(2, w.length - 1)));
   async function browse(shardIdx, offset, kind, q) {
@@ -263,7 +274,7 @@ function createTeamLearner(o) {
   async function tryText(text) { const m = (await ensureLive()) || work; return { live: !!live, tone: predictWith(m, 'tone', text), rude: predictWith(m, 'rude', text) }; }
   // what the team AI calls (sync): uses the last loaded live model
   const helper = { predict(kind, text) { return live ? predictWith(live, kind, text) : null; } };
-  return { step, getStatus, setOn, setUse, tryCode, browse, summary, erase, ensureLive, tryText, helper, CAP, store };
+  return { storageWhy, step, getStatus, setOn, setUse, tryCode, browse, summary, erase, ensureLive, tryText, helper, CAP, store };
 }
 
 function mount(app, d) {
@@ -297,10 +308,10 @@ function mount(app, d) {
     const r = await L.tryCode(req.body && req.body.code); if (!r.ok) return res.status(403).json(r);
     const exp = String(Date.now() + 30 * 60000);
     res.setHeader('Set-Cookie', `fd_tlearn=${exp}.${unlockSig(exp)}; Path=${B}; HttpOnly; SameSite=Strict; Max-Age=1800${req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`);
-    res.json({ ok: true });
+    res.json({ ok: true, storage: r.storage || undefined });
   }));
   app.post(B + '/lock', requireAuth, noStore, (req, res) => { res.setHeader('Set-Cookie', `fd_tlearn=; Path=${B}; HttpOnly; SameSite=Strict; Max-Age=0`); res.json({ ok: true }); });
-  app.get(B + '/summary', requireAuth, needCode, noStore, wrap(async (req, res) => res.json(await L.summary())));
+  app.get(B + '/summary', requireAuth, needCode, noStore, wrap(async (req, res) => { try { res.json(await L.summary()); } catch (e) { res.status(503).json({ error: L.storageWhy(e) }); } }));
   app.get(B + '/browse', requireAuth, needCode, noStore, wrap(async (req, res) => res.json(await L.browse(req.query.shard, req.query.offset, req.query.kind, req.query.q))));
   app.post(B + '/erase', requireAuth, needCode, noStore, wrap(async (req, res) => { const st = await L.erase(); refreshLive(); res.json(st); }));
   // training packs: new words and meanings without a code upload (trainer key, or this page)

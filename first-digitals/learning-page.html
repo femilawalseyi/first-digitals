@@ -80,6 +80,7 @@
   </section>
 
   <main id="dataView" hidden>
+    <div class="err" id="loadErr" hidden style="margin:0 0 14px;padding:12px 14px;border-radius:12px;background:rgba(255,170,0,.1);border:1px solid rgba(255,170,0,.35);color:#ffd27a;text-align:left"></div>
     <section class="card">
       <h2>Overview</h2>
       <div class="bar"><i id="ovBar" style="width:0"></i></div>
@@ -145,6 +146,16 @@
     return fetch(url, { method: method, credentials: 'same-origin', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(String(r.status)); e.status = r.status; e.body = j; throw e; } return j; }); });
   }
+
+  // anything that is not a wrong code is said plainly, so a right code never looks wrong
+  function whyText(er) {
+    var b = (er && er.body) || {};
+    if (!er || !er.status) return 'Could not reach the server. Check your internet and try again.';
+    if (er.status === 401) return 'Please log in to the admin app first, then open this link again.';
+    if (er.status === 504 || er.status === 502) return 'The server took too long to answer. Wait a minute and try again.';
+    return (b.error ? b.error + ' ' : 'The server had a problem (' + er.status + '). ') + 'Wait a minute and try again.';
+  }
+  function showNote(t) { var n = $('loadErr'); if (!n) return; n.hidden = !t; n.innerHTML = t ? esc(t) + ' <button type="button" class="sec" id="loadRetry" style="margin-left:8px">Try again</button>' : ''; var r = $('loadRetry'); if (r) r.onclick = function () { showNote(''); show(); }; }
   // ----- code boxes -----
   var box = $('code'); var inputs = [];
   for (var i = 0; i < 6; i++) { var inp = document.createElement('input'); inp.inputMode = 'numeric'; inp.maxLength = 1; inp.setAttribute('aria-label', 'Digit ' + (i + 1)); inp.autocomplete = 'off'; box.appendChild(inp); inputs.push(inp); }
@@ -163,10 +174,10 @@
     var code = inputs.map(function (x) { return x.value; }).join('');
     if (!/^\d{6}$/.test(code)) { $('err').textContent = 'Enter all 6 digits.'; return; }
     $('go').disabled = true; $('err').textContent = '';
-    api('POST', '/api/learn/unlock', { code: code }).then(function () { inputs.forEach(function (x) { x.value = ''; }); show(); })
+    api('POST', '/api/learn/unlock', { code: code }).then(function (r) { inputs.forEach(function (x) { x.value = ''; }); show(); if (r && r.storage) setTimeout(function () { if ($('loadErr').hidden) showNote('Unlocked. Note: ' + r.storage); }, 1500); })
       .catch(function (er) {
         var b = er.body || {};
-        $('err').textContent = er.status === 401 ? 'Please log in to the admin app first.' : b.wait ? '4 wrong codes. Locked for ' + b.wait + ' minutes.' : 'Wrong code.' + (b.left > 0 ? ' ' + b.left + ' tries left.' : '');
+        $('err').textContent = er.status !== 403 ? whyText(er) : b.wait ? 'Too many wrong codes. Locked for ' + b.wait + ' minutes.' : 'Wrong code.' + (b.left > 0 ? ' ' + b.left + ' tries left.' : '');
         inputs.forEach(function (x) { x.value = ''; }); inputs[0].focus();
       }).then(function () { $('go').disabled = false; });
   });
@@ -177,6 +188,7 @@
   function show() {
     api('GET', '/api/learn/summary').then(function (sm) {
       SM = sm; $('lockView').hidden = true; $('dataView').hidden = false; $('lockBtn').hidden = false;
+      showNote('');
       var s = sm.status;
       $('ovBar').style.width = Math.min(100, s.bytes / s.cap * 100).toFixed(1) + '%';
       $('ovLine').textContent = 'Round ' + s.round + ': ' + mb(s.bytes) + ' of ' + mb(s.cap) + ' read · ' + (s.on ? 'learning now' : s.full ? 'round finished' : 'off') + ' · ' + mb(s.stored) + ' stored in ' + s.where;
@@ -192,7 +204,12 @@
       $('examBox').innerHTML = ex ? '<div class="stat"><b class="' + (ex.passed ? 'ok' : 'bad') + '">' + (ex.passed ? 'Passed' : 'Failed') + '</b><span>' + ex.total.toLocaleString() + ' checks · ' + ex.changed + ' changed studio answers · ' + ex.unsafe + ' unsafe · ' + esc(when(ex.at)) + '</span></div>' + (ex.notes && ex.notes.length ? '<ul class="muted">' + ex.notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul>' : '') : '<p class="muted">No safety test has run yet.</p>';
       $('logTable').innerHTML = sm.log.map(function (l) { return '<tr><td style="white-space:nowrap" class="muted">' + esc(when(l.at)) + '</td><td>' + esc(l.msg) + (l.n > 1 ? ' <span class="muted">(×' + l.n + ')</span>' : '') + '</td></tr>'; }).join('');
       browse();
-    }).catch(function (er) { if (er.status === 423 || er.status === 401) { $('lockView').hidden = false; $('dataView').hidden = true; if (er.status === 401) $('err').textContent = 'Please log in to the admin app first.'; } });
+    }).catch(function (er) {
+      if (er.status === 423 || er.status === 401) { $('lockView').hidden = false; $('dataView').hidden = true; if (er.status === 401) $('err').textContent = 'Please log in to the admin app first.'; return; }
+      // unlocked, but the learning data did not load: say why instead of going quiet
+      $('lockView').hidden = true; $('dataView').hidden = false; $('lockBtn').hidden = false;
+      showNote('Your code is right and the page is open, but the learning data could not load. ' + whyText(er));
+    });
   }
   function browse() {
     var q = '/api/learn/browse?shard=' + encodeURIComponent($('bShard').value || 0) + '&offset=' + bOff + '&kind=' + encodeURIComponent($('bKind').value) + '&q=' + encodeURIComponent($('bQ').value);

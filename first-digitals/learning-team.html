@@ -81,6 +81,7 @@
   </section>
 
   <main id="dataView" hidden>
+    <div class="err" id="loadErr" hidden style="margin:0 0 14px;padding:12px 14px;border-radius:12px;background:rgba(255,170,0,.1);border:1px solid rgba(255,170,0,.35);color:#ffd27a;text-align:left"></div>
     <section class="card">
       <h2>Overview</h2>
       <div class="bar"><i id="ovBar" style="width:0"></i></div>
@@ -141,6 +142,15 @@
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(String(r.status)); e.status = r.status; e.body = j; throw e; } return j; }); });
   }
   $('toAssistant').href = location.pathname.replace(/\/team\/?$/, '');
+  // anything that is not a wrong code is said plainly, so a right code never looks wrong
+  function whyText(er) {
+    var b = (er && er.body) || {};
+    if (!er || !er.status) return 'Could not reach the server. Check your internet and try again.';
+    if (er.status === 401) return 'Please log in to the admin app first, then open this link again.';
+    if (er.status === 504 || er.status === 502) return 'The server took too long to answer. Wait a minute and try again.';
+    return (b.error ? b.error + ' ' : 'The server had a problem (' + er.status + '). ') + 'Wait a minute and try again.';
+  }
+  function showNote(t) { var n = $('loadErr'); if (!n) return; n.hidden = !t; n.innerHTML = t ? esc(t) + ' <button type="button" class="sec" id="loadRetry" style="margin-left:8px">Try again</button>' : ''; var r = $('loadRetry'); if (r) r.onclick = function () { showNote(''); show(); }; }
   var box = $('code'); var inputs = [];
   for (var i = 0; i < 6; i++) { var inp = document.createElement('input'); inp.inputMode = 'numeric'; inp.maxLength = 1; inp.setAttribute('aria-label', 'Digit ' + (i + 1)); inp.autocomplete = 'off'; box.appendChild(inp); inputs.push(inp); }
   inputs.forEach(function (inp, i) {
@@ -152,8 +162,8 @@
     e.preventDefault(); var code = inputs.map(function (x) { return x.value; }).join('');
     if (!/^\d{6}$/.test(code)) { $('err').textContent = 'Enter all 6 digits.'; return; }
     $('go').disabled = true; $('err').textContent = '';
-    api('POST', B + '/unlock', { code: code }).then(function () { inputs.forEach(function (x) { x.value = ''; }); show(); })
-      .catch(function (er) { $('err').textContent = er.status === 401 ? 'Please log in to the admin app first.' : ((er.body || {}).error || 'Wrong code.'); inputs.forEach(function (x) { x.value = ''; }); inputs[0].focus(); })
+    api('POST', B + '/unlock', { code: code }).then(function (r) { inputs.forEach(function (x) { x.value = ''; }); show(); if (r && r.storage) setTimeout(function () { if ($('loadErr').hidden) showNote('Unlocked. Note: ' + r.storage); }, 1500); })
+      .catch(function (er) { $('err').textContent = er.status === 403 ? ((er.body || {}).error || 'Wrong code.') : whyText(er); inputs.forEach(function (x) { x.value = ''; }); inputs[0].focus(); })
       .then(function () { $('go').disabled = false; });
   });
   $('lockBtn').addEventListener('click', function () { api('POST', B + '/lock').then(function () { location.reload(); }); });
@@ -162,6 +172,7 @@
     api('GET', B + '/summary').then(function (sm) {
       $('lockView').hidden = true; $('dataView').hidden = false; $('lockBtn').hidden = false;
       trLoad();
+      showNote('');
       var s = sm.status; var ex = s.model.exam;
       $('ovBar').style.width = Math.min(100, s.bytes / s.cap * 100).toFixed(1) + '%';
       $('ovLine').textContent = 'Round ' + s.round + ': ' + mb(s.bytes) + ' of ' + mb(s.cap) + ' read · ' + (s.on ? 'learning now' : s.full ? 'round finished' : 'off') + ' · ' + mb(s.total) + ' stored in ' + s.where;
@@ -175,7 +186,12 @@
       $('examBox').innerHTML = ex ? '<div class="stats"><div class="stat"><b class="' + (ex.passed ? 'ok' : 'bad') + '">' + (ex.passed ? 'Passed' : 'Kept aside') + '</b><span>' + esc(ex.why) + ' · ' + when(ex.at) + '</span></div><div class="stat"><b>' + pct(ex.kinds.tone.balanced) + '</b><span>tone right on ' + ex.kinds.tone.n + ' unseen sentences (guessing: ' + pct(ex.kinds.tone.chance) + ')</span></div><div class="stat"><b>' + pct(ex.kinds.rude.balanced) + '</b><span>rude or not right on ' + ex.kinds.rude.n + ' unseen sentences</span></div><div class="stat"><b class="' + (ex.safeFails.length ? 'bad' : 'ok') + '">' + ex.safeFails.length + ' of ' + sm.safeSet + '</b><span>polite work sentences misread (must be 0)</span></div><div class="stat"><b>' + ex.rudeCaught + ' of ' + ex.rudeTotal + '</b><span>rude workplace lines caught</span></div></div>' + (ex.safeFails.length ? '<p class="muted">Misread: ' + ex.safeFails.map(function (f) { return '"' + esc(f.text) + '" as ' + f.said; }).join('; ') + '</p>' : '') : '<p class="muted">No test yet. It runs after the first 2 MB, and at the end of each round.</p>';
       $('logTable').innerHTML = sm.log.map(function (l) { return '<tr><td style="white-space:nowrap" class="muted">' + esc(when(l.at)) + '</td><td>' + esc(l.msg) + (l.n > 1 ? ' <span class="muted">(×' + l.n + ')</span>' : '') + '</td></tr>'; }).join('');
       browse();
-    }).catch(function (er) { if (er.status === 423 || er.status === 401) { $('lockView').hidden = false; $('dataView').hidden = true; if (er.status === 401) $('err').textContent = 'Please log in to the admin app first.'; } });
+    }).catch(function (er) {
+      if (er.status === 423 || er.status === 401) { $('lockView').hidden = false; $('dataView').hidden = true; if (er.status === 401) $('err').textContent = 'Please log in to the admin app first.'; return; }
+      // unlocked, but the learning data did not load: say why instead of going quiet
+      $('lockView').hidden = true; $('dataView').hidden = false; $('lockBtn').hidden = false;
+      showNote('Your code is right and the page is open, but the learning data could not load. ' + whyText(er)); trLoad();
+    });
   }
   function browse() {
     api('GET', B + '/browse?shard=' + encodeURIComponent($('bShard').value || 0) + '&offset=' + bOff + '&kind=' + encodeURIComponent($('bKind').value) + '&q=' + encodeURIComponent($('bQ').value)).then(function (r) {

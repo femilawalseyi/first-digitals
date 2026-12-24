@@ -280,6 +280,7 @@ function createLearner(o) {
     ix.seenH = ix.seenH || []; ix.watch = ix.watch || []; ix.market = ix.market || 0; ix.rotated = ix.rotated || 0;
     return ix;
   }
+  function storageWhy(e) { const m = String((e && e.message) || e || ''); return /rate limit|403|429/i.test(m) ? 'GitHub is limiting requests right now (it resets within the hour).' : /401|bad credentials/i.test(m) ? 'The GitHub token on Vercel was refused. It may have expired: make a new one and update GITHUB_TOKEN.' : /abort|timeout|ETIMEDOUT|ECONN|fetch failed/i.test(m) ? 'GitHub did not answer in time.' : 'The learning storage had a problem: ' + m.slice(0, 120); }
   async function getIndex(fresh) {
     if (!fresh && cached && now() - cachedAt < 3000) return cached;
     cached = migrate((await store.getIndex()) || freshIndex()); cachedAt = now(); return cached;
@@ -668,17 +669,27 @@ function createLearner(o) {
   }
   async function setWatch(text) { const ix = await getIndex(true); ix.watch = parseWatch(text); if (ix.cursors.linkedin) ix.cursors.linkedin.finished = false; if (ix.cursors.youtube) ix.cursors.youtube.done = false; note(ix, `Businesses to study updated (${ix.watch.length} added by you).`); await saveIndex(ix); return status(ix); }
   async function setUse(use) { const ix = await getIndex(true); ix.use = !!use; note(ix, use ? 'The Assistant uses what it learned again.' : 'The Assistant stopped using what it learned.'); await saveIndex(ix); forceReload(); return status(ix); }
+  // the code check never depends on storage: if the storage is slow or down, the right code still opens the page
+  // (wrong tries are then counted in memory instead)
+  const memLock = { fails: 0, until: 0 };
+  function memTry(code, why) {
+    if (memLock.until > now()) return { ok: false, wait: Math.ceil((memLock.until - now()) / 60000) };
+    if (codeOk(code)) { memLock.fails = 0; return { ok: true, storage: why }; }
+    memLock.fails++; if (memLock.fails >= 4) { memLock.fails = 0; memLock.until = now() + 15 * 60000; return { ok: false, wait: 15 }; }
+    return { ok: false, left: 4 - memLock.fails };
+  }
+  const inTime = (p, ms) => { let t; return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error('timeout')), ms); })]).finally(() => clearTimeout(t)); };
   async function tryCode(code) {
-    const ix = await getIndex(true);
+    let ix;
+    try { ix = await inTime(getIndex(true), 6000); } catch (e) { return memTry(code, storageWhy(e)); }
     if (ix.lock && ix.lock.until > now()) return { ok: false, wait: Math.ceil((ix.lock.until - now()) / 60000) };
     if (!codeOk(code)) {
       ix.lock = ix.lock || { fails: 0, until: 0 }; ix.lock.fails++;
-      if (ix.lock.fails >= 4) { ix.lock = { fails: 0, until: now() + 15 * 60000 }; note(ix, '4 wrong codes: the training data is locked for 15 minutes.'); await saveIndex(ix); return { ok: false, wait: 15 }; }
-      await saveIndex(ix); return { ok: false, left: 4 - (ix.lock.fails || 0) };
+      if (ix.lock.fails >= 4) { ix.lock = { fails: 0, until: now() + 15 * 60000 }; note(ix, '4 wrong codes: the training data is locked for 15 minutes.'); await inTime(saveIndex(ix), 5000).catch(() => {}); return { ok: false, wait: 15 }; }
+      await inTime(saveIndex(ix), 5000).catch(() => {}); return { ok: false, left: 4 - (ix.lock.fails || 0) };
     }
     ix.lock = { fails: 0, until: 0 }; if (ix.warn === 'locked') ix.warn = '';
-    keyFor(ix, String(code)); addCodeWrap(ix, String(code));
-    await saveIndex(ix);
+    try { keyFor(ix, String(code)); addCodeWrap(ix, String(code)); await inTime(saveIndex(ix), 5000); } catch (e) { return { ok: true, storage: storageWhy(e) }; }
     return { ok: true };
   }
   async function summary() {
@@ -711,7 +722,7 @@ function createLearner(o) {
     await saveIndex(fresh); brain.setLearned(null); forceReload(); return status(fresh);
   }
 
-  return { step, ready, getStatus, setOn, setUse, setWatch, tryCode, summary, browse, exportForDeveloper, erase, exam, safeFetch, forceReload, store, CAP };
+  return { storageWhy, step, ready, getStatus, setOn, setUse, setWatch, tryCode, summary, browse, exportForDeveloper, erase, exam, safeFetch, forceReload, store, CAP };
 }
 
 // ---------- the web part ----------
@@ -738,10 +749,10 @@ function mount(app, d) {
     if (!r.ok) return res.status(403).json(r);
     const exp = String(Date.now() + 30 * 60000);
     res.setHeader('Set-Cookie', `fd_learn=${exp}.${unlockSig(exp)}; Path=/api/learn; HttpOnly; SameSite=Strict; Max-Age=1800${req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`);
-    res.json({ ok: true });
+    res.json({ ok: true, storage: r.storage || undefined });
   }));
   app.post('/api/learn/lock', requireAuth, noStore, (req, res) => { res.setHeader('Set-Cookie', 'fd_learn=; Path=/api/learn; HttpOnly; SameSite=Strict; Max-Age=0'); res.json({ ok: true }); });
-  app.get('/api/learn/summary', requireAuth, needCode, noStore, wrap(async (req, res) => res.json(await L.summary())));
+  app.get('/api/learn/summary', requireAuth, needCode, noStore, wrap(async (req, res) => { try { res.json(await L.summary()); } catch (e) { res.status(503).json({ error: L.storageWhy(e) }); } }));
   app.get('/api/learn/browse', requireAuth, needCode, noStore, wrap(async (req, res) => res.json(await L.browse(req.query.shard, req.query.offset, req.query.kind, req.query.q))));
   app.get('/api/learn/export', requireAuth, needCode, noStore, wrap(async (req, res) => {
     res.setHeader('Content-Disposition', `attachment; filename="first-digitals-learning-${new Date().toISOString().slice(0, 10)}.json"`);
