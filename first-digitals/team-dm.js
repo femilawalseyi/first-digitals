@@ -27,6 +27,9 @@ module.exports = function mountDm(app, d, I) {
     team.dmMeta = m; return m;
   }
   const first = (n) => String(n || '').split(/\s+/)[0];
+  // busy / away (set through the AI: "I'm busy", "going for lunch"...): the auto-reply status of one person, if still on
+  function busyNow(team, pid, at) { const st = ((team.dmMeta || {}).status || {})[pid]; return st && Date.parse(st.until) > (at || Date.now()) ? st : null; }
+  const busyView = (st) => (st ? { kind: st.kind, label: st.label, until: Date.parse(st.until), text: require('./team-ai-talk.js').timeLabel(Date.parse(st.until)) } : null);
   const roleLine = (w) => [...new Set((w.skills || []).map((k) => (k === 'hr' ? 'HR' : null) || k))].slice(0, 3);
 
   // everyone you can talk to: the admin and every active team member
@@ -39,7 +42,7 @@ module.exports = function mountDm(app, d, I) {
   function msgView(dir, m, me) {
     const p = dir[m.from] || {};
     return { id: m.id, from: m.from, who: m.from === me ? 'You' : (p.name || 'Former member'), avatar: p.avatar || '', mine: m.from === me, admin: m.from === 'admin', hr: !!p.hr,
-      text: m.text || '', file: m.file || null, voiceUrl: m.voiceUrl || '', voiceSec: m.voiceSec || 0, at: m.at };
+      text: m.text || '', file: m.file || null, voiceUrl: m.voiceUrl || '', voiceSec: m.voiceSec || 0, at: m.at, auto: !!m.auto, callId: m.kind === 'call' ? m.callId || null : null };
   }
   // open work on either person's plate, so the AI can say which piece a chat is about
   function itemsFor(s, rows) {
@@ -53,6 +56,7 @@ module.exports = function mountDm(app, d, I) {
     return by;
   }
   function analyzeKey(team, key, msgs, dir, items, now) {
+    msgs = msgs.filter((m) => !m.auto); // automatic "I'm busy" notes are not something anyone said or promised
     return DA.analyze(msgs.slice(-150), { names: namesOf(dir), items, now, people: partsOf(key), hr: Object.values(dir).filter((p) => p.hr).map((p) => p.id) });
   }
 
@@ -72,7 +76,7 @@ module.exports = function mountDm(app, d, I) {
         r.mine.forEach((n) => mine.push({ ...n, with: p.id, withName: p.name })); r.waiting.forEach((n) => waiting.push({ ...n, with: p.id, withName: p.name })); nMine = r.mine.length;
       }
       const last = msgs[msgs.length - 1];
-      people.push({ id: p.id, name: p.name, avatar: p.avatar, hr: p.hr, admin: p.admin, active: p.active, roles: p.roles, lastAt: last ? last.at : null,
+      people.push({ id: p.id, name: p.name, avatar: p.avatar, hr: p.hr, admin: p.admin, active: p.active, roles: p.roles, lastAt: last ? last.at : null, busy: busyView(busyNow(team, p.id, now)),
         last: last ? { mine: last.from === pid, text: String(last.text || (last.voiceUrl ? 'Voice note' : last.file ? 'File' : '')).slice(0, 110) } : null,
         unread: msgs.filter((m) => m.from !== pid && m.at > (seen[key] || '')).length, needs: nMine });
     });
@@ -93,20 +97,25 @@ module.exports = function mountDm(app, d, I) {
     const seenAt = Date.parse(((meta(team).seen || {})[me] || {})[key] || 0) || 0;
     if (lastAt > seenAt) await mutateStore((st) => { const M = meta(T(st)); M.seen[me] = M.seen[me] || {}; M.seen[me][key] = nowIso(); }).catch(() => {});
     const p = dir[pid];
-    res.json({ person: { id: p.id, name: p.name, avatar: p.avatar, hr: p.hr, admin: p.admin, active: p.active, roles: p.roles }, messages: msgs.slice(-200).map((m) => msgView(dir, m, me)), needs: DA.forPerson(an.needs, me) });
+    const lc = (((team.hr || {}).calls) || []).find((c) => c.status === 'live' && c.private && c.dmKey === key);
+    res.json({ call: lc ? { id: lc.id, by: lc.organizerId, byName: String(lc.organizerName || '').split(' ')[0], startedAt: lc.startedAt } : null, person: { id: p.id, name: p.name, avatar: p.avatar, hr: p.hr, admin: p.admin, active: p.active, roles: p.roles, busy: busyView(busyNow(team, p.id, now)) }, messages: msgs.slice(-200).map((m) => msgView(dir, m, me)), needs: DA.forPerson(an.needs, me) });
   }
   async function sendDm(req, res, me, meName) {
     const pid = String(req.params.pid || ''); const b = req.body || {};
     const text = cleanText(b.text, 3000); const file = X().cleanFile(b.file); const voiceUrl = X().okMediaUrl(b.voiceUrl);
     if (X().limited('tdm:' + me, 60, 10 * 60000)) return res.status(429).json({ error: 'Please slow down a little.' });
     if (!text && !file && !voiceUrl) return res.status(400).json({ error: 'Write a message first.' });
-    let m = null; let err = ''; let stuck = []; let dir = null; let needs = null;
+    let m = null; let err = ''; let stuck = []; let dir = null; let needs = null; let auto = null;
     await mutateStore((s) => {
       const team = T(s); dir = directory(team);
       if (!dir[pid] || pid === me) { err = 'That person is not on the team.'; return; }
       if (!dir[pid].active) { err = `${first(dir[pid].name)} is no longer on the team.`; return; }
       const key = keyOf(me, pid);
       m = addThread(team, key, me, text, { ...(file ? { file } : {}), ...(voiceUrl ? { voiceUrl, voiceSec: Math.min(600, Math.round(Number(b.voiceSec) || 0)), voiceText: cleanText(b.voiceText, 2000) } : {}) });
+      // they said they are busy / away: tell this sender once (per busy period) that they will be attended to later
+      const st = busyNow(team, pid); const M0 = meta(team);
+      if (st && !(st.told && st.told[me])) { st.told = st.told || {}; st.told[me] = nowIso(); auto = addThread(team, key, pid, require('./team-ai-talk.js').autoText({ ...st, until: Date.parse(st.until) }, dir[pid].name), { auto: true }); }
+      void M0;
       const mine = team.threads.filter((x) => x.thread === key);
       if (mine.length > PER_THREAD) { const cut = new Set(mine.slice(0, mine.length - PER_THREAD).map((x) => x.id)); team.threads = team.threads.filter((x) => !cut.has(x.id)); }
       // "I can't, I don't have access": tell the person waiting straight away
@@ -120,7 +129,7 @@ module.exports = function mountDm(app, d, I) {
     if (pid === 'admin') X().pushAdmin({ title: `${first(meName)} · Private chat`, body, url: '/admin?team=chat', tag: 'fd-dm-' + me }).catch(() => {});
     else pushWorkers([pid], { title: `${me === 'admin' ? 'Admin' : first(meName)} · Private chat`, body, url: '/team/#chats', tag: 'fd-dm-' + me }).catch(() => {});
     for (const n of stuck) await sendNudge(n);
-    res.json({ ok: true, message: msgView(dir, m, me), needs });
+    res.json({ ok: true, message: msgView(dir, m, me), needs, ...(auto ? { auto: msgView(dir, auto, me) } : {}) });
   }
   async function sendNudge(n) {
     const payload = { title: n.title, body: n.body, url: n.to === 'admin' ? '/admin?team=chat' : '/team/#chats', tag: 'fd-dm-ai-' + n.key.slice(0, 24) };

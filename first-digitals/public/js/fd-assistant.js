@@ -155,6 +155,14 @@
         (m.clientId && !gone ? '<button class="fda-rem__x" type="button" data-open="' + esc(m.clientId) + '" title="Open the client">' + IC.arrow + '</button>' : '') +
         '<button class="fda-rem__x" type="button" data-rem="' + i + ':' + k + '" title="Mark done"' + (gone ? ' disabled' : '') + '>' + IC.tick + '</button></div>';
     }).join('') + '</div>';
+    if (r.teamCards && r.teamCards.length) {
+      var ts = e.teamSent || {};
+      h += r.teamCards.map(function (c, k) {
+        var lab = 'Message to ' + (c.to === 'team' ? 'the team chat' : c.name) + (c.to === 'team' ? '' : ' (team)');
+        if (ts[k]) return '<div class="fda-cf"><div class="fda-cf__l">' + esc(lab) + '</div><div style="font-size:14px;line-height:1.5;white-space:pre-wrap">' + esc(ts[k].text || c.text) + '</div><div class="fda-st' + (ts[k].bad ? ' fda-st--bad' : '') + '">' + esc(ts[k].status) + '</div></div>';
+        return '<div class="fda-cf"><div class="fda-cf__l">' + esc(lab) + '</div><textarea data-tcf>' + esc(c.text) + '</textarea><div class="fda-btns"><button class="fda-btn" type="button" data-tsend="' + i + ':' + k + '">Send' + (r.teamCards.length > 1 ? ' to ' + esc(c.to === 'team' ? 'team' : String(c.name).split(' ')[0]) : '') + IC.arrow + '</button>' + (k === r.teamCards.length - 1 ? '<button class="fda-btn fda-btn--ghost" type="button" data-tcancel="' + i + '">Cancel</button>' : '') + '</div></div>';
+      }).join('');
+    }
     if (r.confirm) {
       if (e.status || e.closed) h += '<div class="fda-cf"><div class="fda-cf__l">Message to ' + esc(r.confirm.name) + '</div><div style="font-size:14px;line-height:1.5;white-space:pre-wrap">' + esc(e.sentText || r.confirm.text) + '</div>' + (e.status ? '<div class="fda-st' + (e.bad ? ' fda-st--bad' : '') + '">' + esc(e.status) + '</div>' : '') + '</div>';
       else h += '<div class="fda-cf"><div class="fda-cf__l">Message to ' + esc(r.confirm.name) + '</div><textarea data-cf>' + esc(r.confirm.text) + '</textarea><div class="fda-btns"><button class="fda-btn" type="button" data-send="' + i + '">Send' + IC.arrow + '</button><button class="fda-btn fda-btn--ghost" type="button" data-cancel="' + i + '">Cancel</button></div></div>';
@@ -376,6 +384,16 @@
       b.disabled = true; b.textContent = 'Sending…';
       return run({ type: 'send', clientId: en.reply.confirm.clientId, text: text }, i);
     }
+    if (b.hasAttribute('data-tsend')) {
+      var tp = b.getAttribute('data-tsend').split(':'); var te = state.log[+tp[0]]; var tc = te && te.reply.teamCards[+tp[1]]; if (!tc) return;
+      var tta = b.closest('.fda-cf').querySelector('textarea'); var ttx = (tta.value || '').trim(); if (!ttx) return tta.focus();
+      b.disabled = true; b.textContent = 'Sending…';
+      var url = tc.to === 'team' ? '/api/team-admin/thread/team' : '/api/team-admin/dm/' + encodeURIComponent(tc.to);
+      return api(url, { method: 'POST', body: { text: ttx } }).then(function (rr) {
+        te.teamSent = te.teamSent || {}; te.teamSent[+tp[1]] = { text: ttx, status: rr && rr.auto ? 'Sent. ' + String(rr.auto.text).replace(/^🤖\s*Auto-reply:\s*/, '') : 'Sent. They see it in their team app.' }; save(); render();
+      }).catch(function (err) { te.teamSent = te.teamSent || {}; te.teamSent[+tp[1]] = { text: ttx, status: err.message, bad: true }; render(); });
+    }
+    if (b.hasAttribute('data-tcancel')) { var tce = state.log[+b.getAttribute('data-tcancel')]; if (!tce) return; tce.teamSent = tce.teamSent || {}; tce.reply.teamCards.forEach(function (x, k) { if (!tce.teamSent[k]) tce.teamSent[k] = { status: 'Cancelled. Nothing was sent.', bad: true }; }); save(); render(); return; }
     if (b.hasAttribute('data-cancel')) { i = +b.getAttribute('data-cancel'); if (state.ctx) delete state.ctx.pending; setStatus(i, 'Cancelled. Nothing was sent.', true); return; }
     if (b.hasAttribute('data-act')) {
       var p = b.getAttribute('data-act').split(':'); var en2 = state.log[+p[0]]; if (!en2) return;

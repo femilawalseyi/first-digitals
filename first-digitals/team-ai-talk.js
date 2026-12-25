@@ -18,6 +18,7 @@ const KINDS = {
   sad: ['I feel like quitting', 'I am not happy', 'I am feeling down', 'I do not feel like working today', 'I want to resign', 'I am discouraged', 'nobody values my work', 'I feel sad today', 'I am not motivated', 'I am bored of this job', 'I feel useless'],
   happy: ['I am happy today', 'we got a new client', 'the client loved my work', 'good news', 'I am excited', 'today is a good day', 'I got paid', 'my work was approved', 'I am in a great mood', 'we won the pitch'],
   done: ['I just finished the edit', 'I am done with the video', 'I have completed the design', 'finally finished', 'the flyer is ready', 'I have finished my work for today', 'I wrapped up the project', 'I just completed the task'],
+  busy: ['I am busy right now', 'I am in a meeting', 'please do not disturb me', 'I am on a call', 'I am tied up at the moment', 'I am not available now', 'I am occupied with something', 'I will be in a meeting for an hour'],
   away: ['I am going for lunch', 'brb', 'be right back', 'I will be back in 30 minutes', 'let me step out', 'I am going out for a bit', 'give me a few minutes', 'I am going to eat', 'stepping away for a moment', 'I will check back later'],
   back: ['I am back', 'back now', 'I have returned', 'back from lunch', 'I am here again', 'okay I am back online'],
   sorry: ['sorry for the late reply', 'sorry I was busy', 'apologies for the delay', 'sorry about earlier', 'my bad', 'forgive me for not replying', 'sorry I missed your message'],
@@ -46,9 +47,9 @@ const KINDS = {
 const W = (s) => new RegExp('^\\s*(?:' + s + ')[\\s!.?,😊🙂😀😄😂🤣🙏👍🏽🏾🏿❤️]*$', 'i');
 const RX = {
   greet: W("(hi|hello|hey|hiya|howdy|yo|hello hello|hey hey|hi hi)( there| all| everyone| team| boss| fd| fd ai| sir| ma)?|good ?(morning|afternoon|evening|day)( to you| all| everyone| boss| sir| ma| fd| fd ai| team)?|(hi|hello|hey),? good ?(morning|afternoon|evening|day)( to you)?|(hi|hello|hey|hiya),? (morning|afternoon|evening)|morning( all| everyone| boss)?|greetings"),
-  howareyou: /^\s*(hi|hello|hey)?[\s,!]*(how (are|r) (you|u)( doing| today| doing today)?|how('s| is) (your|ur) (day|morning|afternoon|evening|week)( going)?|how('s| is) (everything|it going|life|things)( with you| on your side)?|how (you|u) dey|how far|what'?s up|wassup|sup|how have you been|hope (you're|you are|u are|ur) (good|fine|well|okay|doing (well|good|great|fine))( today)?|hope (your|ur) (day|morning|afternoon|evening|week|weekend) (is going|went|has been|is|was) (well|good|great|fine|nice)|are you (doing )?(ok|okay|well|good))[\s!.?😊🙂]*$/i,
+  howareyou: /^\s*(hi|hello|hey)?[\s,!]*(how (are|r) (you|u)( doing| today| doing today)?|how('s| is) (your|ur) (day|morning|afternoon|evening|week)( going)?|how('s| is) (everything|it going|life|things)( with you| on your side)?|how (you|u) dey|how far(?! (?:am i|are we|is (?:the|my|it)|with|on|from|have you|did|do i|left))|what'?s up|wassup|sup|how have you been|hope (you're|you are|u are|ur) (good|fine|well|okay|doing (well|good|great|fine))( today)?|hope (your|ur) (day|morning|afternoon|evening|week|weekend) (is going|went|has been|is|was) (well|good|great|fine|nice)|are you (doing )?(ok|okay|well|good))[\s!.?😊🙂]*$/i,
   fine: W("(i'?m|i am|am) (fine|good|great|okay|ok|alright|well|doing (well|good|great|fine))( too| also| as well)?(,? thanks?( you)?)?|(fine|good|great|okay),? thanks?( you)?|doing (well|good|great|fine)( too)?|all good( here)?|not bad|i dey (fine|kampe)|fine too|same here"),
-  tired: /\b(i'?m|i am|am|feeling|feel|so|very|really)\b[^.?!]{0,20}\b(tired|exhausted|sleepy|drained|worn out|weak|knackered|fatigued)\b|\b(didn'?t|did not|couldn'?t|could not|barely|hardly) (sleep|slept)\b|\b(need|want) (to )?sleep\b|\bmy eyes are heavy\b|\bno energy\b|\bstayed up all night\b/i,
+  tired: /\b(i'?m|i am|am|feeling|feel|so|very|really)\b[^.?!]{0,20}\b(tired|exhausted|sleepy|drained|worn out|weak|knackered|fatigued)\b|\b(didn'?t|did not|couldn'?t|could not|barely|hardly) (sleep|slept)\b|\b(need|want) (to )?sleep\b|\bmy eyes are heavy\b|\bno energy\b|\bstayed up all night\b|\b(?:today|this week|the day|this day) (?:was|has been|is|is being) (?:so |very |really |quite |too )?(?:long|hectic|tough|exhausting|stressful|crazy|rough)\b|\b(?:such a|what a|a very|a really) long (?:day|week)\b/i,
   stressed: /\b(stress(ed|ing|ful)?|overwhelm(ed|ing)?|under (so much |a lot of |too much )?pressure|too much (work|on my plate)|so much on my plate|piling up|frustrat(ed|ing)|giving me (a )?headache|losing my mind|my head is hot|this is too much|i can'?t cope)\b/i,
   sad: /\b(quit(ting)?|resign(ing)?|not (in a good mood|happy|motivated|feeling (good|great|it))|feel(ing)? (down|sad|low|useless|discouraged|unappreciated)|nobody (appreciates|values|cares about) (me|my work)|(don'?t|do not) feel like working|discouraged|demotivated|bored of (this|my) job|i'?m sad|i am sad)\b|\b(i'?m|i am|am|feeling|feel) (really |just |honestly )?not (ok|okay|fine|good|great|alright|well|feeling (good|great|well|okay))\b|\b(don'?t|do not) feel (happy|good|okay|great)\b|\bnot in (a )?good (mood|spirits)\b/i,
   happy: /\b(i'?m|i am|feeling|so) (so |very |really )?(happy|excited|glad|thrilled)\b|\b(good|great) news\b|\bguess what\b|\b(client|customer|they) (loved|liked|approved|is happy with|was happy with)\b|\bgood mood\b|\bwe (just |finally |have |'ve )?(got|won|closed|landed|signed|bagged)\b|\bi (just )?got (paid|my (salary|pay|money))\b|\b(good|great) day( today)?\b|^\s*(yay|yaay+|woo+hoo|hurray)\b/i,
@@ -255,7 +256,80 @@ function followUp(q, ctx, now, hist, answerQ) {
   return null;
 }
 
+// ---------- busy / away: auto-reply to anyone who messages this person directly ----------
+// "I'm busy right now", "in a meeting till 3pm", "going for lunch", "brb", "logging off for today" -> turn auto-reply on
+// "I'm back", "I'm free now", "turn off auto reply" -> turn it off
+const NUM = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, ten: 10, fifteen: 15, twenty: 20, thirty: 30, forty: 40, 'a few': 3, few: 3, couple: 2, 'a couple of': 2 };
+const ST_BUSY = /\b(?:i'?m|i am|am) (?:stepping|heading|going|walking|jumping|hopping) (?:into|in to|to|on|onto) (?:a |an |my |the )?(?:client |team |quick |short )?(?:meeting|call|zoom|shoot|session|interview)\b(?! (?:with|about) (?:you|the ai))|\b(i'?m|i am|am|i'?ll be|i will be)\s+in (back[- ]to[- ]back|several|many|a lot of|endless|lots of) (meetings|calls)\b|^\s*(still |currently |a bit |very |so |quite |really )?(busy|occupied|swamped|tied up|in (a |an |my )?(client |team |quick |short )?(meeting|call|zoom|class|session|shoot|interview|lecture|exam)|on (a )?(call|shoot|zoom))(?=\s*$|\s*[,.!;]|\s+(till|until|for|from|now|right now|at the moment|atm|so|and|but|with|all|this|today|pls|please))|^\s*(meeting|call|class|shoot|lecture|exam)s? (till|until|from now|for the next|now|right now)\b|\b(i'?m|i am|am|i'?ll be|i will be|will be|currently|presently)\s+(very |really |a bit |a little |so |quite |super |kinda )?(busy|occupied|unavailable|tied up|swamped|not available|engaged|in the middle of something)\b|\b(i'?m|i am|am|i'?ll be|i will be|will be|currently|i'?m going|i am going|heading|going|joining|about to (join|start|enter)|entering|starting)\s+(in(to)?|on|for)?\s*(a |an |the |my )?(meeting|call|zoom|class|session|shoot|interview|lecture|exam)\b|\b(please |pls |kindly )?(don'?t|do not) disturb( me)?\b|\bdnd\b|\b(turn|switch|put) on (the )?(auto ?-?reply|away( mode)?|busy( mode)?)\b|\bset me (as|to) (busy|away)\b/i;
+const ST_NOT = /\b(not|n't|no longer|never)\s+(very |that |really )?(busy|occupied|in a meeting)\b|\bare you busy\b|\bif you'?re busy\b|\bwhen i'?m busy\b|\bhow (do|can) i\b/i;
+const ST_AWAY = /\b(brb|be right back|grab(bing)? (something|lunch|food|a bite)|(going|go|off|heading|stepping out) (for|to) (lunch|eat|church|mosque|the market|the bank|pray|prayers|the hospital|the clinic|school|an errand|pick)|stepping (out|away)|step out|back in \d+|back in (a few|an?|one|two|ten|twenty|thirty) (min|mins|minutes|hour|hours|hr)|be back (later|soon|in)|give me (a few|some|\d+|ten|twenty|thirty) (minutes|mins|min)|let me (go and )?eat|going offline|i'?m offline|heading out)\b/i;
+const ST_OFF = /\b(i'?m|i am) (logging|signing|clocking) (off|out)\b|\b(logging|signing|clocking) off for (today|the day|the night)\b|\b((i'?m|i am) )?(done|off|leaving|heading home|going home) for (today|the day|the night)\b|^\s*(logging|signing|clocking) (off|out)( now)?\s*[.!]*\s*$|\b(close|closing) for (today|the day)\b|\bgoing to (bed|sleep)\b|\bcall(ing)? it a day\b/i;
+const ST_CLEAR = /^\s*(ok(ay)?[\s,]*)?((i'?m|i am|am) (back|free|available|done with (the|my) (meeting|call|class|errand))( now| again| online)?|back( now| online)?|i have returned|(turn|switch) off (the )?(auto ?-?reply|away( mode)?|busy( mode)?)|stop (the )?auto ?-?reply|(i'?m|i am) (free|available) (now|to talk)|meeting (is )?(over|done|finished))[\s!.,]*(now)?[\s!.]*$/i;
+function lagosParts(ms) { const d = new Date(ms + 3600000); return { y: d.getUTCFullYear(), m: d.getUTCMonth(), d: d.getUTCDate(), h: d.getUTCHours(), min: d.getUTCMinutes() }; } // Lagos is UTC+1 all year
+const lagosAt = (p, h, min) => Date.UTC(p.y, p.m, p.d, h, min || 0) - 3600000;
+function untilOf(t, now, dflt) {
+  const n = (w) => (/^\d+$/.test(w) ? Number(w) : NUM[w] || null);
+  let m = t.match(/\b(?:for|in|back in|give me|about|around)\s+(\d+|an?|one|two|three|four|five|six|ten|fifteen|twenty|thirty|forty|a few|few|a couple of|couple)\s*(hours?|hrs?|h|minutes?|mins?|min|m)\b/);
+  if (m) { const k = n(m[1]) || 1; const unit = /^h/.test(m[2]) ? 3600000 : 60000; return Math.min(now + k * unit, now + 24 * 3600000); }
+  if (/\b(half an hour|30 ?mins?)\b/.test(t)) return now + 30 * 60000;
+  m = t.match(/\b(?:until|till|til|up to|by)\s+(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?/);
+  if (m) {
+    let h = Number(m[1]); const mi = Number(m[2] || 0); const ap = (m[3] || '').replace(/\./g, ''); if (h > 23) return now + dflt;
+    const p = lagosParts(now);
+    if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0;
+    if (!ap && h < 12 && h <= p.h) h += 12; // "till 3" in the afternoon means 3 pm
+    let at = lagosAt(p, h, mi); if (at <= now) at += 24 * 3600000; return Math.min(at, now + 24 * 3600000);
+  }
+  if (/\b(rest of the day|for today|all day|today)\b/.test(t)) { const p = lagosParts(now); const at = lagosAt(p, 20, 0); return at > now + 30 * 60000 ? at : now + 2 * 3600000; }
+  if (/\btomorrow\b/.test(t)) return nextMorning(now);
+  return now + dflt;
+}
+function nextMorning(now) { const p = lagosParts(now); let at = lagosAt(p, 8, 0); if (at <= now + 3600000) at += 24 * 3600000; return at; }
+// -> { kind: 'busy'|'away'|'off'|'clear', until, label } or null
+function statusOf(q, now) {
+  now = now || Date.now(); const t = norm(q).trim(); if (!t || t.length > 300) return null;
+  if (ST_CLEAR.test(t) || /^\s*(ok(ay)?[\s,]*)?(free|available|done) now[\s!.]*$/.test(t)) return { kind: 'clear' };
+  if (ST_NOT.test(t) || /^[^,.!;]*\?\s*$/.test(t) || /\b(yesterday|last (week|time|night)|we agreed|agreed|said|was|were|did)\b/.test(t)) return null;
+  if (ST_OFF.test(t)) return { kind: 'off', until: /\b(for )?(an?|\d+) (hour|hours|hr|minutes?|mins?)\b/.test(t) ? untilOf(t, now, 3600000) : nextMorning(now), label: 'logged off' };
+  if (ST_BUSY.test(t)) {
+    const meet = (t.match(/\b(meeting|call|zoom|class|session|shoot|interview|lecture|exam)\b/) || [])[1];
+    return { kind: 'busy', until: untilOf(t, now, meet ? 3600000 : 2 * 3600000), label: meet ? (meet === 'zoom' ? 'in a call' : (/^[aeiou]/.test(meet) ? 'in an ' : 'in a ') + meet) : 'busy' };
+  }
+  if (ST_AWAY.test(t)) {
+    const what = (t.match(/\b(lunch|eat|food|bite|church|mosque|pray|prayers|market|bank|hospital|clinic|school|errand)\b/) || [])[1] || '';
+    const dflt = /church|mosque/.test(what) ? 3 * 3600000 : /lunch|eat|food|bite/.test(what) ? 3600000 : /\bbrb|be right back|few (minutes|mins)\b/.test(t) ? 20 * 60000 : 3600000;
+    const label = /lunch|eat|food|bite/.test(what) ? 'on a lunch break' : /church|mosque|pray/.test(what) ? 'away for a while' : /hospital|clinic/.test(what) ? 'away (at the clinic)' : 'away from the desk';
+    return { kind: 'away', until: untilOf(t, now, dflt), label };
+  }
+  return null;
+}
+function timeLabel(at, now) {
+  const p = lagosParts(at); const q = lagosParts(now || Date.now()); const h12 = ((p.h + 11) % 12) + 1; const tm = h12 + ':' + String(p.min).padStart(2, '0') + ' ' + (p.h < 12 ? 'am' : 'pm');
+  return p.d === q.d && p.m === q.m ? tm : 'tomorrow at ' + tm;
+}
+// what the auto-reply says to someone who messages this person
+function autoText(st, name, now) {
+  const f = String(name || '').split(/\s+/)[0] || 'They';
+  if (st.kind === 'off') return `🤖 Auto-reply: ${f} has logged off and will attend to your message ${timeLabel(st.until, now).startsWith('tomorrow') ? 'tomorrow morning' : 'from around ' + timeLabel(st.until, now)}.`;
+  return `🤖 Auto-reply: ${f} is ${st.label || 'busy'} right now and will attend to your message later (around ${timeLabel(st.until, now)}).`;
+}
+// what the AI tells the worker
+function statusReply(st, q, ctx, now) {
+  const first = String((ctx && ctx.name) || '').split(/\s+/)[0] || 'there'; const t = norm(q); const wl = workLine(ctx || {}, now);
+  if (st.kind === 'clear') {
+    const cur = ctx && ctx.busy;
+    if (!cur) return { text: `Welcome back, ${first}! 👋` + (wl.any ? ` ${wl.text} Want to pick up where you left off?` : ' What would you like to do?'), talk: 'back', ...(wl.any ? { offer: OFFER_PLAN } : {}), actions: [{ type: 'status', kind: 'clear' }] };
+    const missed = (cur.missed || []);
+    return { text: `Welcome back, ${first}! 👋 I've turned auto-reply off.` + (missed.length ? ` While you were away, ${missed.length === 1 ? missed[0] : missed.slice(0, -1).join(', ') + ' and ' + missed[missed.length - 1]} messaged you. Open Chats to reply.` : ' Nobody messaged you directly while you were away.') + (wl.any ? ` ${wl.text}` : ''), talk: 'back', actions: [{ type: 'status', kind: 'clear' }] };
+  }
+  const when = timeLabel(st.until, now);
+  const open = st.kind === 'off' ? `Have a good rest, ${first}! 🌙` : /lunch|eat|food|bite/.test(t) ? `Enjoy your meal, ${first}! 🍽️` : /church|mosque|pray/.test(t) ? `Okay, see you later, ${first}. 🙏` : st.kind === 'away' ? `Okay, ${first}.` : `Got it, ${first}.`;
+  const what = st.kind === 'off' ? "they'll know you'll reply " + (when.startsWith('tomorrow') ? 'tomorrow morning' : 'later') : `they'll be told you're ${st.label} and will attend to them later`;
+  return { text: `${open} I've turned on auto-reply until ${when}: if anyone messages you directly, ${what}. Say "I'm back" when you're free and I'll turn it off.` + (wl.soon && st.kind !== 'off' ? ` Heads-up: ${wl.next.title} is due ${wl.h < 1 ? 'within the hour' : 'in ' + wl.h + ' h'}.` : ''),
+    talk: 'status', actions: [{ type: 'status', kind: st.kind, until: st.until, label: st.label }] };
+}
+
 // kinds for the meaning reader
 function meaningIntents() { const out = {}; for (const [k, ex] of Object.entries(KINDS)) out['talk_' + k] = { ask: '', talk: k, ex }; return out; }
 
-module.exports = { KINDS, detect, lead, reply, prefix, followUp, meaningIntents, lagos, WORK, ASK, norm };
+module.exports = { KINDS, detect, lead, reply, prefix, followUp, meaningIntents, lagos, WORK, ASK, norm, statusOf, statusReply, autoText, timeLabel };

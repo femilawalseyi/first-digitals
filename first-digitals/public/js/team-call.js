@@ -9,6 +9,7 @@
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function initials(n) { var p = String(n || '?').trim().split(/\s+/); return ((p[0] || '?')[0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase(); }
   var I = {
+    share: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4M12 13V8M9.5 10.5 12 8l2.5 2.5"/></svg>',
     mic: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></svg>',
     micOff: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m2 2 20 20M9 9v1a3 3 0 0 0 5 2.2M15 9.3V5a3 3 0 0 0-5.7-1.3M19 10a7 7 0 0 1-1.2 3.9M5 10a7 7 0 0 0 11 5.7M12 17v5"/></svg>',
     cam: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="m16 10 6-3v10l-6-3"/></svg>',
@@ -57,13 +58,14 @@
       '.tc__note[hidden]{display:none}',
       '.tc__note input{flex:1;height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#fff;padding:0 14px;font:15px Inter,system-ui,sans-serif;outline:none}',
       '.tc__note button{height:44px;padding:0 16px;border-radius:12px;border:0;background:#c8102e;color:#fff;font-weight:700;cursor:pointer}',
-      '.tc__bar{display:flex;align-items:center;justify-content:center;gap:10px;padding:14px 14px calc(16px + env(safe-area-inset-bottom))}',
+      '.tc__bar{position:relative;display:flex;align-items:center;justify-content:center;gap:10px;padding:14px 14px calc(16px + env(safe-area-inset-bottom))}',
       '.tc__btn{width:52px;height:52px;border-radius:50%;border:0;display:grid;place-items:center;cursor:pointer;color:#fff;background:rgba(255,255,255,.1);transition:transform .12s,background .15s}',
       '.tc__btn:hover{background:rgba(255,255,255,.18)}',
       '.tc__btn:active{transform:scale(.92)}',
       '.tc__btn.is-off{background:#fff;color:#141110}',
       '.tc__btn.is-on{background:linear-gradient(135deg,#ff4d3d,#c8102e)}',
       '.tc__btn--end{width:68px;border-radius:999px;background:#e5261d}',
+      '.tc__sharing{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(100% + 8px);padding:6px 12px;border-radius:999px;background:#e5261d;color:#fff;font:600 12px/1.2 system-ui,sans-serif;white-space:nowrap}',
       '.tc__btn--end:hover{background:#ff3b2f}',
       '.tc__endall{height:40px;padding:0 14px;border-radius:999px;border:1px solid rgba(255,255,255,.2);background:none;color:#fff;font-weight:700;font-size:13px;cursor:pointer}',
       '.tc__msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;background:rgba(7,6,6,.92);z-index:3}',
@@ -91,6 +93,7 @@
     });
   }
 
+  var canShare = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) && !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   function open(o) {
     o = o || {}; css();
     var base = o.base; var st = { id: o.callId || null, me: null, gen: 0, seq: 0, lsince: '', peers: {}, local: null, ice: [], mic: true, cam: true, cc: !!SR, ended: false, t0: Date.now(), queue: [], lines: [], interim: '', call: null };
@@ -101,6 +104,7 @@
       '<form class="tc__note"' + (SR ? ' hidden' : '') + '><input placeholder="' + (SR ? 'Type a note for the meeting' : 'Captions need Chrome. Type what you say here') + '" maxlength="500" /><button>Add</button></form>' +
       '<div class="tc__bar"><button class="tc__btn" data-a="mic" title="Microphone">' + I.mic + '</button><button class="tc__btn" data-a="cam" title="Camera">' + I.cam + '</button>' +
       '<button class="tc__btn ' + (SR ? 'is-on' : '') + '" data-a="cc" title="Captions">' + I.cc + '</button><button class="tc__btn" data-a="note" title="Type a note">' + I.note + '</button>' +
+      (canShare ? '<button class="tc__btn" data-a="share" title="Share your screen">' + I.share + '</button>' : '') + '<div class="tc__sharing" hidden>You are sharing your screen</div>' +
       '<button class="tc__btn tc__btn--end" data-a="leave" title="Leave">' + I.end + '</button></div>';
     document.body.appendChild(el); document.body.style.overflow = 'hidden';
     var grid = el.querySelector('.tc__grid'); var caps = el.querySelector('.tc__caps');
@@ -123,7 +127,7 @@
     function newPc(pid, info) {
       if (st.peers[pid]) { try { st.peers[pid].pc.close(); } catch (_) {} }
       var pc = new RTCPeerConnection({ iceServers: st.ice });
-      if (st.local) st.local.getTracks().forEach(function (k) { pc.addTrack(k, st.local); });
+      if (st.local || st.screen) outTracks().forEach(function (x) { pc.addTrack(x[0], x[1]); });
       else { pc.addTransceiver('audio', { direction: 'recvonly' }); pc.addTransceiver('video', { direction: 'recvonly' }); }
       var t = tile(pid, info.name, info.role, info.avatar, false);
       var rs = new MediaStream();
@@ -134,6 +138,34 @@
       };
       st.peers[pid] = { pc: pc, info: info, stream: rs, added: Date.now() };
       return pc;
+    }
+    // what we send: our microphone, plus the shared screen (if sharing) or the camera
+    function outTracks() {
+      var out = []; var ms = st.local || st.screen;
+      if (st.local) st.local.getAudioTracks().forEach(function (k) { out.push([k, ms]); });
+      if (st.screen) st.screen.getVideoTracks().forEach(function (k) { out.push([k, ms]); });
+      else if (st.local) st.local.getVideoTracks().forEach(function (k) { out.push([k, ms]); });
+      return out;
+    }
+    function vSender(pc) { var l = pc.getSenders(); for (var i = 0; i < l.length; i++) if (l[i].track && l[i].track.kind === 'video') return l[i]; return null; }
+    async function useVideo(track) { // swap what we send without reconnecting; rebuild the link only where there is no video yet
+      var ids = Object.keys(st.peers);
+      for (var i = 0; i < ids.length; i++) { var p = st.peers[ids[i]]; var snd = vSender(p.pc); if (snd && track) { try { await snd.replaceTrack(track); continue; } catch (_) {} } await offer(ids[i], p.info).catch(function () {}); }
+      var me = grid.querySelector('.is-me'); if (me) setVideo(me, st.screen || st.local);
+    }
+    async function toggleShare(b) {
+      if (st.screen) return stopShare(b);
+      try {
+        var s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 15 }, audio: false });
+        st.screen = s; var t = s.getVideoTracks()[0]; t.onended = function () { stopShare(b); };
+        b.classList.add('is-on'); el.querySelector('.tc__sharing').hidden = false; await useVideo(t);
+        st.queue.push({ text: '(shared their screen)', at: new Date().toISOString(), typed: true });
+      } catch (e) { if (e && e.name !== 'NotAllowedError') alert('Could not share the screen on this device.'); }
+    }
+    async function stopShare(b) {
+      if (!st.screen) return; var s = st.screen; st.screen = null; s.getTracks().forEach(function (k) { k.stop(); });
+      b.classList.remove('is-on'); el.querySelector('.tc__sharing').hidden = true;
+      var cam = st.local && st.local.getVideoTracks()[0]; await useVideo(cam || null);
     }
     async function offer(pid, info) {
       var pc = newPc(pid, info);
@@ -193,6 +225,7 @@
       await flush();
       Object.keys(st.peers).forEach(dropPeer);
       if (st.local) st.local.getTracks().forEach(function (k) { k.stop(); });
+      if (st.screen) { st.screen.getTracks().forEach(function (k) { k.stop(); }); st.screen = null; }
       var sum = meeting && meeting.summary;
       var box = document.createElement('div'); box.className = 'tc__msg';
       box.innerHTML = '<div><h2>' + (byOthers ? 'The meeting has ended' : meeting ? 'Meeting ended' : 'You left the meeting') + '</h2>' +
@@ -208,6 +241,7 @@
     el.querySelector('.tc__bar').onclick = function (e) {
       var b = e.target.closest('[data-a]'); if (!b) return; var a = b.dataset.a;
       if (a === 'leave') return leave(false);
+      if (a === 'share') return toggleShare(b);
       if (a === 'mic') { st.mic = !st.mic; if (st.local) st.local.getAudioTracks().forEach(function (k) { k.enabled = st.mic; }); b.classList.toggle('is-off', !st.mic); b.innerHTML = st.mic ? I.mic : I.micOff; if (st.mic) startCaptions(); else stopCaptions(); }
       if (a === 'cam') { st.cam = !st.cam; if (st.local) st.local.getVideoTracks().forEach(function (k) { k.enabled = st.cam; }); b.classList.toggle('is-off', !st.cam); b.innerHTML = st.cam ? I.cam : I.camOff; var me = grid.querySelector('.is-me'); if (me) setVideo(me, st.local); }
       if (a === 'cc') { if (!SR) { el.querySelector('.tc__note').hidden = false; return; } st.cc = !st.cc; b.classList.toggle('is-on', st.cc); if (st.cc) startCaptions(); else stopCaptions(); }

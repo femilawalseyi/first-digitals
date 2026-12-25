@@ -334,6 +334,61 @@ module.exports = function mountTeam(app, d) {
       at: r.at, note: r.note || '', link: r.link || '', file: r.file || null, status: r.status, version: r.version || 1, sentAt: r.sentAt || null, sentByName: r.sentByName || '',
       comments: (r.comments || []).map((c) => ({ id: c.id, by: c.by, byName: c.byName, hr: !!c.hr, admin: c.by === 'admin', text: c.text, at: c.at, ok: !!c.ok })) };
   }
+  // busy / away auto-reply (set by telling the AI "I'm busy", "going for lunch"...; kept with the private chat data)
+  function busyOf(team, id, at) {
+    const st = ((team.dmMeta || {}).status || {})[id]; at = at || Date.now();
+    if (!st || !(Date.parse(st.until) > at)) return null;
+    const dir = Object.fromEntries(team.workers.map((x) => [x.id, x.name])); dir.admin = 'Admin';
+    const missed = [...new Set(team.threads.filter((m) => /^dm:/.test(m.thread) && m.thread.slice(3).split(':').includes(id) && m.from !== id && !m.auto && m.at > st.from).map((m) => String(dir[m.from] || '').split(/\s+/)[0]).filter(Boolean))];
+    return { kind: st.kind, label: st.label, until: Date.parse(st.until), from: st.from, missed };
+  }
+  function setBusy(team, id, x) {
+    const M = team.dmMeta; M.status = M.status && typeof M.status === 'object' ? M.status : {};
+    if (x.kind === 'clear') { delete M.status[id]; return; }
+    const until = Math.min(Number(x.until) || Date.now() + 2 * H, Date.now() + 26 * H);
+    M.status[id] = { kind: ['busy', 'away', 'off'].includes(x.kind) ? x.kind : 'busy', label: String(x.label || 'busy').slice(0, 40), from: nowIso(), until: new Date(until).toISOString(), told: {} };
+  }
+  // a client's brand as they described it (request notes + their messages), with anything the admin typed in on top
+  function brandOf(portal, c) {
+    const BP = require('./brand-profile.js');
+    const auto = BP.fromThread((portal.messages || []).filter((m) => m.clientId === c.id).slice(-300));
+    const man = c.brand && typeof c.brand === 'object' ? c.brand : {};
+    const out = { ...auto }; ['name', 'mission', 'about', 'audience', 'colours', 'tone'].forEach((k) => { if (man[k]) out[k] = man[k]; });
+    return out;
+  }
+  // everything the admin Assistant needs to talk about the team (workers, HR, blockers, drafts, calls, private chats)
+  function teamWorld(s) {
+    const team = T(s); const now = Date.now(); const rows = plan(s, now); const sc = scores(s, rows, now); const hr = team.hr && typeof team.hr === 'object' ? team.hr : {};
+    const Talk = require('./team-ai-talk.js'); const all = hr.blockers || [];
+    const open = all.filter((b) => b.status === 'open').map((b) => ({ ...b, hoursOpen: Math.max(0, Math.round((now - Date.parse(b.at)) / H)) }));
+    const caseN = (id) => (hr.cases || []).filter((c) => c.workerId === id && c.kind !== 'concern' && !['dismissed', 'draft'].includes(c.status) && now - Date.parse(c.at || 0) < 30 * DAY).length;
+    const workers = team.workers.filter((w) => w.status !== 'gone').map((w) => {
+      const s0 = sc[w.id] || {}; const bo = open.find((b) => b.workerId === w.id); const bz = busyOf(team, w.id, now);
+      return { id: w.id, name: w.name, roles: (w.skills || []).map(A.roleName), hr: isHr(w), active: w.status === 'active', score: s0.score == null ? null : s0.score, done: s0.done || 0, onTime: s0.onTime || 0,
+        open: rows.filter((r) => r.workers.includes(w.id) && !r.delivered).length, late: rows.filter((r) => r.workers.includes(w.id) && !r.submitAt && !r.delivered && r.dueAt && now > r.dueAt).length,
+        busy: bz ? { label: bz.label, until: bz.until, text: Talk.timeLabel(bz.until, now) } : null, away: !!awayOf(team, w.id, now), blocked: bo ? String(bo.label || '').toLowerCase() : '', cases: caseN(w.id) };
+    });
+    const hrP = workers.filter((w) => w.hr && w.active).map((h) => {
+      const fixed = all.filter((b) => b.status === 'fixed' && b.closedBy === h.name && now - Date.parse(b.closedAt || 0) < 7 * DAY);
+      const ms = (hr.meetings || []).filter((m) => m.organizerId === h.id && now - Date.parse(m.startedAt || 0) < 7 * DAY);
+      return { id: h.id, name: h.name, fixed7: fixed.length, avgFixH: fixed.length ? Math.round(fixed.reduce((a, b) => a + (Date.parse(b.closedAt) - Date.parse(b.at)), 0) / fixed.length / H) : null,
+        meetings: ms.length, flagged: ms.filter((m) => (m.flags || []).length).length, cases: caseN(h.id), waiting: open.filter((b) => b.owner === 'hr').length };
+    });
+    const nm = (id) => (team.workers.find((x) => x.id === id) || {}).name || 'someone';
+    const dm = internals.dm ? internals.dm.summary(s, 'admin', now, rows) : null; const waitP = dm ? (dm.people || []).filter((p) => p.unread > 0) : [];
+    const ab = busyOf(team, 'admin', now);
+    return { workers, hr: hrP, blockers: open, drafts: (hr.cases || []).filter((c) => c.status === 'draft').map((c) => ({ id: c.id, kind: c.kind, workerName: nm(c.workerId), title: c.title || '', evidence: (c.evidence || []).length })),
+      calls: (hr.calls || []).filter((c) => c.status === 'live').map((c) => ({ title: c.title, private: !!c.private, people: Object.values(c.peers || {}).filter((p) => !p.left).length })),
+      liveCalls: (hr.calls || []).filter((c) => c.status === 'live').length, dmWaiting: waitP.length, dmWho: waitP.map((p) => String(p.name).split(' ')[0]),
+      reviewsOpen: team.reviews.filter((r) => r.status === 'open').length, adminBusy: ab, adminMissed: ab ? ab.missed : [] };
+  }
+  d.hooks.teamAssist = async (text, s, ctx, clientNames) => {
+    const r = require('./assistant-team.js').respond(text, teamWorld(s), ctx, clientNames); if (!r) return null;
+    const st = r.actions.find((x) => x.type === 'admin_status');
+    if (st) await mutateStore((st2) => { setBusy(T(st2), 'admin', st); });
+    return r;
+  };
+  d.hooks.teamSummary = (s) => { try { return require('./assistant-team.js').summary(teamWorld(s)); } catch (e) { return ''; } };
   function workerContext(s, w, rows, sc, now) {
     const team = T(s); const mineRows = rows.filter((r) => doersOfRow(team, s, r).includes(w.id));
     const l = awayOf(team, w.id, now);
@@ -346,8 +401,8 @@ module.exports = function mountTeam(app, d) {
     const dm = internals.dm ? internals.dm.summary(s, w.id, now, rows) : { people: [], mine: [], waiting: [], unread: 0 };
     // what the AI may tell this worker about the company, their clients and teammates
     const st = s.settings || {}; const portal = X().P(s);
-    const company = { name: st.agencyName || 'First Digitals', tagline: st.tagline || '', offers: [1, 2].map((n) => ({ title: st['offer' + n + 'Title'] || '', caption: st['offer' + n + 'Caption'] || '' })) };
-    const clients = (portal.clients || []).filter((c) => canSeeClient(team, portal, w, c.id)).map((c) => ({ name: c.name, projects: liveProjects(portal).filter((p) => p.clientId === c.id).length, open: tasks.filter((x) => !x.submitted && x.client === c.name).length }));
+    const company = { ...require('./brand-profile.js').companyFacts(st), offers: [1, 2].map((n) => ({ title: st['offer' + n + 'Title'] || '', caption: st['offer' + n + 'Caption'] || '' })) };
+    const clients = (portal.clients || []).filter((c) => canSeeClient(team, portal, w, c.id)).map((c) => ({ id: c.id, name: c.name, brand: brandOf(portal, c), projects: liveProjects(portal).filter((p) => p.clientId === c.id).length, open: tasks.filter((x) => !x.submitted && x.client === c.name).length }));
     const mates = team.workers.filter((x) => x.id !== w.id && x.status === 'active').map((x) => ({ id: x.id, name: x.name, first: String(x.name || '').split(/\s+/)[0], roles: (x.skills || []).map(A.roleName) }));
     // HR people and what the records show about them (only used when this worker raises a concern; never shown as a list)
     const hrRec = (team.hr && typeof team.hr === 'object') ? team.hr : {};
@@ -360,6 +415,7 @@ module.exports = function mountTeam(app, d) {
       policy: POLICY.ALL, sections: POLICY.SECTIONS, company, clients, team: mates, hrPeople, workerId: w.id,
       recent: team.threads.filter((x) => x.thread === 'ai:' + w.id && x.from === 'ai').slice(-6).map((x) => ({ text: String(x.text || ''), at: x.at })),
       // the last turns of this AI chat (oldest first), so "yes", "explain that again" and "I mean..." make sense
+      busy: busyOf(team, w.id),
       hist: team.threads.filter((x) => x.thread === 'ai:' + w.id).slice(-8).filter((x) => Date.now() - Date.parse(x.at || 0) < 6 * 3600000).map((x) => ({ from: x.from === 'ai' ? 'ai' : 'me', text: String(x.text || '').slice(0, 1500), offer: x.offer || '', asked: x.asked || '' })) };
   }
   function doersOfRow(team, s, r) {
@@ -393,7 +449,7 @@ module.exports = function mountTeam(app, d) {
     const leaderboard = team.workers.filter((x) => sc[x.id] && sc[x.id].score != null).map((x) => ({ id: x.id, name: x.name, avatar: x.avatar || '', skills: x.skills, score: sc[x.id].score, points: sc[x.id].points, rank: sc[x.id].rank })).sort((a, b) => a.rank - b.rank);
     return {
       me: publicWorker(w, true), score: sc[w.id] || null, tips: A.scoreTips(sc[w.id]), leaderboard,
-      away: ctx.away, tasks: ctx.tasks, inbox: inboxOf(team, w.id, now).slice(0, 30).map((r) => ({ id: r.id, at: r.at, clientId: r.clientId, client: r.client, skillName: r.skillName, projectTitle: r.projectTitle, items: r.items, need: r.need, part: r.part, full: r.full, why: r.why, mood: r.mood, urgent: r.urgent, deadline: r.deadline, file: r.file, voiceUrl: r.voiceUrl,
+      away: ctx.away, busy: ctx.busy ? { kind: ctx.busy.kind, label: ctx.busy.label, until: ctx.busy.until, text: require('./team-ai-talk.js').timeLabel(ctx.busy.until) } : null, tasks: ctx.tasks, inbox: inboxOf(team, w.id, now).slice(0, 30).map((r) => ({ id: r.id, at: r.at, clientId: r.clientId, client: r.client, skillName: r.skillName, projectTitle: r.projectTitle, items: r.items, need: r.need, part: r.part, full: r.full, why: r.why, mood: r.mood, urgent: r.urgent, deadline: r.deadline, file: r.file, voiceUrl: r.voiceUrl,
         work: r.items.map((i) => { const rv = team.reviews.filter((x) => x.itemId === i.id).pop(); const it = (portal.projects.find((p) => p.id === i.projectId) || { items: [] }).items.find((z) => z.id === i.id) || {}; return { id: i.id, title: i.title, link: it.link || (rv && (rv.link || (rv.file && rv.file.url))) || '', file: rv && rv.file ? rv.file : null, status: it.status || i.status }; }) })),
       clients: clientList,
       reviews: team.reviews.filter((r) => r.status === 'open' || (r.status === 'sent' && Date.now() - Date.parse(r.sentAt || r.at) < 7 * DAY)).filter((r) => r.by === w.id || isHr(w) || canSeeClient(team, portal, w, r.clientId)).slice(-60).reverse().map((r) => reviewView(team, r, w.id)),
@@ -586,7 +642,7 @@ module.exports = function mountTeam(app, d) {
   function threadView(team, m, wid) {
     const w = team.workers.find((x) => x.id === m.from);
     return { id: m.id, from: m.from, who: m.from === 'admin' ? 'Admin' : m.from === 'ai' ? 'FD AI' : m.from === 'system' ? '' : (m.from === wid ? 'You' : (w ? w.name : 'Former member')), avatar: w ? w.avatar || '' : '', mine: m.from === wid,
-      text: m.text, file: m.file || null, voiceUrl: m.voiceUrl || '', voiceSec: m.voiceSec || 0, at: m.at, kind: m.kind || '', hr: !!(w && isHr(w)), draft: m.draft || '', clientId: m.clientId || '' };
+      text: m.text, file: m.file || null, voiceUrl: m.voiceUrl || '', voiceSec: m.voiceSec || 0, at: m.at, kind: m.kind || '', hr: !!(w && isHr(w)), draft: m.draft || '', clientId: m.clientId || '', relay: m.relay || null, relaySent: m.relaySent || null };
   }
   app.get('/api/team/thread/:key', requireWorker(async (req, res) => {
     if (req.params.key === 'ai' && process.env.SENSE_OFF !== '1') require('./team-ai-meaning.js').build(Sense()).catch(() => {}); // get the meaning reader ready while they type
@@ -596,6 +652,12 @@ module.exports = function mountTeam(app, d) {
     const team = T(req.s);
     res.json({ messages: team.threads.filter((m) => m.thread === key).slice(-200).map((m) => threadView(team, m, req.w.id)) });
   }));
+  // the worker tapped Send (or Cancel) on an errand card: remember it, so the card shows as done after a reload
+  app.post('/api/team/ai/relay/:id', requireWorker(async (req, res) => {
+    const b = req.body || {}; let ok = false;
+    await mutateStore((st) => { const m = T(st).threads.find((x) => x.id === req.params.id && x.thread === 'ai:' + req.w.id && x.relay); if (!m) return; m.relaySent = { ...(m.relaySent || {}), [String(b.to || 'all').slice(0, 40)]: b.cancel ? 'cancelled' : nowIso() }; ok = true; });
+    res.json({ ok });
+  }));
   app.post('/api/team/thread/team', requireWorker(async (req, res) => {
     const b = req.body || {}; const text = cleanText(b.text, 3000); const file = X().cleanFile(b.file); const voiceUrl = X().okMediaUrl(b.voiceUrl);
     if (limited('tteam:' + req.w.id, 40, 10 * 60000)) return res.status(429).json({ error: 'Please slow down a little.' });
@@ -604,6 +666,13 @@ module.exports = function mountTeam(app, d) {
     await mutateStore((s) => { const team = T(s); m = addThread(team, 'team', req.w.id, text, { ...(file ? { file } : {}), ...(voiceUrl ? { voiceUrl, voiceSec: Math.min(600, Math.round(Number(b.voiceSec) || 0)), voiceText: clean(b.voiceText, 2000) } : {}) }); others = team.workers.filter((x) => x.status === 'active' && x.id !== req.w.id).map((x) => x.id); m = threadView(team, m, req.w.id); });
     pushWorkers(others, { title: `${req.w.name.split(' ')[0]} · Team chat`, body: text ? text.slice(0, 120) : file ? 'Sent a file' : 'Sent a voice note', url: '/team/#chats', tag: 'fd-team-chat' }).catch(() => {});
     res.json({ ok: true, message: m });
+  }));
+  // turn the auto-reply off (or on) from the app
+  app.post('/api/team/status', requireWorker(async (req, res) => {
+    const b = req.body || {}; const off = !!b.off || b.kind === 'clear';
+    const mins = Math.max(10, Math.min(24 * 60, Math.round(Number(b.minutes) || 120)));
+    await mutateStore((st) => { setBusy(T(st), req.w.id, off ? { kind: 'clear' } : { kind: 'busy', label: 'busy', until: Date.now() + mins * 60000 }); });
+    const s = await readStore(); res.json({ ok: true, busy: busyOf(T(s), req.w.id) });
   }));
   app.post('/api/team/ai', requireWorker(async (req, res) => {
     const q = clean((req.body || {}).q, 2000); if (!q) return res.status(400).json({ error: 'Ask me something.' });
@@ -623,9 +692,10 @@ module.exports = function mountTeam(app, d) {
       (a.actions || []).forEach((x) => {
         try {
           if (x.type === 'concern' && H && H.fileConcern) { const r = H.fileConcern(st, { fromId: w.id, subjectId: x.subjectId, cues: x.cues, quote: x.quote, evidence: x.evidence }); if (r) did.concern = { id: r.case.id, updated: r.updated, about: r.case.workerName, title: r.case.title }; }
+          if (x.type === 'status') { setBusy(team, w.id, x); return; }
           if (x.type === 'blocker' && H && H.addBlocker) { const b = H.addBlocker(st, { workerId: w.id, workerName: w.name, kind: x.kind, owner: x.owner, label: x.label, text: x.text, keepText: !!x.keepText, source: 'AI chat' }); if (b) did.blockers.push({ kind: x.kind, owner: x.owner, label: x.label }); }
         } catch (e) { console.error('team ai action:', e.message); }
-      }); const m = addThread(team, 'ai:' + w.id, 'ai', a.text, { ...(a.draft ? { draft: a.draft, clientId: a.clientId || '' } : {}), ...(a.offer ? { offer: String(a.offer).slice(0, 200) } : {}), ...(a.asked ? { asked: String(a.asked).slice(0, 300) } : {}) }); out = threadView(team, m, w.id);
+      }); const m = addThread(team, 'ai:' + w.id, 'ai', a.text, { ...(a.draft ? { draft: a.draft, clientId: a.clientId || '' } : {}), ...(a.offer ? { offer: String(a.offer).slice(0, 200) } : {}), ...(a.asked ? { asked: String(a.asked).slice(0, 300) } : {}), ...(a.relay ? { relay: a.relay } : {}) }); out = threadView(team, m, w.id);
       const mine = team.threads.filter((x) => x.thread === 'ai:' + w.id); if (mine.length > 200) { const cut = new Set(mine.slice(0, mine.length - 200).map((x) => x.id)); team.threads = team.threads.filter((x) => !cut.has(x.id)); } }).catch((e) => {
       console.error('team ai: history not saved:', e.message);
       out = threadView(T(s), { id: 'tmp' + Date.now().toString(36), thread: 'ai:' + w.id, from: 'ai', text: a.text, at: nowIso(), ...(a.draft ? { draft: a.draft, clientId: a.clientId || '' } : {}) }, w.id);

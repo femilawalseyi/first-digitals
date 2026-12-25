@@ -16,9 +16,10 @@ const SENDY = /^(?:send|share|forward|upload|give|drop|resend|re-send|export|del
 const IMPERATIVE = 'send|share|forward|upload|drop|resend|re-send|check|review|fix|update|confirm|call|export|add|remove|change|approve|post|reply to|submit|look at|finish|edit';
 const RX = {
   askCan: new RegExp(`\\b(?:can|could|would|will) you (?:please |kindly |pls |abeg )?(?:help me )?(${VERB})\\b(.*)`, 'i'),
+  askMind: /\b(?:would|do) you mind (sending|sharing|checking|uploading|reviewing|fixing|updating|finishing|dropping|forwarding|doing|getting|making)\b(.*)/i,
   askPlease: new RegExp(`\\b(?:please|pls|plz|kindly)\\s*,?\\s*(?:can you |could you |help me )?(${VERB})\\b(.*)`, 'i'),
-  askImp: new RegExp(`^(?:(?:hi|hello|hey|ok|okay|so|and|also|then|abeg)[ ,]+)*(?:[a-z]+[ ,]+)?(${IMPERATIVE})\\b(?! you\\b)(.+)`, 'i'),
-  askNeed: new RegExp(`\\bi (?:need|want|require) (?:you to (${VERB})\\b(.*)|(.+?) from you\\b)`, 'i'),
+  askImp: new RegExp(`^(?:(?:hi|hello|hey|ok|okay|so|and|also|then|abeg|please|pls|plz|kindly)[ ,]+)*(?:[a-z]+[ ,]+)?(${IMPERATIVE})\\b(?! you\\b)(.+)`, 'i'),
+  askNeed: new RegExp(`(?:^(?:i )?(?:need|want)(?= the| your| that| those| a )|\\bi (?:need|want|require)|(?:can|could|may) i (?:get|have|collect|receive)) (?:you to (${VERB})\\b(.*)|(.+?) from you\\b)`, 'i'),
   askWait: /\bi(?:'m| am)? (?:still )?waiting (?:for|on) (?:you|your)\b(.*)/i,
   askWhen: /\bwhen (?:will|are|can|would) you (?:be )?(send|share|finish|deliver|done|ready|upload|submit|fix|update|complete)\b(.*)/i,
   askUpdate: /\bany (?:update|news|progress|feedback)\b(?: (?:on|about|for) (.+))?/i,
@@ -122,7 +123,11 @@ function readSentence(raw) {
   if ((m = low.match(RX.askWhen))) { const obj = tidy(m[2].replace(/^\s*(?:with |on )?/, '')); return { kind: 'ask', verb: 'tell', what: 'give a time for ' + (obj && !/^(?:it|that|this)$/i.test(obj) ? obj : 'it'), s }; }
   if ((m = low.match(RX.askStatus))) { const past = { send: 'sent', share: 'shared', upload: 'uploaded', fix: 'fixed', check: 'checked', review: 'reviewed', update: 'updated', finish: 'finished' }[m[1]] || m[1]; const obj = tidy(m[2]); return { kind: 'ask', verb: 'tell', what: `confirm whether ${obj && !/^(?:it|that|this)$/i.test(obj) ? obj : 'it'} is ${past === 'done' ? 'done' : past}`, s }; }
   if ((m = low.match(RX.askCan))) return { kind: 'ask', verb: m[1], what: tidy(m[1] + m[2]), s };
+  if ((m = low.match(RX.askMind))) { const v = { sending: 'send', sharing: 'share', checking: 'check', uploading: 'upload', reviewing: 'review', fixing: 'fix', updating: 'update', finishing: 'finish', dropping: 'drop', forwarding: 'forward', doing: 'do', getting: 'get', making: 'make' }[m[1]] || 'send'; return { kind: 'ask', verb: v, what: tidy(v + m[2]), s }; }
   if ((m = low.match(RX.askPlease))) return { kind: 'ask', verb: m[1], what: tidy(m[1] + m[2]), s };
+  { const g = low.match(/^(?:(?:ok(?:ay)?|sure|alright|will do)[ ,]+)?(?:i(?:'m| am) )?(sending|sharing|uploading|forwarding|submitting|delivering|exporting|rendering)\s+((?:the|it|you|over)\b.*)$/); // "Sending the thumbnail by 5pm"
+    if (!q && g) return { kind: 'promise', verb: g[1].replace(/ing$/, '').replace(/(shar|deliver|render|submit|export|upload|forward|send)$/, '$1').replace(/^shar$/, 'share'), what: tidy(g[1].replace(/ing$/, '').replace(/^shar$/, 'share') + ' ' + g[2]), s }; }
+  if (!q && (m = low.match(/^(?:(?:ok(?:ay)?|sure|no problem|alright|i(?:'m| am) on it|on it|will do)[ ,]+)*you(?:'ll| will) (?:have|get|see|receive) (?:the |it|them|my )(.*)$/))) return { kind: 'promise', verb: 'send', what: tidy('send ' + (/^(?:it|them)\b/.test(m[1]) ? m[1] : 'the ' + m[1])), s };
   if (!q && (m = low.match(RX.promise)) && !/\b(?:you|he|she|they|we) will\b/.test(low.slice(0, low.indexOf(m[0]) + 6).slice(-12))) return { kind: 'promise', verb: m[1], what: tidy(m[1] + m[2]), s };
   if (!q && RX.done.test(low) && !RX.notDone.test(low)) return { kind: 'other', s }; // "Sent, check your mail" is a delivery, not a new ask
   if (!q && (m = low.match(RX.askImp)) && !/^\s*(?::|(?:is|are|was|were|has|have|had|dey)\b)/.test(m[2]) && !(/^check$/.test(m[1]) && /^\s*out (?:this|these|that|dis)\b/.test(m[2])) && m[2].trim().split(/\s+/).length >= 1 && !/^(?:it|that|this) (?:out|again)?\s*$/.test(m[2].trim())) return { kind: 'ask', verb: m[1], what: tidy(m[1] + m[2]), s };
@@ -134,6 +139,7 @@ function readSentence(raw) {
 // messages: [{ id, from, text, file, voiceUrl, at }] oldest first. ctx: { names: {id: name}, items: [{ itemId, title, client, clientFirst, people, dueAt, onClock }], now }
 function analyze(messages, ctx) {
   ctx = ctx || {}; const now = ctx.now || Date.now(); const names = ctx.names || {};
+  { const TF = require('./text-fix.js'); const keep = Object.values(names).join(' ').split(/\s+/).filter(Boolean); messages = (messages || []).map((m) => (m && m.text ? Object.assign({}, m, { text: TF.fix(m.text, { keep }) }) : m)); }
   const nm = (id) => String(names[id] || 'Your teammate').split(/\s+/)[0];
   const list = (messages || []).filter((m) => m && m.from && m.from !== 'system' && m.from !== 'ai');
   const people = [...new Set(list.map((m) => m.from).concat(ctx.people || []))];

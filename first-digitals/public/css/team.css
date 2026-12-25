@@ -437,3 +437,19 @@ a { color: inherit; }
 }
 /* menu icon alignment for the new item */
 .tm-menu button svg { flex: none; }
+
+/* busy / away auto-reply */
+.tm-chip--busy { padding: 1px 7px; font-size: 10px; background: rgba(255,184,77,.14); border-color: rgba(255,184,77,.35); color: #ffcf85; }
+.tm-busy { background: rgba(255,184,77,.10); color: #ffe2b0; flex-wrap: wrap; }
+.tm-busy .tm-btn { margin-left: auto; }
+.tm-thread__note--busy { background: rgba(255,184,77,.10); color: #ffe2b0; }
+.tm-thread__note--call { background: rgba(229,38,29,.12); color: #ffd6d2; align-items: center; }
+.tm-thread__note--call .tm-btn { flex: none; }
+/* errand cards in the AI chat */
+.tm-relay { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; max-width: 100%; }
+.tm-relay__c { background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; }
+.tm-relay__to { font-size: 12px; font-weight: 700; color: var(--dim); display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.tm-relay__in { width: 100%; height: auto; min-height: 64px; padding: 10px; font-size: 14px; resize: vertical; box-sizing: border-box; }
+.tm-relay__t { font-size: 14px; line-height: 1.45; white-space: pre-wrap; }
+.tm-relay__st { font-size: 12px; color: var(--dim); margin-top: 6px; }
+.tm-relay__b { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }

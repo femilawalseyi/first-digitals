@@ -219,7 +219,7 @@ module.exports = function mountTeamHr(app, d, I) {
   function scanChats(s) {
     const team = T(s); const hr = HR(s); const made = { cases: 0, blockers: 0 };
     const since = hr.scanAt || (team.createdAt || ''); let last = since;
-    const fresh = team.threads.filter((m) => m.at > since && (m.thread === 'team' || /^ai:/.test(m.thread) || /^dm:/.test(m.thread)) && m.from && m.from !== 'system' && m.from !== 'ai').slice(-400);
+    const fresh = team.threads.filter((m) => m.at > since && (m.thread === 'team' || /^ai:/.test(m.thread) || /^dm:/.test(m.thread)) && m.from && m.from !== 'system' && m.from !== 'ai' && !m.auto).slice(-400);
     fresh.forEach((m) => {
       const open = hr.blockers.filter((b) => b.status === 'open');
       if (m.at > last) last = m.at;
@@ -288,7 +288,7 @@ module.exports = function mountTeamHr(app, d, I) {
     await require('./team-train.js').ready(1500);
     const s0 = await readStore();
     if (!(opt && opt.force) && !needsSweep(s0, Date.now())) return { skipped: true };
-    try { const since = (HR(s0).scanAt || ''); await Sense().prime(T(s0).threads.filter((m) => m.at > since && m.from && m.from !== 'system' && m.from !== 'ai').slice(-60).map((m) => m.text), 4000); } catch (_) {}
+    try { const since = (HR(s0).scanAt || ''); await Sense().prime(T(s0).threads.filter((m) => m.at > since && m.from && m.from !== 'system' && m.from !== 'ai' && !m.auto).slice(-60).map((m) => m.text), 4000); } catch (_) {}
     let r = null; await mutateStore((s) => { r = sweep(s, opt); });
     if (I.dm) await I.dm.tick().catch((e) => console.error('private chat reminders:', e.message));
     return r;
@@ -305,7 +305,7 @@ module.exports = function mountTeamHr(app, d, I) {
     const now = Date.now();
     return { id: c.id, title: c.title, type: c.type, status: c.status, organizer: c.organizerName, organizerId: c.organizerId, startedAt: c.startedAt, endedAt: c.endedAt || null, urgentOk: !!c.urgentOk,
       peers: Object.entries(c.peers || {}).filter(([, p]) => !p.left && now - (p.seen || 0) < 30000).map(([id, p]) => ({ id, name: p.name, role: p.role, avatar: p.avatar || '' })),
-      invited: (c.invited || []).includes('all') ? 'Everyone' : (c.invited || []).map((id) => wName(team, id)).join(', '), me: pid || null };
+      invited: (c.invited || []).includes('all') ? 'Everyone' : (c.invited || []).map((id) => wName(team, id)).join(', '), private: !!c.private, me: pid || null };
   }
   function endCall(s, c, by) {
     if (c.status !== 'live') return null;
@@ -318,6 +318,7 @@ module.exports = function mountTeamHr(app, d, I) {
     const people = [...new Set(Object.values(c.peers || {}).map((p) => p.name))];
     const m = { id: c.id, title: c.title, type: c.type, organizerId: c.organizerId, organizerName: c.organizerName, organizerRole: c.organizerRole, startedAt, endedAt: c.endedAt, minutes: an.minutes, people, kind: an.kind, day: an.day,
       summary: an.summary, flags: an.flags, lines: (c.lines || []).slice(-CAPS.lines), cases: [] };
+    if (c.private && c.dmKey && an.minutes < 1 && !(c.lines || []).length) addThread(team, c.dmKey, 'system', '📹 Missed private work call.', { kind: 'meeting', auto: true });
     if (an.minutes >= 1 || (c.lines || []).length) {
       hr.meetings.push(m); trim(hr.meetings, CAPS.meetings);
       an.flags.forEach((f, i) => {
@@ -327,7 +328,9 @@ module.exports = function mountTeamHr(app, d, I) {
         if (x) m.cases.push(x.id);
       });
       an.blockers.forEach((b) => { if (b.who && b.who !== 'admin') addBlocker(s, { workerId: b.who, kind: b.kind, owner: b.owner, label: b.label, text: b.text, at: b.at, source: 'meeting' }); });
-      addThread(team, 'team', 'system', `Meeting "${c.title}" ended after ${an.minutes} min.${an.summary.actions.length ? ' Actions: ' + an.summary.actions.slice(0, 3).join(' · ') : ''}`, { kind: 'meeting', meetingId: c.id });
+      if (c.private && c.dmKey) addThread(team, c.dmKey, 'system', `📹 Private work call ended after ${an.minutes} min.${an.summary.actions.length ? ' Actions: ' + an.summary.actions.slice(0, 3).join(' · ') : ''}${an.summary.decisions && an.summary.decisions.length ? ' Agreed: ' + an.summary.decisions.slice(0, 2).join(' · ') : ''}`, { kind: 'meeting', meetingId: c.id, auto: true });
+      else addThread(team, 'team', 'system', `Meeting "${c.title}" ended after ${an.minutes} min.${an.summary.actions.length ? ' Actions: ' + an.summary.actions.slice(0, 3).join(' · ') : ''}`, { kind: 'meeting', meetingId: c.id });
+      if (c.private) m.private = true;
     }
     return m;
   }
@@ -336,9 +339,24 @@ module.exports = function mountTeamHr(app, d, I) {
     const b = req.body || {}; let out = null; let err = '';
     await mutateStore((s) => {
       const team = T(s); const hr = HR(s);
+      if (b.private) { // private work call: exactly one teammate, shown only in your private chat with them
+        const to = String((Array.isArray(b.invite) ? b.invite[0] : b.invite) || b.with || '');
+        const other = to === 'admin' ? { id: 'admin', name: 'Admin' } : team.workers.find((w) => w.id === to && w.status === 'active');
+        if (!other || to === who) { err = 'Pick one teammate for a private work call.'; return; }
+        const mine = hr.calls.filter((c) => c.status === 'live' && c.private && (c.organizerId === who || (c.invited || []).includes(who)));
+        if (mine.length) { err = 'You already have a private call going. End it first.'; return; }
+        if (hr.calls.filter((c) => c.status === 'live').length >= 12) { err = 'There are too many live calls right now. Try again in a few minutes.'; return; }
+        const w = who === 'admin' ? null : team.workers.find((x) => x.id === who); const meName = w ? w.name : 'Admin';
+        const dmKey = 'dm:' + [String(who), String(other.id)].sort().join(':');
+        const c = { id: newId(), title: clean(b.title, 80) || `Work call: ${String(meName).split(' ')[0]} and ${String(other.name).split(' ')[0]}`, type: 'work', private: true, dmKey, organizerId: who, organizerName: meName, organizerRole: roleOf(team, who),
+          invited: other.id === 'admin' ? [] : [other.id], withAdmin: other.id === 'admin', urgentOk: false, status: 'live', startedAt: nowIso(), firstJoin: null, peers: {}, signals: [], lines: [], seq: 0 };
+        hr.calls.push(c); trim(hr.calls, CAPS.calls);
+        addThread(team, dmKey, 'system', `📹 ${String(meName).split(' ')[0]} started a private work call${clean(b.title, 80) ? ': "' + clean(b.title, 80) + '"' : ''}. Tap Join to come in. Captions are on, and the AI keeps the notes.`, { kind: 'call', callId: c.id, auto: true });
+        out = c; return;
+      }
       const type = ['strategy', 'checkin', 'one2one', 'other'].includes(b.type) ? b.type : 'other';
       const invited = b.invite === 'all' || !Array.isArray(b.invite) || !b.invite.length ? ['all'] : b.invite.map(String).filter((id) => team.workers.some((w) => w.id === id && w.status === 'active'));
-      if (hr.calls.filter((c) => c.status === 'live').length >= 4) { err = 'There are already 4 live meetings. Join one or end one first.'; return; }
+      if (hr.calls.filter((c) => c.status === 'live' && !c.private).length >= 4) { err = 'There are already 4 live meetings. Join one or end one first.'; return; }
       const w = who === 'admin' ? null : team.workers.find((x) => x.id === who);
       const c = { id: newId(), title: clean(b.title, 80) || (type === 'strategy' ? 'Strategy meeting' : type === 'one2one' ? 'One-to-one' : 'Team meeting'), type, organizerId: who, organizerName: w ? w.name : 'Admin', organizerRole: roleOf(team, who),
         invited, urgentOk: who === 'admin' ? !!b.urgent : false, status: 'live', startedAt: nowIso(), firstJoin: null, peers: {}, signals: [], lines: [], seq: 0 };
@@ -349,7 +367,8 @@ module.exports = function mountTeamHr(app, d, I) {
     if (err) return res.status(400).json({ error: err });
     const s = await readStore(); const team = T(s);
     const ids = team.workers.filter((w) => w.status === 'active' && w.id !== who && invitedTo(out, w.id)).map((w) => w.id);
-    pushWorkers(ids, { title: `${out.organizerName} started a meeting`, body: out.title, url: '/team/#chats' }).catch(() => {});
+    if (out.private) { try { if (ids.length) pushWorkers(ids, { title: `${String(out.organizerName).split(' ')[0]} is calling you`, body: 'Private work call. Tap to join.', url: '/team/#chats' }).catch(() => {}); else if (out.withAdmin && X().pushAdmin) X().pushAdmin({ title: `${out.organizerName} is calling you`, body: 'Private work call from the team app.', url: '/admin/#team' }).catch(() => {}); } catch (_) {} }
+    else pushWorkers(ids, { title: `${out.organizerName} started a meeting`, body: out.title, url: '/team/#chats' }).catch(() => {});
     return joinCall(req, res, who, out.id);
   }
   async function joinCall(req, res, who, id) {

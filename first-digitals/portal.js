@@ -1253,8 +1253,24 @@ module.exports = function mountPortal(app, d) {
     const ctx = b.ctx && typeof b.ctx === 'object' ? JSON.parse(JSON.stringify(b.ctx).slice(0, 8000)) : {};
     const s = await readStore();
     await require('./assistant-learn.js').ready().catch(() => {});
-    const out = brain.respond(text, assistantWorld(s), ctx, learnedOf(s));
+    const world = assistantWorld(s);
+    // the team side first: "I'm busy", "tell the HR to work on this", "how is the team doing" (then any client part goes to the brain)
+    const tm = d.hooks && d.hooks.teamAssist ? await d.hooks.teamAssist(text, s, ctx, world.clients.map((c) => c.name)).catch((e) => { console.error('team assistant:', e.message); return null; }) : null;
+    if (tm) {
+      let next = { ...ctx, lastTopic: tm.topic || ctx.lastTopic }; delete next.pending; const extra = {}; const texts = [tm.text];
+      for (const r0 of tm.rest) {
+        const o = brain.respond(r0.text, world, next, learnedOf(s)); next = { ...o.ctx, lastTopic: next.lastTopic };
+        if (o.reply.intent && !['unknown', 'confused'].includes(o.reply.intent)) { texts.push(o.reply.text + (o.reply.intent === 'overview' && d.hooks.teamSummary ? '\n\n' + d.hooks.teamSummary(s) : '')); ['confirm', 'cards', 'buttons', 'chips', 'clarify'].forEach((k) => { if (o.reply[k] && !extra[k]) extra[k] = o.reply[k]; }); }
+        else if (r0.overview && d.hooks.teamSummary) texts.push(d.hooks.teamSummary(s));
+      }
+      return res.json({ reply: { text: texts.join('\n\n'), intent: tm.intent, teamCards: tm.cards && tm.cards.length ? tm.cards : undefined, ...extra }, ctx: next });
+    }
+    const out = brain.respond(text, world, ctx, learnedOf(s));
     const r = out.reply;
+    if (r.intent === 'overview' && d.hooks && d.hooks.teamSummary) { const ts = d.hooks.teamSummary(s); if (ts) r.text += '\n\n' + ts; }
+    // remember what we just talked about, so "tell the HR to work on this" knows what "this" is
+    { const k = out.ctx && out.ctx.clientId ? world.clients.find((c) => c.id === out.ctx.clientId) : null; const line = String(r.text || '').split('\n').find((x) => x.trim()) || '';
+      if (out.ctx && r.intent && !['unknown', 'help', 'chitchat', 'laugh', 'how_are_you'].includes(r.intent)) out.ctx.lastTopic = ((k ? k.name + ': ' : '') + line).slice(0, 240); }
     if (r.learn && r.learn.key && brain.CATALOG[r.learn.intent]) await mutateStore((st) => { saveLearned(st, r.learn); });
     if (r.unlearn) await mutateStore((st) => { if (st.assistant && Array.isArray(st.assistant.learned)) st.assistant.learned = st.assistant.learned.filter((L) => L.id !== r.unlearn); });
     if (r.remember && clean(r.remember.text, 300)) {

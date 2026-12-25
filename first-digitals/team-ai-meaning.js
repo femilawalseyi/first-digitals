@@ -119,8 +119,38 @@ async function answer(A, q, ctx, now, sense, ms) {
   };
   const syncAnswer = (x) => ({ ...A.answerWorker(x, ctx, now), asked: x });
   const f = Talk.followUp(q, ctx, now, hist, syncAnswer); if (f) return f;
+  // "I'm busy right now" / "going for lunch" / "I'm back": turn the auto-reply for private chats on or off
+  const st = Talk.statusOf(q, now) || (() => { const o = require('./team-clause.js').strip(q); return o.kind ? Talk.statusOf(o.rest, now) : null; })();
+  if (st) {
+    const r = Talk.statusReply(st, q, ctx, now); const a0 = A.answerWorker(q, ctx, now); const keep = (a0.actions || []);
+    const nq = Talk.norm(q);
+    if (st.kind !== 'clear' && Talk.WORK.test(nq) && Talk.ASK.test(nq)) { // "I'm busy, but when is my video due?"
+      const rest = q.replace(/^[^,.!?;]*[,.!?;]+\s*(but\s+)?/i, '').trim(); const b = await workAnswer(rest && rest !== q ? rest : q);
+      if (!b.unsure) return { ...b, text: `Auto-reply is on until ${Talk.timeLabel(st.until, now)}, so anyone who messages you directly knows you'll reply later.\n\n` + b.text, talk: 'status', actions: [...(b.actions || []), ...r.actions] };
+    }
+    return { ...r, actions: [...keep, ...r.actions] };
+  }
+  // "Sorry to bother you, is the reel due today?" / "...since morning and I want to know what my next task is": answer the real ask
+  if (!(ctx && ctx._clause)) {
+    const Cl = require('./team-clause.js'); const sub = { ...ctx, _clause: true }; const nr = (x) => Talk.norm(x);
+    const op = Cl.strip(q);
+    const strong = Talk.WORK.test(nr(op.rest)) || Cl.isErrandStart(op.rest) || Cl.tail(op.rest);
+    if (op.kind && op.rest.split(/\s+/).length >= 3 && (strong || Talk.ASK.test(nr(op.rest)))) {
+      const b = await answer(A, op.rest, sub, now, sense, ms);
+      if (!b.unsure && (strong || !b.talk)) { const pre = ['greet', 'sorry', 'thanks'].includes(op.kind) && !b.talk ? Talk.prefix(op.kind, ctx, now) : ''; return { ...b, text: pre + b.text }; }
+    }
+    const tl = Cl.tail(op.rest);
+    if (tl && tl.rest.split(/\s+/).length >= 2) {
+      const b = await answer(A, tl.rest, sub, now, sense, ms);
+      if (!b.unsure && !(b.talk && !Cl.isErrandStart(tl.rest) && !Talk.WORK.test(nr(tl.rest)))) {
+        const h = A.answerWorker(tl.head, ctx, now); const extra = (h.actions || []).filter((y) => y && y.type === 'blocker' && !(b.actions || []).some((z) => z.type === 'blocker'));
+        return extra.length ? { ...b, actions: [...(b.actions || []), ...extra], text: h.text + '\n\n' + b.text } : b;
+      }
+    }
+  }
   const a = A.answerWorker(q, ctx, now);
-  const acts = (a.actions || []).length > 0; // a hold-up or a concern was found: keep it, just say it warmly
+  const acts = (a.actions || []).length > 0;
+  if (a.relay || a.due || a.brand) return { ...a, asked: q }; // an errand, a named piece's due time or a brand fact: never swap it for chit-chat // a hold-up or a concern was found: keep it, just say it warmly
   const k = Talk.detect(q);
   if (k) { if (acts) return { ...a, text: Talk.prefix(k, ctx, now) + a.text, talk: k, asked: q }; const r = Talk.reply(k, q, ctx, now, hist); if (r) return r; }
   const ld = Talk.lead(q);
