@@ -97,6 +97,9 @@ function createSense(o) {
   let ort = null; let Tok = null; const M = {}; let W = null; let loading = null; let state = { ready: false, error: '', loadedAt: null, ms: 0 }; let failedAt = 0;
   let learned = null; // { predict(kind, text) } from team-learn.js
   const cache = new Map(); const CACHE_MAX = 3000;
+  // meaning fingerprints of what was read, so the skill / hold-up / files readers (training packs) can use them without waiting
+  const vecs = new Map(); const mkey = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 600);
+  const keepVec = (t, v) => { const k = mkey(t); if (!k || !v) return; vecs.delete(k); vecs.set(k, v); if (vecs.size > CACHE_MAX) vecs.delete(vecs.keys().next().value); };
 
   function libs() {
     if (ort) return true;
@@ -161,9 +164,9 @@ function createSense(o) {
   }
   async function models(norm) {
     if (!state.ready) return null;
-    const tone = classify(await embed(norm));
+    const vec = await embed(norm); const tone = classify(vec);
     const tx = await infer(M.rude, norm); const rude = Math.max(tx.toxic || 0, tx.insult || 0, tx.obscene || 0, tx.severe_toxic || 0);
-    return { tone, rude };
+    return { tone, rude, vec };
   }
   function learnedOf(text) { if (!learned) return null; try { return learned.predict('tone', text); } catch (_) { return null; } }
 
@@ -200,6 +203,7 @@ function createSense(o) {
     const norm = normalize(raw);
     let mo = null; if (await load().catch(() => false)) { try { mo = await models(norm); } catch (e) { state.error = String(e.message || e).slice(0, 200); } }
     const r = fuse(raw, norm, mo, learnedOf(norm));
+    if (mo && mo.vec) { keepVec(raw, mo.vec); keepVec(norm, mo.vec); }
     cache.set(key, r); if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
     return r;
   }
@@ -225,7 +229,8 @@ function createSense(o) {
       return null;
     }
   };
-  return { read, readSync, prime, load, helper, embed: async (t) => { if (!(await load())) return null; return embed(normalize(t)); }, status: () => ({ ...state, loading: !!loading, disabled: !!o.disabled, models: Object.keys(MODELS).map((k) => ({ kind: k, repo: MODELS[k].repo, mb: Math.round(MODELS[k].size / 1e6) })), cached: cache.size }),
+  const vecSync = (t) => vecs.get(mkey(t)) || null;
+  return { read, readSync, prime, load, helper, vecSync, mkey, embed: async (t) => { if (!(await load())) return null; return embed(normalize(t)); }, status: () => ({ ...state, loading: !!loading, disabled: !!o.disabled, models: Object.keys(MODELS).map((k) => ({ kind: k, repo: MODELS[k].repo, mb: Math.round(MODELS[k].size / 1e6) })), cached: cache.size }),
     setLearned(m) { learned = m && typeof m.predict === 'function' ? m : null; }, setDir(d) { if (d && !state.ready && !loading) dir = d; }, _fuse: fuse };
 }
 

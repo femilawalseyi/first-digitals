@@ -15,17 +15,21 @@
 //     The key opens only /api/train: it can't read chats, clients, workers or anything else. The admin can replace or
 //     switch it off at any time. Only a fingerprint (hash) of the key is stored.
 //  5. Stored in the database (Supabase) in its own table, or on the data disk when there is no database.
+//  6. Meaning heads (optional): small learned weights that read a message's MEANING fingerprint (the same model the
+//     tone reader uses) to tell the skill, the kind of hold-up and whether files are being asked for. They are only
+//     used when the word rules found nothing, only when they are clearly sure, and they take the same exam.
 // ============================================================
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
-const LIMITS = { bytes: 3.5 * 1024 * 1024, syn: 4000, perList: 800, phraseLen: 60, examples: 4000, tests: 3000, history: 10, nameLen: 80 };
+const LIMITS = { bytes: 3.5 * 1024 * 1024, syn: 4000, perList: 800, phraseLen: 60, examples: 4000, tests: 3000, history: 10, nameLen: 80, headLabels: 12 };
+const HEADS = { skill: { type: 'softmax', labels: ['none', 'video', 'design', 'brand', 'motion', 'social', 'web', 'uiux', 'ads', 'data'] }, block: { type: 'sigmoid', labels: ['payment', 'data', 'device', 'software', 'power', 'client', 'files', 'health'] }, need: { type: 'sigmoid', labels: ['files'] } };
 const CUE_KEYS = ['shout', 'rude', 'embarrass', 'threat', 'meetings', 'override', 'interrupt', 'withhold', 'general'];
 const PART_KEYS = ['files', 'penalty', 'now', 'late', 'relay', 'more'];
 const BLOCKER_KINDS = ['payment', 'data', 'device', 'software', 'power', 'client', 'files', 'health'];
 const SKILL_IDS = ['video', 'design', 'brand', 'motion', 'social', 'web', 'uiux', 'ads', 'data'];
-const EXPECT_KEYS = ['skill', 'concern', 'parts', 'blockers', 'intent', 'unsure'];
+const EXPECT_KEYS = ['skill', 'concern', 'parts', 'blockers', 'intent', 'unsure', 'nofiles'];
 const PHRASE = /^[a-z0-9&](?:[a-z0-9 '&\-*]{0,58}[a-z0-9&])?$/;
 const SWAP_TO = /^[a-z0-9&](?:[a-z0-9 '&\-]{0,58}[a-z0-9&])?$/;
 
@@ -53,7 +57,7 @@ function validate(pack, opt) {
   if (!P) return { ok: false, errors: ['The pack must be a JSON object.'] };
   const bytes = Buffer.byteLength(JSON.stringify(P), 'utf8');
   if (bytes > LIMITS.bytes) errs.push(`The pack is ${(bytes / 1048576).toFixed(1)} MB; the limit is 3.5 MB.`);
-  const allowed = new Set(['v', 'name', 'note', 'model', 'syn', 'cues', 'parts', 'blockers', 'skills', 'examples', 'tests']);
+  const allowed = new Set(['v', 'name', 'note', 'model', 'syn', 'cues', 'parts', 'blockers', 'skills', 'examples', 'tests', 'heads']);
   Object.keys(P).forEach((k) => { if (!allowed.has(k)) errs.push(`Unknown part "${k}".`); });
   if (P.v !== 1) errs.push('Pack version (v) must be 1.');
   const out = { v: 1, name: String(P.name || 'Pack').replace(/[^\w .,:()'&-]/g, '').slice(0, LIMITS.nameLen) || 'Pack', note: String(P.note || '').replace(/[<>]/g, '').slice(0, 400), model: String(P.model || '').slice(0, 60), syn: [], cues: {}, parts: {}, blockers: {}, skills: {}, examples: [], tests: [] };
@@ -94,6 +98,22 @@ function validate(pack, opt) {
     const v = unpackVec(vec, dim); if (!v) { errs.push(`examples[${i}] has a broken fingerprint (vec).`); return; }
     out.examples.push({ intent, text, vec });
   });
+  // meaning heads: { skill|block|need: { labels: [...], w: [[dim numbers] per label], b: [per label], min: [per label] } }
+  if (P.heads != null) {
+    if (typeof P.heads !== 'object' || Array.isArray(P.heads)) errs.push('heads must be an object.');
+    else Object.keys(P.heads).forEach((k) => {
+      const H = HEADS[k]; const h = P.heads[k]; if (!H) { errs.push(`heads.${k} is not a known head (allowed: ${Object.keys(HEADS).join(', ')}).`); return; }
+      if (!h || typeof h !== 'object' || !Array.isArray(h.labels) || !Array.isArray(h.w) || !Array.isArray(h.b) || !Array.isArray(h.min)) { errs.push(`heads.${k} needs labels, w, b and min lists.`); return; }
+      const n = h.labels.length; if (!n || n > LIMITS.headLabels || h.w.length !== n || h.b.length !== n || h.min.length !== n) { errs.push(`heads.${k}: labels, w, b and min must all have the same length (1-${LIMITS.headLabels}).`); return; }
+      if (h.labels.some((l) => !H.labels.includes(l)) || new Set(h.labels).size !== n) { errs.push(`heads.${k}: labels must come from ${H.labels.join(', ')}.`); return; }
+      if (H.type === 'softmax' && !h.labels.includes('none')) { errs.push(`heads.${k} must include "none".`); return; }
+      const fin = (x, lim) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= lim;
+      if (h.w.some((row) => !Array.isArray(row) || row.length !== dim || row.some((x) => !fin(x, 100)))) { errs.push(`heads.${k}: every weight row must have ${dim} numbers between -100 and 100.`); return; }
+      if (h.b.some((x) => !fin(x, 100)) || h.min.some((x) => !fin(x, 1) || x < 0.5)) { errs.push(`heads.${k}: b must be numbers, min must be between 0.5 and 1.`); return; }
+      if (h.over != null && (H.type !== 'softmax' || !fin(h.over, 1) || h.over < 0.8)) { errs.push(`heads.${k}.over (optional) is only for the skill head and must be between 0.8 and 1.`); return; }
+      out.heads = out.heads || {}; out.heads[k] = { labels: h.labels.slice(), w: h.w.map((row) => row.map((x) => Math.round(x * 1e4) / 1e4)), b: h.b.map((x) => Math.round(x * 1e4) / 1e4), min: h.min.slice() }; if (h.over != null) out.heads[k].over = h.over;
+    });
+  }
   // tests: { q, expect: {...}, vec? }
   const ts = Array.isArray(P.tests) ? P.tests : P.tests == null ? [] : (errs.push('tests must be a list.'), []);
   if (ts.length > LIMITS.tests) errs.push(`Too many tests (${ts.length}; limit ${LIMITS.tests}).`);
@@ -101,7 +121,7 @@ function validate(pack, opt) {
     if (!t || typeof t !== 'object' || !t.expect || typeof t.expect !== 'object') { errs.push(`tests[${i}] needs q and expect.`); return; }
     const q = String(t.q || '').replace(/\s+/g, ' ').trim().slice(0, 2000); if (!q) { errs.push(`tests[${i}] has no q.`); return; }
     const e = {}; Object.keys(t.expect).forEach((k) => { if (EXPECT_KEYS.includes(k)) e[k] = t.expect[k]; else errs.push(`tests[${i}].expect.${k} is not a known check.`); });
-    if (e.skill != null && !SKILL_IDS.includes(e.skill)) errs.push(`tests[${i}]: unknown skill "${e.skill}".`);
+    if (e.skill != null && e.skill !== 'none' && !SKILL_IDS.includes(e.skill)) errs.push(`tests[${i}]: unknown skill "${e.skill}".`);
     if (e.parts && (!Array.isArray(e.parts) || e.parts.some((p) => !['complaint', ...PART_KEYS].includes(p)))) errs.push(`tests[${i}]: parts must be a list of ${['complaint', ...PART_KEYS].join(', ')}.`);
     if (e.blockers && (!Array.isArray(e.blockers) || e.blockers.some((b) => !BLOCKER_KINDS.includes(b)))) errs.push(`tests[${i}]: unknown hold-up kind.`);
     const vec = t.vec ? String(t.vec) : ''; if (vec && !unpackVec(vec, dim)) errs.push(`tests[${i}] has a broken fingerprint (vec).`);
@@ -127,6 +147,7 @@ function compile(p, id) {
   p.syn.forEach(([a, b]) => { addWords(a); addWords(b); });
   ['cues', 'parts', 'blockers', 'skills'].forEach((f) => Object.entries(p[f] || {}).forEach(([k, list]) => { if (list.length) { C[f][k] = listRe(list); list.forEach(addWords); } }));
   C.examples = p.examples.map((e) => ({ intent: e.intent, text: e.text, v: unpackVec(e.vec) })).filter((e) => e.v);
+  C.heads = {}; Object.entries(p.heads || {}).forEach(([k, h]) => { C.heads[k] = { type: HEADS[k].type, labels: h.labels, w: h.w, b: h.b, min: h.min, over: h.over || 0 }; });
   return C;
 }
 let cur = EMPTY; let curVer = -1;
@@ -144,6 +165,25 @@ const blocker = (k, t) => test(cur.blockers[k], t);
 const skillCount = (k, t) => count(cur.skills[k], t);
 const knownWord = (w) => cur.words.has(w);
 const extraExamples = () => cur.examples;
+// ---------- meaning heads: what a message is about, from its meaning fingerprint ----------
+let hints = null; // text -> fingerprint, used during the exam (test sentences carry their fingerprints)
+let SenseMod = null; const senseVec = (t) => { if (SenseMod === null) { try { SenseMod = require('./team-sense.js').shared(); } catch (_) { SenseMod = false; } } return SenseMod && SenseMod.vecSync ? SenseMod.vecSync(t) : null; };
+const mkey = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 600);
+function vecFor(text) { const k = mkey(text); if (!k) return null; return (hints && hints.get(k)) || senseVec(text); }
+const headCache = new Map();
+// -> softmax head: { label, p } or null (null when unsure or "none"); sigmoid head: [labels it is sure about]
+function headSays(name, text) {
+  const H = cur.heads && cur.heads[name]; if (!H) return HEADS[name] && HEADS[name].type === 'sigmoid' ? [] : null;
+  const v = vecFor(text); if (!v) return H.type === 'sigmoid' ? [] : null;
+  const ck = (cur.id || '') + '|' + name + '|' + mkey(text) + (hints ? '|h' : ''); if (headCache.has(ck)) return headCache.get(ck);
+  const z = H.labels.map((l, i) => { let s = H.b[i]; const w = H.w[i]; for (let j = 0; j < w.length; j++) s += w[j] * v[j]; return s; });
+  let res;
+  if (H.type === 'softmax') { const mx = Math.max(...z); const e = z.map((x) => Math.exp(x - mx)); const sum = e.reduce((a, b) => a + b, 0); let bi = 0; e.forEach((x, i) => { if (x > e[bi]) bi = i; }); const p = e[bi] / sum; res = H.labels[bi] !== 'none' && p >= H.min[bi] ? { label: H.labels[bi], p: Math.round(p * 1000) / 1000, over: H.over || 0 } : null; }
+  else res = H.labels.filter((l, i) => 1 / (1 + Math.exp(-z[i])) >= H.min[i]);
+  headCache.set(ck, res); if (headCache.size > 4000) headCache.delete(headCache.keys().next().value);
+  return res;
+}
+function withHints(map, fn) { const keep = hints; hints = map; try { return fn(); } finally { hints = keep; } }
 function withPack(C, fn) { const keep = cur; cur = C; try { return fn(); } finally { cur = keep; } }
 
 // ---------- storage: its own table in the database, or a folder on the data disk ----------
@@ -200,13 +240,15 @@ function ready(ms) { return Promise.race([refresh(), new Promise((r) => setTimeo
 function readQ(A, q) { return ' ' + A.fixTypos(applySyn(String(q || '').toLowerCase().replace(/[’']/g, "'"))) + ' '; }
 function checkTest(t, G, A, R, M) {
   const e = t.expect; const why = [];
-  if (e.skill != null) { const h = A.skillHits(t.q); if (!h.length || h[0].skill !== e.skill) why.push(`skill ${h.length ? h[0].skill : 'none'} (wanted ${e.skill})`); }
+  if (e.skill === 'none') { const h = A.skillHits(t.q); if (h.length) why.push(`skill ${h[0].skill} (wanted none)`); }
+  else if (e.skill != null) { const h = A.skillHits(t.q); if (!h.length || h[0].skill !== e.skill) why.push(`skill ${h.length ? h[0].skill : 'none'} (wanted ${e.skill})`); }
   if (e.concern != null || e.unsure != null) {
     const a = A.answerWorker(t.q, G.ctx(), G.NOW);
     if (e.concern != null && !!(a.actions || []).some((x) => x.type === 'concern') !== !!e.concern) why.push(e.concern ? 'missed the complaint' : 'called it a complaint');
     if (e.unsure != null && !!a.unsure !== !!e.unsure) why.push(e.unsure ? 'answered when it should say it is unsure' : 'unsure');
   }
-  if (e.parts) { const p = A.multiParts(readQ(A, t.q), G.ctx()); const have = Object.keys(p); const miss = e.parts.filter((x) => !have.includes(x)); if (miss.length) why.push('missed ' + miss.join(', ')); }
+  if (e.parts) { const p = A.multiParts(readQ(A, t.q), G.ctx(), t.q); const have = Object.keys(p); const miss = e.parts.filter((x) => !have.includes(x)); if (miss.length) why.push('missed ' + miss.join(', ')); }
+  if (e.nofiles) { const p = A.multiParts(readQ(A, t.q), G.ctx(), t.q); if (p.files) why.push('saw a request for files that is not there'); }
   if (e.nocue) { const c = A.conductCues(readQ(A, t.q)).filter((k) => k !== 'general'); if (c.length) why.push('reads a polite sentence as ' + c.join(', ')); }
   if (e.blockers) { const k = R.detectBlockers(t.q).map((b) => b.kind); const miss = e.blockers.filter((x) => !k.includes(x)); if (miss.length) why.push('missed hold-up ' + miss.join(', ')); if (!e.blockers.length && k.length) why.push('saw a hold-up that is not there: ' + k.join(', ')); }
   if (e.intent != null && t.vec && M.rankWith) { const r = M.rankWith(unpackVec(t.vec), cur.examples); const got = r ? r.intent : 'none'; if (got !== e.intent) why.push(`meaning ${got} (wanted ${e.intent})`); }
@@ -215,12 +257,14 @@ function checkTest(t, G, A, R, M) {
 function exam(p, C) {
   const A = require('./team-ai.js'); const R = require('./team-hr-ai.js'); const M = require('./team-ai-meaning.js'); const G = require('./team-train-guard.js');
   const t0 = Date.now();
-  const run = (X) => withPack(X, () => {
+  const hm = new Map(); try { const gv = require('./team-train-guard-vecs.json'); Object.entries(gv).forEach(([k, b]) => { const v = unpackVec(b); if (v) hm.set(k, v); }); } catch (_) {}
+  p.tests.forEach((t) => { if (t.vec) { const v = unpackVec(t.vec); if (v) hm.set(mkey(t.q), v); } });
+  const run = (X) => withHints(hm, () => withPack(X, () => {
     const guard = G.CHECKS.map((c) => ({ c, why: checkTest(c, G, A, R, M) }));
     const answers = G.QUESTIONS.map((q) => { const a = A.answerWorker(q, G.ctx(), G.NOW); return { q, unsure: !!a.unsure, text: a.text }; });
     const tests = p.tests.map((t) => ({ t, why: checkTest(t, G, A, R, M) }));
     return { guard, answers, tests };
-  });
+  }));
   const base = run(EMPTY); const next = run(C);
   const testedQs = new Set(next.tests.filter((x) => !x.why.length).map((x) => x.t.q));
   const broken = next.guard.filter((g, i) => g.why.length && !base.guard[i].why.length).map((g) => ({ q: g.c.q, why: g.why.join('; ') }));
@@ -238,7 +282,7 @@ const cos = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] 
 function intentsAndDim() { try { const M = require('./team-ai-meaning.js'); const tb = M.storedTable ? M.storedTable() : []; return { intents: Object.keys(M.INTENTS), dim: tb[0] ? tb[0].v.length : 384 }; } catch (_) { return {}; } }
 
 // ---------- actions (used by both the trainer key and the admin page) ----------
-const sizes = (p) => ({ swaps: p.syn.length, phrases: ['cues', 'parts', 'blockers', 'skills'].reduce((a, f) => a + Object.values(p[f] || {}).reduce((x, l) => x + l.length, 0), 0), examples: p.examples.length, tests: p.tests.length });
+const sizes = (p) => ({ swaps: p.syn.length, phrases: ['cues', 'parts', 'blockers', 'skills'].reduce((a, f) => a + Object.values(p[f] || {}).reduce((x, l) => x + l.length, 0), 0), examples: p.examples.length, tests: p.tests.length, heads: Object.keys(p.heads || {}).length });
 async function pointer() { return (await S().get('active')) || { on: true, id: null, ver: 0, history: [], log: [] }; }
 function note(ptr, what, by, extra) { ptr.log = [{ at: new Date().toISOString(), what, by, ...(extra || {}) }, ...(ptr.log || [])].slice(0, 40); }
 async function status() {
@@ -321,4 +365,4 @@ function mount(app, d) {
   refresh(true).catch(() => {});
 }
 
-module.exports = { mount, validate, compile, exam, check, upload, undo, setOn, status, activePack, tryText, newKey, keyOff, keyInfo, refresh, ready, compiled, applySyn, cue, part, blocker, skillCount, knownWord, extraExamples, withPack, useStorage, createStorage, unpackVec, EMPTY, LIMITS, CUE_KEYS, PART_KEYS, BLOCKER_KINDS, SKILL_IDS };
+module.exports = { mount, validate, compile, exam, check, upload, undo, setOn, status, activePack, tryText, newKey, keyOff, keyInfo, refresh, ready, compiled, applySyn, cue, part, blocker, skillCount, knownWord, extraExamples, withPack, headSays, withHints, mkey, HEADS, useStorage, createStorage, unpackVec, EMPTY, LIMITS, CUE_KEYS, PART_KEYS, BLOCKER_KINDS, SKILL_IDS };

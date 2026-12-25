@@ -55,6 +55,8 @@ const packSays = (kind, t) => { const T = TR(); return !!(T && T.blocker(kind, T
 function detectBlockers(text) {
   const t = String(text || ''); const out = [];
   BLOCKERS.forEach((b) => { if (b.re.test(t) || packSays(b.kind, t)) out.push({ kind: b.kind, owner: b.owner, label: b.label }); });
+  // the meaning head (training pack) may add a hold-up said in new words, only when it is clearly sure
+  const T = TR(); if (T && T.headSays) T.headSays('block', t).forEach((k) => { const b = BLOCKERS.find((x) => x.kind === k); if (b && !out.some((o) => o.kind === k)) out.push({ kind: b.kind, owner: b.owner, label: b.label, meaning: true }); });
   // "HR said they will pay for data" style mentions make HR the owner
   if (out.length && /\bhr\b|\bhuman resources?\b/i.test(t)) out.forEach((b) => { if (b.owner === 'admin' || b.owner === 'other') b.owner = b.kind === 'power' ? 'other' : 'hr'; });
   return out.filter((b, i, l) => l.findIndex((x) => x.kind === b.kind) === i);

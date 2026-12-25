@@ -611,6 +611,7 @@ module.exports = function mountTeam(app, d) {
     const s = await readStore(); const w = T(s).workers.find((x) => x.id === req.w.id);
     const now = Date.now(); const rows = plan(s, now); const sc = scores(s, rows, now);
     // word rules first; when they are unsure, the built-in meaning reader works out what kind of question it is
+    if (process.env.SENSE_OFF !== '1') await Sense().prime([q], 1500).catch(() => {}); // meaning fingerprint first, so skill / hold-up / files readers can use it
     const a = await require('./team-ai-meaning.js').answer(A, q, workerContext(s, w, rows, sc, now), now, process.env.SENSE_OFF === '1' ? null : Sense(), 2500).catch(() => A.answerWorker(q, workerContext(s, w, rows, sc, now), now));
     let out = null; const did = { concern: null, blockers: [] };
     // the answer is what matters: if saving the history fails (GitHub busy), still give the answer

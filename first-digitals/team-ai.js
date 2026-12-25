@@ -220,6 +220,11 @@ function skillHits(text) {
   const t = ' ' + trSyn(String(text || '').toLowerCase()) + ' ';
   const out = []; const T = TR();
   WORK_SKILLS.forEach((s) => { const m = t.match(new RegExp(s.words.source, 'gi')); const extra = T ? T.skillCount(s.id, t) : 0; const n = (m ? m.length : 0) + extra; if (n) out.push({ skill: s.id, w: n }); });
+  // no skill word at all: the meaning head (training pack) may still tell, if it is clearly sure
+  if (!out.length && T && T.headSays) { const h = T.headSays('skill', text); if (h) out.push({ skill: h.label, w: 1, meaning: true }); }
+  // a lone skill word, or a tie between skills: a pack may let the meaning head decide when it is very sure
+  else if (T && T.headSays && out.length <= 3) { const mx = Math.max(...out.map((o) => o.w)); const top = out.filter((o) => o.w === mx);
+    if (mx === 1 || top.length > 1) { const h = T.headSays('skill', text); if (h && h.over && h.p >= h.over && (top.length > 1 ? top.some((o) => o.skill === h.label) || mx === 1 : h.label !== out[0].skill)) { const keep = out.filter((o) => o.skill !== h.label); out.length = 0; out.push({ skill: h.label, w: mx + 1, meaning: true }, ...keep); } } }
   // "caption" alone leans to social media; "video" in the same clause pulls it back to the editor
   return out.sort((a, b) => b.w - a.w);
 }
@@ -535,7 +540,7 @@ const POLICY_LINES = {
   withhold: 'HR is there to clear what holds you back, never to hold things back.', general: ''
 };
 function conductCues(t) { const T = TR(); return CONDUCT_CUES.filter((c) => c.re.test(t) || (T && T.cue(c.key, t))).map((c) => c.key); }
-function multiParts(t, w) {
+function multiParts(t, w, raw) {
   const hrNames = (w.hrPeople || []).map((h) => h.first.toLowerCase()).filter(Boolean);
   const mates = (w.team || []).filter((m) => m.id && m.first);
   const nameRe = (n) => new RegExp('\\b' + n.replace(/[^a-z]/g, '') + '\\b');
@@ -563,6 +568,7 @@ function multiParts(t, w) {
   const ask = /\b(request|ask (them|the client|the customer|him|her)? ?for|need|get (me )?|send( me)?|sends|chase|collect|remaining|still not sent|has(n'?t| not) (sent|shared)|did(n'?t| not) send|never sent|yet to send|waiting for)\b/;
   if (trTest('part', 'more', t) || /\b(remaining|the rest of (the )?(footage|videos|clips|files)|more (footage|clips|videos)|next (two|three|four|five|\d+|few) videos|other videos)\b/.test(t)) parts.more = true;
   if (trTest('part', 'files', t) || (mat.test(t) && ask.test(t)) || /\b(request|ask for|get) (the )?(videos?|files?|pictures?|photos?|images?) from (the )?(client|customer)\b/.test(t) || /\b(client|customer)[^.?!]{0,30}\b(has(n'?t| not)|did(n'?t| not)|never|yet to|still (has(n'?t| not)|not)) (sent|shared|provided|given)\b/.test(t)) parts.files = true;
+  if (!parts.files) { const T = TR(); if (T && T.headSays && T.headSays('need', raw || t).includes('files')) parts.files = true; }
   if (trTest('part', 'penalty', t) || /\b(penali[sz]\w*|punish\w*|blamed?|be warned|get a warning|a warning|queried|query me|sack\w*|be fired|get fired|lose my job|in trouble|affect my score|hurt my score|reduce my (pay|score|salary|bonus)|deduct\w*|cut my (pay|salary|bonus))\b/.test(t)) parts.penalty = true;
   if (trTest('part', 'late', t) || /\b(won'?t|will not|wont|can'?t|cannot|not going to|may not|might not|no way i can) (be able to )?(meet|make|finish|deliver|submit|beat)\b|\b(will|would|might) be late\b|\b(miss|missing) the deadline\b|\bdelay(ed)?\b|\balready (be )?(late|behind)\b/.test(t)) parts.late = true;
   if (trTest('part', 'now', t) || /\b(what (do|should|can|must) i do( now| next)?|what now|way forward|wetin i (go|fit|suppose) do|advi[sc]e me|what is the next step|what next)\b/.test(t)) parts.now = true;
@@ -572,7 +578,7 @@ function multiParts(t, w) {
 function firstUrl(x) { const m = String(x || '').match(/https?:\/\/[^\s)]+/); return m ? m[0].replace(/[.,;]+$/, '') : ''; }
 function composeMulti(t, w, now, first, q) {
   const raw = String(q || t).replace(/\s+/g, ' ').trim();
-  const parts = multiParts(t, w); const keys = Object.keys(parts).filter((k) => k !== 'more');
+  const parts = multiParts(t, w, q); const keys = Object.keys(parts).filter((k) => k !== 'more');
   const said = (w.recent || []).filter((m) => now - Date.parse(m.at || 0) < 6 * 3600000).map((m) => m.text).join('\n');
   const words = t.trim().split(/\s+/).length;
   if (!parts.complaint && (keys.length < 2 || (keys.length === 2 && parts.now && words < 14))) return null;
