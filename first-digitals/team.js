@@ -26,7 +26,8 @@ function normTeam(t) {
     workers: Array.isArray(x.workers) ? x.workers : [], invites: Array.isArray(x.invites) ? x.invites : [], joinKey: String(x.joinKey || ''),
     leaves: Array.isArray(x.leaves) ? x.leaves : [], items: obj(x.items), projects: obj(x.projects), threads: Array.isArray(x.threads) ? x.threads : [],
     reviews: Array.isArray(x.reviews) ? x.reviews : [], routed: Array.isArray(x.routed) ? x.routed : [], routedIds: Array.isArray(x.routedIds) ? x.routedIds : [],
-    routeFrom: String(x.routeFrom || ''), createdAt: String(x.createdAt || ''), hr: obj(x.hr), dmMeta: obj(x.dmMeta)
+    routeFrom: String(x.routeFrom || ''), createdAt: String(x.createdAt || ''), hr: obj(x.hr), dmMeta: obj(x.dmMeta),
+    aiMem: obj(x.aiMem) // Task 44: each worker's long AI-chat memory (team-ai-memory.js), a few KB each
   };
 }
 const dayStr = (ms) => new Date(ms).toISOString().slice(0, 10);
@@ -416,6 +417,7 @@ module.exports = function mountTeam(app, d) {
       recent: team.threads.filter((x) => x.thread === 'ai:' + w.id && x.from === 'ai').slice(-6).map((x) => ({ text: String(x.text || ''), at: x.at })),
       // the last turns of this AI chat (oldest first), so "yes", "explain that again" and "I mean..." make sense
       busy: busyOf(team, w.id),
+      mem: (team.aiMem && team.aiMem[w.id]) || null,
       hist: team.threads.filter((x) => x.thread === 'ai:' + w.id).slice(-8).filter((x) => Date.now() - Date.parse(x.at || 0) < 6 * 3600000).map((x) => ({ from: x.from === 'ai' ? 'ai' : 'me', text: String(x.text || '').slice(0, 1500), offer: x.offer || '', asked: x.asked || '' })) };
   }
   function doersOfRow(team, s, r) {
@@ -695,7 +697,10 @@ module.exports = function mountTeam(app, d) {
           if (x.type === 'status') { setBusy(team, w.id, x); return; }
           if (x.type === 'blocker' && H && H.addBlocker) { const b = H.addBlocker(st, { workerId: w.id, workerName: w.name, kind: x.kind, owner: x.owner, label: x.label, text: x.text, keepText: !!x.keepText, source: 'AI chat' }); if (b) did.blockers.push({ kind: x.kind, owner: x.owner, label: x.label }); }
         } catch (e) { console.error('team ai action:', e.message); }
-      }); const m = addThread(team, 'ai:' + w.id, 'ai', a.text, { ...(a.draft ? { draft: a.draft, clientId: a.clientId || '' } : {}), ...(a.offer ? { offer: String(a.offer).slice(0, 200) } : {}), ...(a.asked ? { asked: String(a.asked).slice(0, 300) } : {}), ...(a.relay ? { relay: a.relay } : {}) }); out = threadView(team, m, w.id);
+      });
+      // Task 44: remember the long chat (facts they told, nickname, jokes and replies used, topics, questions)
+      try { const Mem = require('./team-ai-memory.js'); team.aiMem = team.aiMem && typeof team.aiMem === 'object' ? team.aiMem : {}; team.aiMem[w.id] = Mem.learn(team.aiMem[w.id], q, a, now); } catch (e) { console.error('team ai memory:', e.message); }
+      const m = addThread(team, 'ai:' + w.id, 'ai', a.text, { ...(a.draft ? { draft: a.draft, clientId: a.clientId || '' } : {}), ...(a.offer ? { offer: String(a.offer).slice(0, 200) } : {}), ...(a.asked ? { asked: String(a.asked).slice(0, 300) } : {}), ...(a.relay ? { relay: a.relay } : {}) }); out = threadView(team, m, w.id);
       const mine = team.threads.filter((x) => x.thread === 'ai:' + w.id); if (mine.length > 200) { const cut = new Set(mine.slice(0, mine.length - 200).map((x) => x.id)); team.threads = team.threads.filter((x) => !cut.has(x.id)); } }).catch((e) => {
       console.error('team ai: history not saved:', e.message);
       out = threadView(T(s), { id: 'tmp' + Date.now().toString(36), thread: 'ai:' + w.id, from: 'ai', text: a.text, at: nowIso(), ...(a.draft ? { draft: a.draft, clientId: a.clientId || '' } : {}) }, w.id);

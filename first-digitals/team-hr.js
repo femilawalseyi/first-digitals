@@ -592,6 +592,7 @@ module.exports = function mountTeamHr(app, d, I) {
     });
   }
   const LAB_HIST = new Map(); // admin test space: the last turns per worker, so follow-ups can be tried too
+  const LAB_MEM = new Map(); // Task 44: and a separate long-chat test memory per worker
   app.post('/api/team-admin/lab/:tool', requireAuth, wrap(async (req, res) => {
     const b = req.body || {}; const s = await copy(); const team = T(s); const tool = req.params.tool;
     if (tool === 'read') {
@@ -611,9 +612,10 @@ module.exports = function mountTeamHr(app, d, I) {
       // same path as the worker's real AI chat (meaning reader + everyday talk), with a short test memory per worker
       const q = clean(b.q, 400) || 'what do I need to do now?'; const key = String(w.id); if (b.reset) LAB_HIST.delete(key);
       const hist = (LAB_HIST.get(key) || []).filter((h) => now - h.at < 2 * 3600000); ctx.hist = hist;
+      const Mem = require('./team-ai-memory.js'); if (b.reset) LAB_MEM.delete(key); ctx.mem = LAB_MEM.get(key) || null; // a separate test memory: the worker's real one is never touched
       const on = process.env.SENSE_OFF !== '1'; if (on) await Sense().prime([q], 1500).catch(() => {});
       const a = await require('./team-ai-meaning.js').answer(A, q, ctx, now, on ? Sense() : null, 2500).catch(() => A.answerWorker(q, ctx, now));
-      hist.push({ from: 'me', text: q, at: now }, { from: 'ai', text: String(a.text || '').slice(0, 1500), offer: a.offer || '', asked: a.asked || '', at: now }); LAB_HIST.set(key, hist.slice(-8)); if (LAB_HIST.size > 50) LAB_HIST.delete(LAB_HIST.keys().next().value);
+      hist.push({ from: 'me', text: q, at: now }, { from: 'ai', text: String(a.text || '').slice(0, 1500), offer: a.offer || '', asked: a.asked || '', at: now }); LAB_HIST.set(key, hist.slice(-8)); if (LAB_HIST.size > 50) LAB_HIST.delete(LAB_HIST.keys().next().value); LAB_MEM.set(key, Mem.learn(ctx.mem, q, a, now)); if (LAB_MEM.size > 50) LAB_MEM.delete(LAB_MEM.keys().next().value);
       return res.json({ answer: a });
     }
     if (tool === 'meeting') {

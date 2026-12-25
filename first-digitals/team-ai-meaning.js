@@ -83,8 +83,10 @@ async function match(q, sense, ms) {
     if (!(await build(sense))) return null;
     const v = await sense.embed(String(q || '').slice(0, 300)); if (!v) return null;
     const r = rank(v); const top = r[0]; const gap = top.score - (r[1] ? r[1].score : 0);
-    if (top.intent === 'none' || top.score < MIN_SCORE || gap < MIN_GAP) return null;
     const bestWork = r.find((x) => x.intent !== 'none' && !INTENTS[x.intent].talk);
+    const noneS = (r.find((x) => x.intent === 'none') || { score: 0 }).score;
+    const talkLead = top.intent !== 'none' && INTENTS[top.intent].talk && top.score >= 0.78 && top.score - Math.max(bestWork ? bestWork.score : 0, noneS) >= 0.03;
+    if (top.intent === 'none' || top.score < MIN_SCORE || (gap < MIN_GAP && !talkLead)) return null;
     return { intent: top.intent, ask: INTENTS[top.intent].ask, talk: INTENTS[top.intent].talk || '', score: Math.round(top.score * 1000) / 1000, gap: Math.round(gap * 1000) / 1000, near: top.near, work: bestWork ? Math.round(bestWork.score * 1000) / 1000 : 0 };
   })();
   return Promise.race([work, new Promise((r) => setTimeout(() => r(null), ms || 2500))]).catch(() => null);
@@ -109,8 +111,23 @@ async function writeVectors(sense) {
 //  3. a friendly opener in front of a real question ("good morning, what should I do today")
 //  4. the work answers (word rules); the meaning reader helps when they are unsure, and catches everyday talk they missed
 // ctx.hist = the last turns of this chat, oldest first: [{ from: 'me'|'ai', text, offer, asked }]
+// Task 43: the same everyday reply twice in a row is said another way
+// Task 44: ctx.mem = this worker's long chat memory (team-ai-memory.js): a nickname, facts they told, recent replies
 async function answer(A, q, ctx, now, sense, ms) {
+  if (ctx && !ctx._clause && !ctx._fixed && !ctx._longReady) {
+    const m = ctx.mem ? require('./team-ai-memory.js').norm(ctx.mem) : null; const t = now || Date.now();
+    ctx = { ...ctx, _longReady: true, _realName: ctx.name, ...(m && m.nick ? { name: m.nick } : {}), ...(m && m.workAt && t - m.workAt < 45 * 60000 && t >= m.workAt ? { _quietWork: true } : {}) };
+  }
+  const r = await answerCore(A, q, ctx, now, sense, ms);
+  return (ctx && (ctx._clause || ctx._fixed)) ? r : require('./team-ai-talk.js').vary(r, ctx, (ctx && ctx.hist) || [], q, now);
+}
+async function answerCore(A, q, ctx, now, sense, ms) {
   const Talk = require('./team-ai-talk.js'); const hist = (ctx && ctx.hist) || [];
+  if (ctx && !ctx._fixed && !ctx._clause) { // Task 43: real-world typing first ("good mroning", "wat can u do", "thnaks"), names kept as typed
+    const keep = [ctx.name, ctx._realName, ...(ctx.team || []).map((p) => p && p.name), ...(ctx.clients || []).map((c) => c && c.name), ...(ctx.tasks || []).map((t) => t && t.client), ...(ctx.tasks || []).map((t) => t && t.title), ...(ctx.clients || []).map((c) => c && c.brand && c.brand.name)].filter(Boolean).join(' ').split(/\s+/).filter(Boolean);
+    let fx = q; try { fx = require('./text-fix.js').fix(q, { keep }); } catch (_) {}
+    if (fx && fx !== q) { if (sense && sense.prime) await sense.prime([fx], ms || 1500).catch(() => {}); return answer(A, fx, { ...ctx, _fixed: true, _raw: q }, now, sense, ms); }
+  }
   const workAnswer = async (x) => {
     const a = A.answerWorker(x, ctx, now); if (!a.unsure || !sense) return { ...a, asked: x };
     const m = await match(x, sense, ms);
@@ -118,7 +135,17 @@ async function answer(A, q, ctx, now, sense, ms) {
     return { ...a, asked: x };
   };
   const syncAnswer = (x) => ({ ...A.answerWorker(x, ctx, now), asked: x });
+  const Tp = require('./team-ai-topics.js');
+  // Task 44: facts the worker tells or asks about, "forget ...", "what have we talked about today?", and
+  // "really?" / "why?" / "what about you?" right after an everyday topic
+  if (!(ctx && ctx._clause)) { const e = Tp.early(q, ctx, now, hist); if (e) return e; }
   const f = Talk.followUp(q, ctx, now, hist, syncAnswer); if (f) return f;
+  // Task 44: "how do I submit the video?" / "how do I send it for review?": how sending for review works
+  if (/\bhow (do|can|should|will|would) i (submit|send|hand in|turn in|upload|deliver|share|pass)\b/i.test(q) && /\b(review|video|it|edit|work|piece|cut|flyer|design|reel|logo|draft|file)\b/i.test(q) && !/\b(client|customer|hr|admin|boss|message|email|whatsapp|leave)\b/i.test(q)) {
+    const tsk = ((ctx && ctx.tasks) || []).find((x) => !x.submitted && new RegExp('\\b' + String(x.title || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(q)) || ((ctx && ctx.tasks) || []).filter((x) => !x.submitted && x.briefReady !== false)[0];
+    return { text: `To send ${tsk ? tsk.title : 'a piece'} for review: open ${tsk ? 'it' : 'the piece'} in Work, check it against the brief one last time, then tap “Send for review”. A teammate checks it before the client sees it, and their notes show up in Reviews.`, asked: q };
+  }
+  if (/^\s*(tell|say|give|drop)( me| us)? (another|one more)( one| joke)?( please| abeg)?[\s!.?]*$/i.test(q)) { const r = Talk.reply('joke', 'tell me a joke', ctx, now + hist.length * 60000, hist); if (r) return r; }
   // "I'm busy right now" / "going for lunch" / "I'm back": turn the auto-reply for private chats on or off
   const st = Talk.statusOf(q, now) || (() => { const o = require('./team-clause.js').strip(q); return o.kind ? Talk.statusOf(o.rest, now) : null; })();
   if (st) {
@@ -130,6 +157,15 @@ async function answer(A, q, ctx, now, sense, ms) {
     }
     return { ...r, actions: [...keep, ...r.actions] };
   }
+  // Task 44: an everyday topic ("Lagos traffic will kill me", "did you watch the match?"), unless it holds up work
+  { const tp = Tp.topic(q, ctx, now, hist);
+    if (tp) { const a0 = A.answerWorker(q, ctx, now);
+      if (!((a0.actions || []).length || a0.relay || a0.due || a0.brand)) {
+        const mk = Talk.detect(q);
+        // a feeling with the topic in it ("I barely slept, the generator noise kept me up"): the feeling, said with the topic
+        if (['tired', 'stressed', 'sad', 'happy'].includes(mk)) { const r = Talk.reply(mk, q, ctx, now, hist); if (r) return { ...r, text: Tp.lead(tp, q) + r.text, topic: tp.topic }; }
+        else if (!mk || ['newhere', 'done', 'away'].includes(mk)) return tp;
+      } } }
   // "Sorry to bother you, is the reel due today?" / "...since morning and I want to know what my next task is": answer the real ask
   if (!(ctx && ctx._clause)) {
     const Cl = require('./team-clause.js'); const sub = { ...ctx, _clause: true }; const nr = (x) => Talk.norm(x);
@@ -159,11 +195,17 @@ async function answer(A, q, ctx, now, sense, ms) {
     const m = await match(q, sense, ms);
     if (m && m.talk) {
       const workQ = Talk.WORK.test(Talk.norm(q)) && Talk.ASK.test(Talk.norm(q));
-      if (!workQ && (a.unsure || (m.score >= 0.8 && m.score - m.work >= 0.04))) { const r = Talk.reply(m.talk, q, ctx, now, hist); if (r) return { ...r, meaning: m }; }
+      if (!workQ && (a.unsure || (m.score >= 0.8 && m.score - m.work >= 0.04))) {
+        const canon = { yes: 'yes', no: 'no', repeat: 'explain that again' }[m.talk];
+        if (canon && hist.length) { const f = Talk.followUp(canon, ctx, now, hist, syncAnswer); if (f) return { ...f, meaning: m }; }
+        const r = Talk.reply(m.talk, q, ctx, now, hist); if (r) return { ...r, meaning: m };
+      }
     }
     if (!a.unsure) return { ...a, asked: q };
     if (m && !m.talk) { const b = A.answerWorker(m.ask, ctx, now); if (!b.unsure) { const yes = /^\s*(do|did|can) you (understand|know|get)\b/i.test(q) && !/^Yes\./.test(b.text) ? 'Yes. ' : ''; return { ...b, text: yes + b.text, meaning: m, asked: m.ask }; } }
   }
+  // Task 44: an everyday statement it has no topic for: a friendly reply instead of "I didn't quite get that"
+  if (a.unsure && !acts && !(ctx && ctx._clause)) { const g = Tp.generic(q, ctx, now, hist); if (g) return g; }
   return { ...a, asked: q };
 }
 

@@ -6,13 +6,16 @@
 const fs = require('fs'); const path = require('path');
 const SH = { u: 'you', ur: 'your', urs: 'yours', r: 'are', pls: 'please', plz: 'please', pleasee: 'please', tmrw: 'tomorrow', tmr: 'tomorrow', '2moro': 'tomorrow', '2mrw': 'tomorrow', '2day': 'today', tdy: 'today',
   wat: 'what', wht: 'what', cos: 'because', coz: 'because', bcos: 'because', bcoz: 'because', cuz: 'because', thx: 'thanks', tnx: 'thanks', thnx: 'thanks', b4: 'before', abt: 'about', msg: 'message', msgs: 'messages', pic: 'picture', pics: 'pictures', vid: 'video', vids: 'videos', hw: 'how', wen: 'when', d: 'the', dat: 'that', dis: 'this', rn: 'right now', gimme: 'give me', lemme: 'let me', chek: 'check', chk: 'check', ppl: 'people', tho: 'though', wit: 'with', abeg: 'abeg', sth: 'something', smth: 'something', nd: 'and', bcz: 'because', plsss: 'please', pleaseee: 'please', asap: 'asap' };
+// regex escapes in the source (\bhunger) are dropped first, so they never become fake words like "bhunger"
 let VOCAB = null;
 function vocab() {
   if (VOCAB) return VOCAB;
   VOCAB = new Set();
   const files = ['portal-ai.js', 'team-dm-ai.js', 'team-hr-ai.js', 'team-ai.js', 'team-ai-talk.js', 'assistant-team.js', 'team-errand.js', 'brand-profile.js', 'team-clause.js', 'team-policy.js'];
-  for (const f of files) { try { const src = fs.readFileSync(path.join(__dirname, f), 'utf8').toLowerCase(); (src.match(/[a-z]{4,}/g) || []).forEach((w) => VOCAB.add(w)); } catch (_) {} }
+  for (const f of files) { try { const src = fs.readFileSync(path.join(__dirname, f), 'utf8').replace(/\\[a-zA-Z]/g, ' ').toLowerCase(); (src.match(/[a-z]{4,}/g) || []).forEach((w) => VOCAB.add(w)); } catch (_) {} }
   ['tomorrow', 'morning', 'afternoon', 'evening', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday', 'please', 'because', 'thanks', 'started', 'finished', 'website', 'attached', 'uploaded', 'approved', 'deadline', 'urgent', 'urgently', 'brighter', 'version', 'thumbnail', 'storyboard', 'caption', 'footage', 'palette', 'brochure', 'payment', 'invoice', 'deposit', 'balance', 'meeting', 'yesterday', 'everyone', 'everybody', 'delivered', 'submitted', 'reviewed', 'confirm', 'restored', 'allowance', 'holiday'].forEach((w) => VOCAB.add(w));
+  // Task 44: everyday topic words (a short list on purpose: whole files add look-alikes that break other fixes)
+  ['football', 'afrobeats', 'nollywood', 'netflix', 'traffic', 'family', 'weekend', 'movies', 'series', 'church', 'mosque', 'generator', 'headache', 'exercise', 'birthday', 'favourite', 'favorite', 'married', 'wedding', 'learning', 'remember', 'daughter', 'graduates', 'summary', 'summarise', 'discussed', 'talked', 'listening', 'watched', 'relaxing'].forEach((w) => VOCAB.add(w));
   return VOCAB;
 }
 const AL = 'abcdefghijklmnopqrstuvwxyz';
@@ -33,6 +36,7 @@ function fixWord(w) {
   if (lw.length < 6 || V.has(lw) || !/^[a-z]+$/.test(lw) || known(lw)) return w;
   const c = new Set();
   for (let i = 0; i < lw.length - 1; i++) { const t = lw.slice(0, i) + lw[i + 1] + lw[i] + lw.slice(i + 2); if (V.has(t)) c.add(t); } // swapped letters
+  if (c.size === 1) { const fixd = [...c][0]; return w === w.toUpperCase() && w.length > 1 ? fixd.toUpperCase() : /^[A-Z]/.test(w) ? fixd.charAt(0).toUpperCase() + fixd.slice(1) : fixd; } // one swap is the likeliest typo ("tahnks")
   for (let i = 1; i < lw.length; i++) { const t = lw.slice(0, i) + lw.slice(i + 1); if (t.length >= 5 && V.has(t)) c.add(t); } // one extra letter (never the first)
   if (c.size === 0) for (let i = 0; i <= lw.length; i++) for (const ch of AL) { const t = lw.slice(0, i) + ch + lw.slice(i); if (V.has(t)) c.add(t); } // one missing letter
   if (c.size === 0) for (let i = 1; i < lw.length; i++) for (const ch of AL) { if (ch === lw[i]) continue; const t = lw.slice(0, i) + ch + lw.slice(i + 1); if (V.has(t)) c.add(t); } // one wrong letter (not the first)
