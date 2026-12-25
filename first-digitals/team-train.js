@@ -321,7 +321,8 @@ async function activePack() { const ptr = await pointer(); return ptr.id ? S().g
 function tryText(text) {
   const A = require('./team-ai.js'); const R = require('./team-hr-ai.js'); const G = require('./team-train-guard.js');
   const q = String(text || '').slice(0, 2000);
-  return { readAs: readQ(A, q).trim(), skills: A.skillHits(q).slice(0, 3), parts: Object.keys(A.multiParts(readQ(A, q), G.ctx())), blockers: R.detectBlockers(q).map((b) => b.kind), cues: A.conductCues(readQ(A, q)), pack: cur.id };
+  const meaning = { read: !!vecFor(q), skill: headSays('skill', q), blockers: headSays('block', q), files: headSays('need', q).includes('files') };
+  return { readAs: readQ(A, q).trim(), skills: A.skillHits(q).slice(0, 3), parts: Object.keys(A.multiParts(readQ(A, q), G.ctx(), q)), blockers: R.detectBlockers(q).map((b) => b.kind), cues: A.conductCues(readQ(A, q)), meaning, pack: cur.id };
 }
 
 // ---------- trainer key ----------
@@ -354,7 +355,9 @@ function mount(app, d) {
   app.post('/api/train/check', nos, T, wrap(async (req, res) => res.json(await check((req.body || {}).pack))));
   app.post('/api/train/pack', nos, T, wrap(async (req, res) => res.json(await upload((req.body || {}).pack, 'trainer'))));
   app.post('/api/train/undo', nos, T, wrap(async (req, res) => res.json(await undo('trainer'))));
-  app.post('/api/train/try', nos, T, wrap(async (req, res) => { await refresh(); res.json(tryText((req.body || {}).text)); }));
+  app.post('/api/train/try', nos, T, wrap(async (req, res) => { await refresh(); const text = String((req.body || {}).text || '').slice(0, 2000);
+    if (process.env.SENSE_OFF !== '1') { try { await require('./team-sense.js').shared().prime([text], 6000); } catch (_) {} } // read its meaning first, like the real chat routes do
+    res.json(tryText(text)); }));
   // admin page (login + 6-digit code)
   const B = d.B || '/api/learn-team';
   app.get(B + '/train', requireAuth, needCode, nos, wrap(async (req, res) => res.json({ ...(await status()), key: await keyInfo() })));

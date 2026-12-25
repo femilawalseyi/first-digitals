@@ -36,9 +36,12 @@ const INTENTS = {
   me: { ask: 'what can you do', ex: ['how do you help me', 'what are you', 'what questions can I ask you'] },
   admin: { ask: 'how do I contact the admin', ex: ['how do I reach the owner', 'I want to speak with the boss', 'how can I message HR'] },
   // not about work here: if a question is closest to these, the meaning reader stays out of it
-  none: { ask: '', ex: ['will it rain tomorrow', 'sing me a song', 'tell me a joke', 'what should I eat', 'order food for me', 'who is the president', 'which football team is the best', 'solve this maths problem',
+  none: { ask: '', ex: ['will it rain tomorrow', 'sing me a song', 'order food for me', 'who is the president', 'which football team is the best', 'solve this maths problem',
     'send money to my friend', 'let us go out tonight', 'tell my colleague something for me', 'inform everyone that I am coming', 'what is the meaning of life', 'translate this word', 'book a ride for me', 'what is the latest news'] }
 };
+
+// everyday talk (team-ai-talk.js): greetings, feelings, "brb", jokes... learned the same way, as talk_<kind>
+Object.assign(INTENTS, require('./team-ai-talk.js').meaningIntents());
 
 const VEC_FILE = path.join(__dirname, 'team-ai-meaning-vecs.json');
 const keyOf = (t) => crypto.createHash('sha1').update(t).digest('hex').slice(0, 12);
@@ -47,7 +50,7 @@ const unpack = (b) => { const [m, d] = String(b).split(':'); const buf = Buffer.
 
 let table = null; // [{ intent, text, v }]
 let building = null;
-function examples() { const out = []; for (const [k, d] of Object.entries(INTENTS)) [d.ask, ...d.ex].forEach((text) => out.push({ intent: k, text })); return out; }
+function examples() { const out = []; const seen = new Set(); for (const [k, d] of Object.entries(INTENTS)) [d.ask, ...d.ex].forEach((text) => { if (!text || seen.has(text)) return; seen.add(text); out.push({ intent: k, text }); }); return out; }
 function stored() { try { return require('./team-ai-meaning-vecs.json'); } catch (_) { try { return JSON.parse(fs.readFileSync(VEC_FILE, 'utf8')); } catch (__) { return {}; } } } // require() so hosting (Vercel) always bundles the file
 
 async function build(sense) {
@@ -81,7 +84,8 @@ async function match(q, sense, ms) {
     const v = await sense.embed(String(q || '').slice(0, 300)); if (!v) return null;
     const r = rank(v); const top = r[0]; const gap = top.score - (r[1] ? r[1].score : 0);
     if (top.intent === 'none' || top.score < MIN_SCORE || gap < MIN_GAP) return null;
-    return { intent: top.intent, ask: INTENTS[top.intent].ask, score: Math.round(top.score * 1000) / 1000, gap: Math.round(gap * 1000) / 1000, near: top.near };
+    const bestWork = r.find((x) => x.intent !== 'none' && !INTENTS[x.intent].talk);
+    return { intent: top.intent, ask: INTENTS[top.intent].ask, talk: INTENTS[top.intent].talk || '', score: Math.round(top.score * 1000) / 1000, gap: Math.round(gap * 1000) / 1000, near: top.near, work: bestWork ? Math.round(bestWork.score * 1000) / 1000 : 0 };
   })();
   return Promise.race([work, new Promise((r) => setTimeout(() => r(null), ms || 2500))]).catch(() => null);
 }
@@ -99,13 +103,38 @@ async function writeVectors(sense) {
   fs.writeFileSync(VEC_FILE, JSON.stringify(out)); return Object.keys(out).length;
 }
 
-// the full answer: word rules first; only when they are unsure, the meaning reader picks the kind of question
+// the full answer:
+//  1. follow-ups that need the last turns ("yes", "explain that again", "no, I mean the flyer")
+//  2. clear everyday talk ("good morning", "I'm so tired", "brb", "lol")
+//  3. a friendly opener in front of a real question ("good morning, what should I do today")
+//  4. the work answers (word rules); the meaning reader helps when they are unsure, and catches everyday talk they missed
+// ctx.hist = the last turns of this chat, oldest first: [{ from: 'me'|'ai', text, offer, asked }]
 async function answer(A, q, ctx, now, sense, ms) {
+  const Talk = require('./team-ai-talk.js'); const hist = (ctx && ctx.hist) || [];
+  const workAnswer = async (x) => {
+    const a = A.answerWorker(x, ctx, now); if (!a.unsure || !sense) return { ...a, asked: x };
+    const m = await match(x, sense, ms);
+    if (m && !m.talk) { const b = A.answerWorker(m.ask, ctx, now); if (!b.unsure) { const yes = /^\s*(do|did|can) you (understand|know|get)\b/i.test(x) && !/^Yes\./.test(b.text) ? 'Yes. ' : ''; return { ...b, text: yes + b.text, meaning: m, asked: m.ask }; } }
+    return { ...a, asked: x };
+  };
+  const syncAnswer = (x) => ({ ...A.answerWorker(x, ctx, now), asked: x });
+  const f = Talk.followUp(q, ctx, now, hist, syncAnswer); if (f) return f;
   const a = A.answerWorker(q, ctx, now);
-  if (!a.unsure || !sense) return a;
-  const m = await match(q, sense, ms);
-  if (m) { const b = A.answerWorker(m.ask, ctx, now); if (!b.unsure) { const yes = /^\s*(do|did|can) you (understand|know|get)\b/i.test(q) && !/^Yes\./.test(b.text) ? 'Yes. ' : ''; return { ...b, text: yes + b.text, meaning: m }; } }
-  return a;
+  const acts = (a.actions || []).length > 0; // a hold-up or a concern was found: keep it, just say it warmly
+  const k = Talk.detect(q);
+  if (k) { if (acts) return { ...a, text: Talk.prefix(k, ctx, now) + a.text, talk: k, asked: q }; const r = Talk.reply(k, q, ctx, now, hist); if (r) return r; }
+  const ld = Talk.lead(q);
+  if (ld) { const b = await workAnswer(ld.rest); if (!b.unsure) return { ...b, text: Talk.prefix(ld.kind, ctx, now) + b.text, talk: ld.kind }; }
+  if (sense && !acts) {
+    const m = await match(q, sense, ms);
+    if (m && m.talk) {
+      const workQ = Talk.WORK.test(Talk.norm(q)) && Talk.ASK.test(Talk.norm(q));
+      if (!workQ && (a.unsure || (m.score >= 0.8 && m.score - m.work >= 0.04))) { const r = Talk.reply(m.talk, q, ctx, now, hist); if (r) return { ...r, meaning: m }; }
+    }
+    if (!a.unsure) return { ...a, asked: q };
+    if (m && !m.talk) { const b = A.answerWorker(m.ask, ctx, now); if (!b.unsure) { const yes = /^\s*(do|did|can) you (understand|know|get)\b/i.test(q) && !/^Yes\./.test(b.text) ? 'Yes. ' : ''; return { ...b, text: yes + b.text, meaning: m, asked: m.ask }; } }
+  }
+  return { ...a, asked: q };
 }
 
 module.exports = { INTENTS, match, answer, build, rank: (v) => (table ? rank(v) : []), rankWith, storedTable, pack, unpack, keyOf, writeVectors, MIN_SCORE, MIN_GAP, _reset: () => { table = null; } };

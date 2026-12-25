@@ -358,7 +358,9 @@ module.exports = function mountTeam(app, d) {
     });
     return { dm, name: w.name, skills: w.skills || [], away: l ? { kind: l.kind, until: leaveUntil(l), cover } : null, tasks, inbox, reviewsForMe, myReviews, score: sc[w.id] || null, rank: sc[w.id] && sc[w.id].rank, of: sc[w.id] && sc[w.id].of,
       policy: POLICY.ALL, sections: POLICY.SECTIONS, company, clients, team: mates, hrPeople, workerId: w.id,
-      recent: team.threads.filter((x) => x.thread === 'ai:' + w.id && x.from === 'ai').slice(-6).map((x) => ({ text: String(x.text || ''), at: x.at })) };
+      recent: team.threads.filter((x) => x.thread === 'ai:' + w.id && x.from === 'ai').slice(-6).map((x) => ({ text: String(x.text || ''), at: x.at })),
+      // the last turns of this AI chat (oldest first), so "yes", "explain that again" and "I mean..." make sense
+      hist: team.threads.filter((x) => x.thread === 'ai:' + w.id).slice(-8).filter((x) => Date.now() - Date.parse(x.at || 0) < 6 * 3600000).map((x) => ({ from: x.from === 'ai' ? 'ai' : 'me', text: String(x.text || '').slice(0, 1500), offer: x.offer || '', asked: x.asked || '' })) };
   }
   function doersOfRow(team, s, r) {
     const p = X().P(s).projects.find((x) => x.id === r.projectId); return p ? doers(team, p, r.skill, r.itemId) : [];
@@ -623,7 +625,7 @@ module.exports = function mountTeam(app, d) {
           if (x.type === 'concern' && H && H.fileConcern) { const r = H.fileConcern(st, { fromId: w.id, subjectId: x.subjectId, cues: x.cues, quote: x.quote, evidence: x.evidence }); if (r) did.concern = { id: r.case.id, updated: r.updated, about: r.case.workerName, title: r.case.title }; }
           if (x.type === 'blocker' && H && H.addBlocker) { const b = H.addBlocker(st, { workerId: w.id, workerName: w.name, kind: x.kind, owner: x.owner, label: x.label, text: x.text, keepText: !!x.keepText, source: 'AI chat' }); if (b) did.blockers.push({ kind: x.kind, owner: x.owner, label: x.label }); }
         } catch (e) { console.error('team ai action:', e.message); }
-      }); const m = addThread(team, 'ai:' + w.id, 'ai', a.text, a.draft ? { draft: a.draft, clientId: a.clientId || '' } : {}); out = threadView(team, m, w.id);
+      }); const m = addThread(team, 'ai:' + w.id, 'ai', a.text, { ...(a.draft ? { draft: a.draft, clientId: a.clientId || '' } : {}), ...(a.offer ? { offer: String(a.offer).slice(0, 200) } : {}), ...(a.asked ? { asked: String(a.asked).slice(0, 300) } : {}) }); out = threadView(team, m, w.id);
       const mine = team.threads.filter((x) => x.thread === 'ai:' + w.id); if (mine.length > 200) { const cut = new Set(mine.slice(0, mine.length - 200).map((x) => x.id)); team.threads = team.threads.filter((x) => !cut.has(x.id)); } }).catch((e) => {
       console.error('team ai: history not saved:', e.message);
       out = threadView(T(s), { id: 'tmp' + Date.now().toString(36), thread: 'ai:' + w.id, from: 'ai', text: a.text, at: nowIso(), ...(a.draft ? { draft: a.draft, clientId: a.clientId || '' } : {}) }, w.id);
