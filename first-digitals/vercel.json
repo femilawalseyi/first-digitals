@@ -43,6 +43,22 @@
     {
       "source": "/learning/:token",
       "destination": "/api/learn/page/:token"
+    },
+    {
+      "source": "/w/:token",
+      "destination": "/api/ws-site/:token"
+    },
+    {
+      "source": "/w/:token/:path*",
+      "destination": "/api/ws-site/:token/:path*"
+    },
+    {
+      "source": "/workspaces",
+      "destination": "/workspaces/index.html"
+    },
+    {
+      "source": "/workspaces/",
+      "destination": "/workspaces/index.html"
     }
   ],
   "crons": [

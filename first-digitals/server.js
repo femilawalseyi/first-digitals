@@ -110,6 +110,7 @@ function normalizeStore(raw) {
     mailSync: raw.mailSync && typeof raw.mailSync === 'object' ? raw.mailSync : undefined,
     portal: require('./portal.js').normalizePortal(raw.portal),
     team: raw.team && typeof raw.team === 'object' ? raw.team : undefined,
+    workspaces: raw.workspaces && typeof raw.workspaces === 'object' ? raw.workspaces : undefined,
     alerts: { ...base.alerts, ...(raw.alerts || {}) }
   };
 }
@@ -1658,6 +1659,10 @@ require('./portal.js')(app, {
 
 // ---- FD Team: the workers app (/team) and the Team tab in admin ----
 require('./team.js')(app, { api: () => portalApi, hooks: portalHooks, push, readStore, readStoreFresh, mutateStore, requireAuth, wrap, newId, isEmail, escHtml, smtpSend, mailCreds, ownerInbox, SESSION_SECRET, IS_VERCEL, HAS_CLOUDINARY, PUBLIC });
+
+// ---- Workspaces (Task 45): project homes the admin shares with chosen workers ----
+require('./workspaces.js')(app, { readStore, mutateStore, wrap, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session), push: (o) => app.locals.fdPushWorkers && app.locals.fdPushWorkers([o.workerId], { title: o.title, body: o.body, url: o.url, tag: 'ws' }), IS_VERCEL, HAS_CLOUDINARY, CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET, UPLOADS, multer });
+app.get(['/workspaces', '/workspaces/'], (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.sendFile(path.join(PUBLIC, 'workspaces', 'index.html')); });
 
 // ---- Assistant learning (Task 25): separate storage, allow-listed reading, safety test before use ----
 require('./assistant-learn.js')(app, { requireAuth, wrap, SESSION_SECRET, IS_VERCEL });

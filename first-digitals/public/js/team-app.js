@@ -282,6 +282,7 @@
       '<div class="tm-sec"><h3>For you <i>' + d.inbox.length + '</i></h3>' + (d.inbox.length ? '<span class="tm-muted" style="font-size:12.5px">The AI sorted these from client messages</span>' : '') + '</div>' +
       (d.inbox.length ? d.inbox.map(inboxCard).join('') : '<div class="tm-card tm-empty">' + ic('inbox', 34) + 'Nothing waiting. When a client writes about your work, the AI puts it here and tells you exactly what is needed.</div>') +
       dmTodayHtml() +
+      '<div id="tmWs">' + wsHtml() + '</div>' +
       '<div class="tm-sec"><h3>On the clock <i>' + clock.length + '</i></h3>' + (clock.length > 6 ? '<button class="tm-btn tm-btn--ghost tm-btn--sm" data-tab-go="work">See all</button>' : '') + '</div>' +
       (clock.length ? '<div class="tm-card">' + clock.slice(0, 6).map(taskRow).join('') + '</div>' : '<div class="tm-card tm-empty">' + (waiting.length ? 'No piece is on the clock yet. ' + waiting.length + ' piece' + (waiting.length > 1 ? 's are' : ' is') + ' waiting for the client\'s brief.' : 'No open pieces right now.') + '</div>') +
       (waiting.length ? '<div class="tm-sec"><h3>Waiting for brief <i>' + waiting.length + '</i></h3></div><div class="tm-card">' + waiting.slice(0, 4).map(function (t) { return '<div class="tm-task" data-item="' + t.itemId + '" style="cursor:pointer"><span class="tm-task__dot">' + ic('inbox', 18) + '</span><div style="min-width:0"><div class="tm-task__t tm-ell">' + esc(t.title) + '</div><div class="tm-task__m tm-ell">' + esc(t.client) + ' · needs ' + esc((t.missing || []).join(', ') || 'the brief') + '</div></div><span class="tm-chip tm-chip--warn">Ask</span></div>'; }).join('') + '</div>' : '') +
@@ -289,6 +290,21 @@
       (me.hr ? hrDeskBlock() + hrLeaveBlock() : '') +
       '</div>';
     $('#askF').addEventListener('submit', function (e) { e.preventDefault(); var q = $('#askI').value.trim() || 'What do I need to do now?'; setTab('ai', { ask: q }); });
+    loadWs();
+  }
+  // workspaces the admin shared with me (Task 45)
+  function wsHtml() {
+    var l = state.ws || []; if (!l.length) return '';
+    return '<div class="tm-sec"><h3>Shared with you <i>' + l.length + '</i></h3></div><div class="tm-card">' + l.map(function (p) {
+      return '<a class="tm-task" href="/workspaces/#' + esc(p.id) + '" style="text-decoration:none;color:inherit;display:flex;align-items:center;gap:12px"><span style="width:52px;height:34px;border-radius:8px;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:.9;font-size:9.5px;font-weight:900;flex:none" aria-hidden="true">' + (p.template === 'same-script' ? '<b>SAME</b><b style="color:#ff2d1e">SCRIPT</b>' : '<b style="color:#ff9a90">FILES</b>') + '</span><span style="flex:1;min-width:0"><b>' + esc(p.name) + '</b><br><span class="tm-muted" style="font-size:12.5px">Workspace · ' + p.files + ' files · ' + (p.level === 'edit' ? 'you can add files' : 'view only') + '</span></span>' + ic('play', 16) + '</a>';
+    }).join('') + '</div>';
+  }
+  function loadWs() {
+    if (state.wsAt && Date.now() - state.wsAt < 60000) return;
+    state.wsAt = Date.now();
+    fetch('/api/team/workspaces', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
+      state.ws = j.projects || []; var box = $('#tmWs'); if (box) box.innerHTML = wsHtml();
+    }).catch(function () {});
   }
   function busyTime(ms) { var d = new Date(ms), now = new Date(); var t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return d.toDateString() === now.toDateString() ? t : 'tomorrow, ' + t; }
   document.addEventListener('click', function (e) { var j = e.target.closest('[data-join-call]'); if (j) joinCall(j.dataset.joinCall); });

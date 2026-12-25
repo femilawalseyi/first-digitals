@@ -178,6 +178,7 @@
       '.ta-proj{border-radius:20px}',
       '.ta-stat{border-radius:18px;background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.015))}',
       '@media(max-width:900px){.ta-hero{grid-template-columns:1fr}}',
+      '.ta-wsl{display:flex;flex-direction:column;gap:8px;margin-top:10px}.ta-ws{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:14px;border:1px solid rgba(255,255,255,.09);background:rgba(255,255,255,.03);text-decoration:none;color:inherit}.ta-ws:hover{border-color:rgba(255,45,30,.45)}.ta-ws__art{width:64px;height:40px;border-radius:9px;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:.9;flex:none}.ta-ws__art b{font-size:11px;font-weight:900}.ta-ws__art b+b{color:#ff2d1e}.ta-ws__art.is-blank{background:#241514;color:#ff9a90}.ta-ws__t{flex:1;min-width:0;display:flex;flex-direction:column}.ta-ws__t small{opacity:.65}',
       '@media(max-width:640px){',
       ' .ta-top h2{font-size:24px}',
       ' .ta-ibtn--txt span{display:none}',
@@ -235,9 +236,9 @@
     setTimeout(tick, 2500); setInterval(function () { if (!document.hidden) tick(); }, 60000);
   }
 
-  var VIEWS = [['overview', 'Overview'], ['people', 'People'], ['projects', 'Projects'], ['reviews', 'Reviews'], ['feed', 'AI routing'], ['chat', 'Chats'], ['hr', 'HR and pay'], ['meet', 'Meetings'], ['lab', 'Test lab'], ['policy', 'Policy']];
+  var VIEWS = [['overview', 'Overview'], ['people', 'People'], ['projects', 'Projects'], ['reviews', 'Reviews'], ['feed', 'AI routing'], ['workspaces', 'Workspaces'], ['chat', 'Chats'], ['hr', 'HR and pay'], ['meet', 'Meetings'], ['lab', 'Test lab'], ['policy', 'Policy']];
   // five clear sections; each remembers the sub view you were last on
-  var GROUPS = [['home', 'Home', ['overview']], ['people', 'People', ['people']], ['work', 'Work', ['projects', 'reviews', 'feed']], ['talk', 'Talk', ['chat', 'meet']], ['hr', 'HR', ['hr', 'policy', 'lab']]];
+  var GROUPS = [['home', 'Home', ['overview']], ['people', 'People', ['people']], ['work', 'Work', ['projects', 'reviews', 'feed', 'workspaces']], ['talk', 'Talk', ['chat', 'meet']], ['hr', 'HR', ['hr', 'policy', 'lab']]];
   var lastSub = {};
   function groupOf(v) { for (var i = 0; i < GROUPS.length; i++) if (GROUPS[i][2].indexOf(v) >= 0) return GROUPS[i]; return GROUPS[0]; }
   function viewLabel(v) { for (var i = 0; i < VIEWS.length; i++) if (VIEWS[i][0] === v) return VIEWS[i][1]; return v; }
@@ -260,8 +261,9 @@
       }).join('') + '</nav>' +
       (g[2].length > 1 ? '<div class="ta-subnav">' + g[2].map(function (v) { return '<button type="button" data-view="' + v + '" class="' + (view === v ? 'is-on' : '') + '">' + viewLabel(v) + (dots[v] ? '<span class="ta-dot">' + dots[v] + '</span>' : '') + '</button>'; }).join('') + '</div>' : '') +
       '<div class="ta-body">' +
-      (view === 'overview' ? vOverview() : view === 'people' ? vPeople() : view === 'projects' ? vProjects() : view === 'reviews' ? vReviews() : view === 'feed' ? vFeed() : view === 'chat' ? vChat() : (view === 'hr' || view === 'meet' || view === 'lab') ? '<div id="taHr"></div>' : vPolicy()) + '</div>';
+      (view === 'overview' ? vOverview() : view === 'people' ? vPeople() : view === 'projects' ? vProjects() : view === 'reviews' ? vReviews() : view === 'feed' ? vFeed() : view === 'workspaces' ? '<div id="taWs"><div class="ta-card"><p class="ta-sub">Loading workspaces…</p></div></div>' : view === 'chat' ? vChat() : (view === 'hr' || view === 'meet' || view === 'lab') ? '<div id="taHr"></div>' : vPolicy()) + '</div>';
     if (sc) window.scrollTo(0, sc);
+    if (view === 'workspaces') drawWs($('#taWs', panel));
     if (view === 'chat') { var l = $('#taChatList', panel); if (l) l.scrollTop = l.scrollHeight; var dl = $('#taDmList', panel); if (dl) dl.scrollTop = dl.scrollHeight; }
     if (view !== 'chat' && dmTimer) { clearInterval(dmTimer); dmTimer = 0; }
     if ((view === 'hr' || view === 'meet' || view === 'lab') && window.FDTeamAdminHR) FDTeamAdminHR.render(view, $('#taHr', panel), { api: api, toast: toast, modal: modal, data: data, reload: function () { api('/api/team-admin').then(function (d) { data = d; }).catch(function () {}); } });
@@ -385,6 +387,20 @@
         '<div class="ta-row" style="flex-wrap:wrap;gap:6px">' + (r.targets.length ? r.targets.map(function (t) { return '<span class="ta-chip ' + (t.done ? 'ta-chip--ok' : 'ta-chip--w') + '">' + esc(t.name) + (t.done ? ' · ' + esc(t.how || 'done') : ' · waiting') + '</span>'; }).join('') : '<span class="ta-chip ta-chip--b">No one assigned for this</span>') +
         '<span class="ta-m" title="' + esc(r.why || '') + '">' + esc(r.why ? 'Why: ' + r.why : '') + '</span><select class="ta-in" data-reroute="' + r.id + '" style="width:auto;padding:5px 8px;font-size:12px;margin-left:auto"><option value="">Also send to…</option>' + data.workers.filter(function (w) { return w.status === 'active'; }).map(function (w) { return '<option value="' + w.id + '">' + esc(w.name) + '</option>'; }).join('') + '</select></div></div>';
     }).join('') + '</div>';
+  }
+  // ---------- workspaces (Task 45): project homes shared with chosen workers; full app at /workspaces/ ----------
+  function drawWs(box) {
+    if (!box) return;
+    fetch('/api/ws', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
+      if (!box.isConnected) return;
+      var list = j.projects || [];
+      var rows = list.map(function (p) {
+        return '<a class="ta-ws" href="/workspaces/#' + esc(p.id) + '"><span class="ta-ws__art' + (p.template === 'same-script' ? '' : ' is-blank') + '" aria-hidden="true">' + (p.template === 'same-script' ? '<b>SAME</b><b>SCRIPT</b>' : svg(GI.layers, 20)) + '</span><span class="ta-ws__t"><b>' + esc(p.name) + '</b><small>' + p.files + ' files · ' + (p.shared ? 'shared with ' + p.shared + (p.shared === 1 ? ' person' : ' people') : 'only you') + (p.linkOn ? ' · AI link on' : '') + '</small></span>' + svg(GI.ext, 16) + '</a>';
+      }).join('');
+      box.innerHTML = '<div class="ta-card"><h3>' + svg(GI.layers, 18) + ' Workspaces</h3><p class="ta-sub">Project homes with folders, file versions, video players and a manifest. Only you can see them, plus the workers you pick in each one\'s Share tab.</p>' +
+        (rows ? '<div class="ta-wsl">' + rows + '</div>' : '<p class="ta-sub">No workspaces yet.</p>') +
+        '<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><a class="ta-pill" href="/workspaces/">' + svg(GI.plus, 15) + (rows ? 'Open Workspaces' : 'Create the first workspace') + '</a></div></div>';
+    }).catch(function () { box.innerHTML = '<div class="ta-card"><p class="ta-sub">Could not load workspaces. <a href="/workspaces/">Open Workspaces</a></p></div>'; });
   }
   function vFeed() { return '<div class="ta-card"><h3>' + IC.ai + ' AI routing</h3><p class="ta-sub">Every client message is read, split by service, and sent to the right person\'s own list with a clear "what is needed" line. You don\'t need to step in; use "Also send to" if it picked the wrong person.</p>' + feedList(data.routed) + '</div>'; }
 

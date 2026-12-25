@@ -70,6 +70,8 @@ module.exports = function mountTeam(app, d) {
     if (!w || (w.loginVersion || 1) !== ss.ver) return { s, w: null };
     return { s, w };
   }
+  app.locals.fdCurrentWorker = currentWorker; // shared with workspaces.js
+  app.locals.fdPushWorkers = (ids, payload) => pushWorkers(ids, payload);
   function requireWorker(handler, opt) {
     return wrap(async (req, res) => {
       const { s, w } = await currentWorker(req);
