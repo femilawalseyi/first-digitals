@@ -332,6 +332,7 @@ function manifest(p, base) {
     scenes: (p.scenes || []).map((s) => ({ n: s.n, title: s.title, start: s.start, end: s.end, dur: s.dur, narration_ready: !!(s.narration || '').trim() })),
     rules: { never_use: files.filter((f) => f.status === 'never-use').map((f) => f.path), rejected: files.filter((f) => f.status === 'rejected').map((f) => f.path) },
     disclaimer: p.disclaimer || '',
+    ai: { guide: base + 'AI-README.md', write_enabled: !!(p.link && p.link.write), api: base + 'api/' },
   };
 }
 
@@ -344,6 +345,7 @@ function builtIn(p, rel, base, prefix) {
   if (rel === 'project/a-scene4.html') return { type: 'text/html', body: pagePlayerA(p, d, up, 4) };
   if (rel === 'project/watch-b.html') return { type: 'text/html', body: pagePlayerB(p, d, up) };
   if (rel === 'README-GITHUB.md') return { type: 'text/markdown', body: readme(p, base) };
+  if (rel === 'AI-README.md') return { type: 'text/markdown', body: aiReadme(p, base) };
   if (rel === '.nojekyll') return { type: 'text/plain', body: '' };
   return null;
 }
@@ -363,6 +365,132 @@ function zip(entries) {
   const cs = cen.reduce((n, b) => n + b.length, 0);
   const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10); end.writeUInt32LE(cs, 12); end.writeUInt32LE(off, 16);
   return Buffer.concat([...parts, ...cen, end]);
+}
+
+const UPLOADER = `#!/usr/bin/env python3
+"""Upload files into a First Digitals workspace (standard library only).
+
+  python3 ws_upload.py --key fdk_... LOCAL_FILE DEST_PATH [--note "text"]
+  python3 ws_upload.py --key fdk_... --folder LOCAL_DIR DEST_FOLDER      (every file inside, keeps sub-folders)
+
+Key can also come from the WS_KEY environment variable. Same DEST_PATH again = a new version (the old one is kept).
+Examples:  mp4/A-full.mp4   mp4/B-scene3.mp4   frames/scene5/s5-f01.png   audio/scene-5.mp3   project/build_miniscenes_v5.py
+"""
+import json, mimetypes, os, sys, uuid, urllib.request, urllib.error
+
+BASE = "__BASE__"
+
+def call(method, url, data=None, headers=None):
+    req = urllib.request.Request(url, data=data, method=method, headers=headers or {})
+    try:
+        with urllib.request.urlopen(req, timeout=900) as r:
+            return r.status, json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        body = e.read()
+        try: return e.code, json.loads(body)
+        except Exception: return e.code, {"error": body[:300].decode("utf8", "replace")}
+
+def api(path, payload, key):
+    return call("POST", BASE + "api/" + path, json.dumps(payload).encode(), {"Content-Type": "application/json", "X-Workspace-Key": key})
+
+def multipart(fields, filename, content):
+    b = "----fd" + uuid.uuid4().hex
+    out = []
+    for k, v in fields.items():
+        out.append(("--%s\\r\\nContent-Disposition: form-data; name=\\"%s\\"\\r\\n\\r\\n%s\\r\\n" % (b, k, v)).encode())
+    ct = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    out.append(("--%s\\r\\nContent-Disposition: form-data; name=\\"file\\"; filename=\\"%s\\"\\r\\nContent-Type: %s\\r\\n\\r\\n" % (b, os.path.basename(filename), ct)).encode())
+    out.append(content)
+    out.append(("\\r\\n--%s--\\r\\n" % b).encode())
+    return b"".join(out), "multipart/form-data; boundary=" + b
+
+def upload(local, dest, key, note=""):
+    with open(local, "rb") as fh: content = fh.read()
+    st, sig = api("sign", {"path": dest, "size": len(content)}, key)
+    if st != 200: return False, sig.get("error", sig)
+    if sig["mode"] == "cloudinary":
+        body, ct = multipart(sig["fields"], local, content)
+        st, up = call("POST", sig["upload_url"], body, {"Content-Type": ct})
+        if st != 200: return False, (up.get("error") or {}).get("message", up) if isinstance(up.get("error"), dict) else up
+        url, nbytes = up["secure_url"], up.get("bytes", len(content))
+    else:
+        body, ct = multipart({}, local, content)
+        st, up = call("POST", sig["url"] + "?path=" + urllib.request.quote(sig["path"]), body, {"Content-Type": ct, "X-Workspace-Key": key})
+        if st != 200: return False, up.get("error", up)
+        url, nbytes = up["url"], up.get("bytes", len(content))
+    st, saved = api("files", {"path": sig["path"], "url": url, "bytes": nbytes, "note": note}, key)
+    if st != 200: return False, saved.get("error", saved)
+    return True, "%s (version %s) -> %s" % (saved["path"], saved["version"], saved["url"])
+
+def main(argv):
+    key = os.environ.get("WS_KEY", ""); note = ""; folder = False; rest = []
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--key": key = argv[i + 1]; i += 2; continue
+        if a == "--note": note = argv[i + 1]; i += 2; continue
+        if a == "--folder": folder = True; i += 1; continue
+        rest.append(a); i += 1
+    if not key or len(rest) != 2:
+        print(__doc__); return 2
+    jobs = []
+    if folder:
+        src, dst = rest[0], rest[1].strip("/")
+        for root, _, files in os.walk(src):
+            for f in sorted(files):
+                if f.startswith("."): continue
+                full = os.path.join(root, f); rel = os.path.relpath(full, src).replace(os.sep, "/")
+                jobs.append((full, dst + "/" + rel))
+    else:
+        jobs.append((rest[0], rest[1].strip("/")))
+    bad = 0
+    for local, dest in jobs:
+        ok, msg = upload(local, dest, key, note)
+        print(("OK   " if ok else "FAIL ") + (msg if ok else "%s: %s" % (dest, msg)))
+        bad += 0 if ok else 1
+    print("Done: %d uploaded, %d failed. Check %smanifest.json" % (len(jobs) - bad, bad, BASE))
+    return 1 if bad else 0
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
+`;
+
+function aiReadme(p, base) {
+  const w = !!(p.link && p.link.write);
+  return `# ${p.name}: how to work in this workspace
+
+This is the permanent storage for the project. Read it, add to it, and keep it up to date.
+
+## Read (no key)
+- Manifest (every file: path, direct url, kind, size_kb, note, status, version): ${base}manifest.json
+- Site: ${base}  Players: ${base}project/watch-a.html  ${base}project/a-scene4.html  ${base}project/watch-b.html
+- Never use any file listed in manifest rules.never_use or rules.rejected.
+- Folders: mp4/ (A-full.mp4, B-full.mp4, A-scene1..8.mp4, B-scene1..8.mp4), frames/scene1..8/ (PNG 1920x1080 + JPG 1280),
+  audio/ (scene-1..8.mp3 narration + music/SFX beds), pics/user-supplied/, pics/downloaded-candidates/, project/ (players, Python builders).
+
+## Write ${w ? '(switched ON: use the work key you were given)' : '(currently OFF: the owner must switch on "Let the AI work here")'}
+Send the key in the header X-Workspace-Key.
+
+Easiest, upload with the ready script:
+    curl -s ${base}api/uploader.py -o ws_upload.py
+    python3 ws_upload.py --key YOUR_KEY ./A-full.mp4 mp4/A-full.mp4 --note "Version A full, 1080p30 H.264"
+    python3 ws_upload.py --key YOUR_KEY --folder ./frames/scene5 frames/scene5
+
+The same path again saves a new version (the old one is kept). Limits: ${LIMIT_MB.video} MB per video or audio file, ${LIMIT_MB.image} MB per image, ${LIMIT_MB.raw} MB other files.
+
+Other calls (JSON body, same header):
+    POST ${base}api/note   {"path":"pics/downloaded-candidates/x.jpg","status":"never-use","note":"Getty watermark"}
+         status: "" | "approved" | "rejected" | "never-use"
+    POST ${base}api/scene  {"n":5,"narration":"exact spoken words","title":"Why Now","start":"2:45","end":"3:35","dur":50}
+         (locked scenes cannot be changed)
+
+Upload by hand (3 steps):
+    1. POST ${base}api/sign {"path":"mp4/A-full.mp4","size":BYTES}  -> upload_url + fields
+    2. POST the file (multipart field "file") together with every key in "fields" to upload_url -> secure_url
+    3. POST ${base}api/files {"path":"mp4/A-full.mp4","url":SECURE_URL,"bytes":BYTES,"note":"..."}
+
+After uploading, re-read manifest.json to confirm. Keep the disclaimer: persuasive opinion, not verified news.
+`;
 }
 
 module.exports = function mountWorkspaces(app, d) {
@@ -490,29 +618,43 @@ module.exports = function mountWorkspaces(app, d) {
   }));
 
   // ---------- uploads ----------
-  app.post('/api/ws/:id/sign', noStore, wrap(async (req, res) => {
-    const x = await load(req, res, 'edit'); if (!x) return;
-    const b = req.body || {}; const rel = cleanPath(b.path); if (!rel) return res.status(400).json({ error: 'That file name or folder is not allowed.' });
+  // one upload "ticket" (same rules for admin, workers and the AI): returns [status, json]
+  function signUpload(p, b, localUrl) {
+    const rel = cleanPath(b.path); if (!rel) return [400, { error: 'That file name or folder is not allowed.' }];
+    if (rel === 'manifest.json') return [400, { error: 'manifest.json is made automatically. Upload other files.' }];
     const mb = (Number(b.size) || 0) / 1048576; const lim = limitFor(rel);
     const mode = uploadMode();
-    if (mode === 'none') return res.status(400).json({ error: 'File storage is not connected. Add the Cloudinary keys in Vercel → Settings → Environment Variables.' });
-    if (mode === 'cloudinary' && mb > lim) return res.status(400).json({ error: `${nameOf(rel)} is ${mb.toFixed(1)} MB. The free storage plan takes up to ${lim} MB for this kind of file. Export it smaller (for an MP4: lower the bitrate, e.g. 6–8 Mbps for 1080p) or split it by scene.` });
-    const cur = fileAt(x.p, rel); const ver = cur ? (cur.ver || 1) + 1 : 1;
-    if (mode === 'local') return res.json({ mode, path: rel, ver, url: `/api/ws/${x.p.id}/local-upload` });
+    if (mode === 'none') return [400, { error: 'File storage is not connected. Add the Cloudinary keys in Vercel → Settings → Environment Variables.' }];
+    if (mode === 'cloudinary' && mb > lim) return [400, { error: `${nameOf(rel)} is ${mb.toFixed(1)} MB. The free storage plan takes up to ${lim} MB for this kind of file. Export it smaller (for an MP4: lower the bitrate, e.g. 6–8 Mbps for 1080p) or split it by scene.`, limit_mb: lim }];
+    const cur = fileAt(p, rel); const ver = cur ? (cur.ver || 1) + 1 : 1;
+    if (mode === 'local') return [200, { mode, path: rel, ver, url: localUrl }];
     const type = cloudType(rel); const stem = type === 'raw' ? rel : rel.replace(/\.[a-z0-9]+$/i, '');
-    const publicId = `fd-workspaces/${x.p.id}/${stem.replace(/[^\w\-/.]/g, '_')}__v${ver}_${token(4).replace(/[^a-zA-Z0-9]/g, '')}`;
+    const publicId = `fd-workspaces/${p.id}/${stem.replace(/[^\w\-/.]/g, '_')}__v${ver}_${token(4).replace(/[^a-zA-Z0-9]/g, '')}`;
     const timestamp = Math.floor(Date.now() / 1000);
     const signature = crypto.createHash('sha1').update(`public_id=${publicId}&timestamp=${timestamp}${CLOUDINARY_API_SECRET}`).digest('hex');
-    res.json({ mode, path: rel, ver, cloudName: CLOUDINARY_CLOUD_NAME, apiKey: CLOUDINARY_API_KEY, timestamp, signature, publicId, resourceType: type, uploadUrl: `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/${type}/upload` });
+    const uploadUrl = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/${type}/upload`;
+    return [200, { mode, path: rel, ver, cloudName: CLOUDINARY_CLOUD_NAME, apiKey: CLOUDINARY_API_KEY, timestamp, signature, publicId, resourceType: type, uploadUrl,
+      upload_url: uploadUrl, fields: { api_key: CLOUDINARY_API_KEY, timestamp: String(timestamp), signature, public_id: publicId } }];
+  }
+  app.post('/api/ws/:id/sign', noStore, wrap(async (req, res) => {
+    const x = await load(req, res, 'edit'); if (!x) return;
+    const [st, j] = signUpload(x.p, req.body || {}, `/api/ws/${x.p.id}/local-upload`); res.status(st).json(j);
   }));
 
   // local server only (no Cloudinary): save into /uploads/ws/<id>/
+  let localSave = null;
   if (multer && UPLOADS) {
     const store = multer.diskStorage({
       destination: (req, file, cb) => { const dir = path.join(UPLOADS, 'ws', String(req.params.id).replace(/[^a-z0-9]/gi, '')); fs.mkdirSync(dir, { recursive: true }); cb(null, dir); },
       filename: (req, file, cb) => { const rel = cleanPath(req.query.path) || 'file.bin'; cb(null, rel.replace(/\//g, '__').replace(/(\.[a-z0-9]+)?$/i, (m) => '__' + Date.now().toString(36) + token(3).replace(/[^a-zA-Z0-9]/g, '') + (m || ''))); },
     });
     const up = multer({ storage: store, limits: { fileSize: 300 * 1048576 } });
+    localSave = (req, res) => up.single('file')(req, res, (err) => {
+        if (err) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'That file is too big.' : 'The upload did not work. Please try again.' });
+        if (!req.file) return res.status(400).json({ error: 'No file came through.' });
+        const rel = path.relative(UPLOADS, req.file.path).split(path.sep).join('/');
+        res.json({ url: '/uploads/' + rel, bytes: req.file.size, secure_url: '/uploads/' + rel });
+      });
     app.post('/api/ws/:id/local-upload', noStore, async (req, res, next) => {
       if (uploadMode() !== 'local') return res.status(400).json({ error: 'Uploads go to Cloudinary on this server.' });
       const x = await load(req, res, 'edit').catch(() => null); if (!x) return;
@@ -531,27 +673,31 @@ module.exports = function mountWorkspaces(app, d) {
     if (HAS_CLOUDINARY && url.startsWith(`https://res.cloudinary.com/${CLOUDINARY_CLOUD_NAME}/`) && url.includes(`/fd-workspaces/${p.id}/`)) return true;
     return uploadMode() === 'local' && url.startsWith(`/uploads/ws/${p.id}/`) && !url.includes('..');
   }
-  app.post('/api/ws/:id/files', noStore, wrap(async (req, res) => {
-    const x = await load(req, res, 'edit'); if (!x) return;
-    const b = req.body || {}; const rel = cleanPath(b.path); if (!rel) return res.status(400).json({ error: 'That file name or folder is not allowed.' });
-    if (rel === 'manifest.json') return res.status(400).json({ error: 'manifest.json is made automatically. Upload other files.' });
-    if (!okUrl(x.p, b.url)) return res.status(400).json({ error: 'That upload could not be checked. Please upload it again.' });
+  // record an uploaded file (new file, or the next version of the same path)
+  async function saveFile(p0, b, who) {
+    const rel = cleanPath(b.path); if (!rel) throw Object.assign(new Error('That file name or folder is not allowed.'), { status: 400 });
+    if (rel === 'manifest.json') throw Object.assign(new Error('manifest.json is made automatically. Upload other files.'), { status: 400 });
+    if (!okUrl(p0, b.url)) throw Object.assign(new Error('That upload could not be checked. Use the url returned by the storage upload (secure_url).'), { status: 400 });
     const now = new Date().toISOString(); let out = null;
-    await change(x.p.id, (p) => {
+    await change(p0.id, (p) => {
       const folder = folderOf(rel); p.folders = p.folders || [];
       if (folder) { const parts = folder.split('/'); for (let i = 1; i <= parts.length; i++) { const sub = parts.slice(0, i).join('/'); if (!p.folders.includes(sub)) p.folders.push(sub); } p.folders.sort(natCmp); }
       const cur = (p.files || []).find((f) => f.path === rel && !f.deleted);
-      const entry = { url: b.url, size_kb: Math.round((Number(b.bytes) || 0) / 1024), mime: clip(b.mime, 80), at: now, by: x.u.name, w: Number(b.width) || undefined, h: Number(b.height) || undefined, dur: Number(b.duration) || undefined };
+      const entry = { url: b.url, size_kb: Math.round((Number(b.bytes) || 0) / 1024), mime: clip(b.mime, 80), at: now, by: who, w: Number(b.width) || undefined, h: Number(b.height) || undefined, dur: Number(b.duration) || undefined };
       if (cur) {
         cur.history = [{ ver: cur.ver || 1, url: cur.url, size_kb: cur.size_kb, at: cur.at, by: cur.by }, ...(cur.history || [])].slice(0, 30);
-        Object.assign(cur, entry, { ver: (cur.ver || 1) + 1 }); if (b.note) cur.note = clip(b.note, 400);
-        out = cur; logAct(p, x.u.name, `Uploaded ${rel} (version ${cur.ver})`);
+        Object.assign(cur, entry, { ver: (cur.ver || 1) + 1 }); if (b.note) cur.note = clip(b.note, 400); if (b.source) cur.source = clip(b.source, 300);
+        out = cur; logAct(p, who, `Uploaded ${rel} (version ${cur.ver})`);
       } else {
         const f = { id: 'f' + token(6).replace(/[^a-zA-Z0-9]/g, '').slice(0, 9), path: rel, ver: 1, note: clip(b.note, 400), status: /^pics\/downloaded/.test(rel) && b.watermark ? 'never-use' : '', source: clip(b.source, 300), history: [], ...entry };
-        p.files = [...(p.files || []), f]; out = f; logAct(p, x.u.name, `Uploaded ${rel}`);
+        p.files = [...(p.files || []), f]; out = f; logAct(p, who, `Uploaded ${rel}`);
       }
     });
-    res.json({ ok: true, file: out });
+    return out;
+  }
+  app.post('/api/ws/:id/files', noStore, wrap(async (req, res) => {
+    const x = await load(req, res, 'edit'); if (!x) return;
+    try { res.json({ ok: true, file: await saveFile(x.p, req.body || {}, x.u.name) }); } catch (e) { fail(res, e); }
   }));
   app.patch('/api/ws/:id/files/:fid', noStore, wrap(async (req, res) => {
     const x = await load(req, res, 'edit'); if (!x) return;
@@ -607,10 +753,88 @@ module.exports = function mountWorkspaces(app, d) {
       p.link = p.link || { token: '', on: false };
       if (b.regenerate || (!p.link.token && b.on)) { p.link.token = token(18); p.link.at = new Date().toISOString(); }
       if (b.on != null) p.link.on = !!b.on;
-      logAct(p, 'Admin', b.regenerate ? 'Made a new AI link (the old one stopped working)' : p.link.on ? 'Turned the AI link on' : 'Turned the AI link off');
+      if (b.write != null) { p.link.write = !!b.write; if (p.link.write && !p.link.key) p.link.key = 'fdk_' + token(24); }
+      if (b.newKey) { p.link.key = 'fdk_' + token(24); }
+      logAct(p, 'Admin', b.newKey ? 'Made a new AI work key (the old key stopped working)' : b.write != null ? (p.link.write ? 'Let the AI work in the workspace (add files, notes, narration)' : 'AI can only read now') : b.regenerate ? 'Made a new AI link (the old one stopped working)' : p.link.on ? 'Turned the AI link on' : 'Turned the AI link off');
       out = p.link;
     });
     res.json({ ok: true, link: out });
+  }));
+
+  // ---------- the AI works in the workspace: /w/<token>/api/... with the work key ----------
+  const AIP = (x) => ['/w/:token/api' + x, '/api/ws-site/:token/api' + x];
+  function keyOk(p, req) {
+    const k = String(req.headers['x-workspace-key'] || req.query.key || (req.body && req.body.key) || '');
+    if (!p.link || !p.link.write || !p.link.key || k.length !== p.link.key.length) return false;
+    return crypto.timingSafeEqual(Buffer.from(k), Buffer.from(p.link.key));
+  }
+  async function aiP(req, res, write) {
+    const p = await byToken(req.params.token);
+    if (!p) { res.status(404).json({ error: 'This link is switched off or wrong.' }); return null; }
+    if (write && !keyOk(p, req)) { res.status(403).json({ error: p.link.write ? 'Wrong or missing work key. Send it in the X-Workspace-Key header.' : 'This workspace is read-only for AI right now. The owner can switch on "Let the AI work here" in the Share tab.' }); return null; }
+    return p;
+  }
+  const AI_WHO = 'AI';
+  app.get(AIP(''), noStore, wrap(async (req, res) => {
+    const p = await aiP(req, res, false); if (!p) return;
+    const base = baseFor(req, `/w/${req.params.token}/`);
+    res.json({ workspace: p.name, read: { manifest: base + 'manifest.json', guide: base + 'AI-README.md' }, write_enabled: !!p.link.write, key_valid: keyOk(p, req),
+      write: { header: 'X-Workspace-Key', uploader: base + 'api/uploader.py', sign: 'POST ' + base + 'api/sign {path,size}', save: 'POST ' + base + 'api/files {path,url,bytes,note}', note: 'POST ' + base + 'api/note {path,note,status}', scene: 'POST ' + base + 'api/scene {n,narration,...}' }, limits_mb: LIMIT_MB });
+  }));
+  app.post(AIP('/sign'), noStore, wrap(async (req, res) => {
+    const p = await aiP(req, res, true); if (!p) return;
+    const [st, j] = signUpload(p, req.body || {}, baseFor(req, `/w/${req.params.token}/api/local-upload`));
+    if (st === 200) j.next = j.mode === 'cloudinary' ? 'POST the file as multipart field "file" plus every key in "fields" to upload_url, then POST api/files with {path, url: <secure_url from the response>, bytes}.' : 'POST the file as multipart field "file" to url?path=<path> with the X-Workspace-Key header, then POST api/files with {path, url, bytes}.';
+    res.status(st).json(j);
+  }));
+  app.post(AIP('/local-upload'), noStore, async (req, res) => {
+    try {
+      if (uploadMode() !== 'local' || !localSave) return res.status(400).json({ error: 'Uploads go to Cloudinary on this server: use upload_url from api/sign.' });
+      const p = await aiP(req, res, true); if (!p) return;
+      if (!cleanPath(req.query.path)) return res.status(400).json({ error: 'That file name or folder is not allowed.' });
+      req.params.id = p.id; localSave(req, res);
+    } catch (e) { res.status(500).json({ error: 'Upload failed.' }); }
+  });
+  app.post(AIP('/files'), noStore, wrap(async (req, res) => {
+    const p = await aiP(req, res, true); if (!p) return;
+    const b = { ...(req.body || {}) }; if (!b.url && b.secure_url) b.url = b.secure_url;
+    try { const f = await saveFile(p, b, AI_WHO); const base = baseFor(req, `/w/${req.params.token}/`); res.json({ ok: true, path: f.path, version: f.ver, url: base + f.path.split('/').map(encodeURIComponent).join('/'), direct: f.url }); } catch (e) { fail(res, e); }
+  }));
+  app.post(AIP('/note'), noStore, wrap(async (req, res) => {
+    const p = await aiP(req, res, true); if (!p) return;
+    const b = req.body || {}; const rel = cleanPath(b.path);
+    try {
+      const out = await change(p.id, (q) => {
+        const f = liveFiles(q).find((z) => z.path === rel); if (!f) throw Object.assign(new Error('No file at that path. Check manifest.json.'), { status: 404 });
+        if (b.note != null) f.note = clip(b.note, 400);
+        if (b.source != null) f.source = clip(b.source, 300);
+        if (b.status != null) { if (!STATUSES.includes(b.status)) throw new Error('status must be one of: "", approved, rejected, never-use'); f.status = b.status; }
+        logAct(q, AI_WHO, `Updated ${f.path}${b.status != null ? ': ' + (STATUS_LABEL[b.status] || 'no mark') : ''}`);
+        return { path: f.path, note: f.note, status: f.status };
+      });
+      res.json({ ok: true, file: out });
+    } catch (e) { fail(res, e); }
+  }));
+  app.post(AIP('/scene'), noStore, wrap(async (req, res) => {
+    const p = await aiP(req, res, true); if (!p) return;
+    const b = req.body || {}; const n = Number(b.n);
+    try {
+      const out = await change(p.id, (q) => {
+        q.scenes = q.scenes || []; let sc = q.scenes.find((z) => z.n === n);
+        if (!sc) { if (!(n >= 1 && n <= 40)) throw new Error('n must be the scene number (1–40).'); sc = { n, title: 'Scene ' + n, start: '', end: '', dur: 30, outline: '', narration: '', locked: false }; q.scenes.push(sc); q.scenes.sort((a, c) => a.n - c.n); }
+        if (sc.locked) throw Object.assign(new Error('Scene ' + n + ' is locked (approved). Only the owner can change it.'), { status: 403 });
+        for (const [k, lim] of [['title', 80], ['start', 8], ['end', 8], ['outline', 1200], ['narration', 8000]]) if (b[k] != null) sc[k] = clip(b[k], lim);
+        if (b.dur != null) sc.dur = Math.max(1, Math.min(3600, Number(b.dur) || sc.dur));
+        logAct(q, AI_WHO, `Updated scene ${n}`);
+        return sc;
+      });
+      res.json({ ok: true, scene: out });
+    } catch (e) { fail(res, e); }
+  }));
+  app.get(AIP('/uploader.py'), wrap(async (req, res) => {
+    const p = await aiP(req, res, false); if (!p) return;
+    res.setHeader('Cache-Control', 'no-store');
+    res.type('text/x-python; charset=utf-8').send(UPLOADER.replace('__BASE__', baseFor(req, `/w/${req.params.token}/`)));
   }));
 
   // ---------- the project site: in-app preview (login) and the private AI link ----------

@@ -419,14 +419,51 @@
     pane.innerHTML = `<div class="cols"><div class="panel"><h2>Workers</h2><p class="mut">Pick who can see this workspace. <b>View</b>: watch, open and download. <b>Edit</b>: also upload files, mark them and edit the script. Everyone else cannot see it at all.</p>
       <div class="people">${S.workers.length ? S.workers.map((w) => { const lv = sh[w.id] || 'none'; return `<div class="person"><span class="av">${w.avatar ? `<img src="${esc(w.avatar)}" alt="">` : esc((w.name || '?')[0])}</span><span class="grow"><span class="person__n">${esc(w.name)}</span><br><span class="person__s">${esc((w.skills || []).join(', '))}</span></span><div class="seg" role="group" aria-label="Access for ${esc(w.name)}">${[['none', 'No access'], ['view', 'View'], ['edit', 'Edit']].map(([k, l]) => `<button data-w="${esc(w.id)}" data-lv="${k}" aria-pressed="${lv === k}">${l}</button>`).join('')}</div></div>`; }).join('') : '<div class="empty"><p>No active workers yet. Invite workers in the Team tab first.</p></div>'}</div></div>
       <div class="stack"><div class="panel"><div class="row"><h2 class="grow">AI / direct link</h2><label class="sw" title="AI link on or off"><input type="checkbox" id="lkOn" ${link.on ? 'checked' : ''} aria-label="AI link on"><span></span></label></div>
-        <p class="mut">A private, read-only link to the project site and <b>manifest.json</b>, so another AI tool can fetch every file by URL. Anyone with the link can view, so only give it to tools you trust. Turn it off any time.</p>
+        <p class="mut">A private link for the other AI. With it, the AI reads the project site and <b>manifest.json</b> (every file by URL). Switch on <b>Let the AI work here</b> so it can also save its work. Anyone with the link can view, so only give it to the AI you use. Turn it off any time.</p>
         ${link.on && url ? `<div class="stack" style="gap:8px"><div class="linkbox"><code>${esc(url)}</code><button class="b b--sm" data-cp="${esc(url)}">${ic('copy')}Copy</button></div><div class="linkbox"><code>${esc(url)}manifest.json</code><button class="b b--sm" data-cp="${esc(url)}manifest.json">${ic('copy')}Copy</button></div>
-          <div class="row"><a class="b b--sm" href="${esc(url)}" target="_blank" rel="noopener">${ic('ext')}Open</a><button class="b b--sm b--d" id="lkNew">${ic('undo')}Make a new link</button></div><p class="small mut" style="margin:0">A new link stops the old one at once.</p></div>` : '<p class="small mut" style="margin:0">The link is off: nobody outside can open the site or manifest.</p>'}</div>
+          <div class="row"><a class="b b--sm" href="${esc(url)}" target="_blank" rel="noopener">${ic('ext')}Open</a><button class="b b--sm b--d" id="lkNew">${ic('undo')}Make a new link</button></div><p class="small mut" style="margin:0">A new link stops the old one at once.</p>
+          <div class="aiw"><div class="row"><span class="grow"><b>Let the AI work here</b><br><span class="small mut">With the work key it can upload videos, frames, audio and scripts (new versions, nothing is deleted), mark files and fill in scene narration.</span></span><label class="sw"><input type="checkbox" id="lkW" ${link.write ? 'checked' : ''} aria-label="Let the AI work here"><span></span></label></div>
+          ${link.write && link.key ? `<div class="linkbox"><code>${esc(link.key)}</code><button class="b b--sm" data-cp="${esc(link.key)}">${ic('copy')}Copy key</button></div><div class="row"><button class="b b--sm b--d" id="lkNewKey">${ic('undo')}Make a new key</button></div>` : ''}</div>
+          <button class="b b--p" id="lkMsg">${ic('copy')}Copy message for the AI</button><p class="small mut" style="margin:0">Paste it to the other AI. It has the link${link.write ? ', the work key' : ''} and exactly how to use them.</p></div>` : '<p class="small mut" style="margin:0">The link is off: nobody outside can open the site or manifest.</p>'}</div>
         <div class="panel"><h2>Put it on GitHub Pages</h2><p class="mut">Download the site (home page, both players, manifest.json, README-GITHUB.md). Big files stay here and are linked by URL.</p><a class="b" href="/api/ws/${esc(p.id)}/export.zip">${ic('zip')}Download site zip</a></div></div></div>`;
     $$('[data-lv]', pane).forEach((b) => { b.onclick = async () => { if (b.getAttribute('aria-pressed') === 'true') return; const w = S.workers.find((x) => x.id === b.dataset.w); if (await act(() => api('POST', `/api/ws/${p.id}/share`, { workerId: b.dataset.w, level: b.dataset.lv }), b.dataset.lv === 'none' ? `${w.name} no longer has access` : `Shared with ${w.name}`)) refresh(); }; });
     $$('[data-cp]', pane).forEach((b) => { b.onclick = () => copy(b.dataset.cp); });
     $('#lkOn').onchange = async (e) => { if (await act(() => api('POST', `/api/ws/${p.id}/link`, { on: e.target.checked }), e.target.checked ? 'AI link is on' : 'AI link is off')) refresh(); else e.target.checked = !e.target.checked; };
+    const lw = $('#lkW'); if (lw) lw.onchange = async (e) => { if (await act(() => api('POST', `/api/ws/${p.id}/link`, { write: e.target.checked }), e.target.checked ? 'The AI can now work here' : 'The AI can only read now')) refresh(); else e.target.checked = !e.target.checked; };
+    const nk = $('#lkNewKey'); if (nk) nk.onclick = async () => { if (!(await confirmBox('Make a new key?', 'The current key stops working straight away. Give the AI the new message.', 'Make new key', true))) return; if (await act(() => api('POST', `/api/ws/${p.id}/link`, { newKey: true }), 'New key made')) refresh(); };
+    const lm = $('#lkMsg'); if (lm) lm.onclick = () => {
+      const msg = aiMessage(p, url, link);
+      const d = dlg(`<div class="dlg__h"><h2>Message for the AI</h2><button class="b b--ic" data-close aria-label="Close">${ic('x')}</button></div><div class="dlg__b"><p class="small mut" style="margin:0">Copy this and paste it to the other AI.${link.write ? ' It contains the work key: only give it to that AI.' : ''}</p><textarea class="in" readonly rows="14" style="font-family:ui-monospace,Menlo,monospace;font-size:12.5px" aria-label="Message for the AI">${esc(msg)}</textarea></div><div class="dlg__f"><button class="b" data-close>Close</button><button class="b b--p" data-cpy>${ic('copy')}Copy message</button></div>`, 'wide');
+      const ta = $('textarea', d);
+      $('[data-cpy]', d).onclick = async () => { try { await navigator.clipboard.writeText(msg); toast('Message copied'); d.close(); } catch (_) { ta.focus(); ta.select(); toast('Selected: press Copy on your keyboard or menu'); } };
+    };
     const nl = $('#lkNew'); if (nl) nl.onclick = async () => { if (!(await confirmBox('Make a new link?', 'The current link stops working straight away. Tools using it will need the new one.', 'Make new link', true))) return; if (await act(() => api('POST', `/api/ws/${p.id}/link`, { regenerate: true, on: true }), 'New link made')) refresh(); };
+  }
+
+  function aiMessage(p, base, link) {
+    const L = [];
+    L.push(`You have a permanent workspace for "${p.name}". Use it as your storage while you work, and keep it up to date.`, '');
+    L.push('READ (no key needed)');
+    L.push(`- Manifest, every file with its direct URL, kind, size, note and status: ${base}manifest.json`);
+    L.push(`- Full guide: ${base}AI-README.md`);
+    L.push(`- Site: ${base}   Players: ${base}project/watch-a.html , ${base}project/watch-b.html`);
+    L.push('- Never use files listed in the manifest under rules.never_use or rules.rejected.');
+    if (link.write && link.key) {
+      L.push('', `WRITE (work key: ${link.key} , send it in the header X-Workspace-Key)`);
+      L.push('Upload with the ready script (Python 3, no extra installs):');
+      L.push(`  curl -s ${base}api/uploader.py -o ws_upload.py`);
+      L.push(`  python3 ws_upload.py --key ${link.key} ./A-full.mp4 mp4/A-full.mp4 --note "Version A full, 1080p30"`);
+      L.push(`  python3 ws_upload.py --key ${link.key} --folder ./frames/scene5 frames/scene5`);
+      L.push('Folders: mp4/ (A-full.mp4, B-full.mp4, A-scene1..8.mp4, B-scene1..8.mp4), frames/sceneN/, audio/ (scene-1..8.mp3 + music/SFX beds), pics/user-supplied/, pics/downloaded-candidates/, project/ (players, Python builders).');
+      L.push(`Same path again = a new version (the old one is kept). Limits: ${S.limits.video || 100} MB per video or audio file, ${S.limits.image || 10} MB per image, ${S.limits.raw || 10} MB for other files.`);
+      L.push(`Mark a file: POST ${base}api/note {"path":"...","status":"never-use","note":"Getty watermark"}`);
+      L.push(`Scene narration: POST ${base}api/scene {"n":5,"narration":"exact spoken words"}`);
+      L.push('After each upload, re-read manifest.json to confirm.');
+    } else {
+      L.push('', 'You can read only. Send finished files to the owner, who will upload them.');
+    }
+    if (p.disclaimer) L.push('', 'Keep the disclaimer on everything: ' + p.disclaimer);
+    return L.join('\n');
   }
 
   // ---------- settings (admin) ----------
