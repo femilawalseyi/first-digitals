@@ -155,3 +155,13 @@ div.f{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
 .pv img,.pv video{max-height:46vh}
 .pj-head>.grow{min-width:min(100%,340px)}
 @media(max-width:620px){.pj-head{gap:10px}.pj-head h1{font-size:30px}}
+/* Task 45b: videos panel + inside the admin tab */
+.vlist{display:flex;flex-direction:column;gap:8px}
+.vrow{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.035);border:1px solid var(--line)}
+.vrow.is-empty{border-style:dashed;background:none}
+.vrow__play{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex:none;border:0;cursor:pointer;background:rgba(255,45,30,.16);color:#ffb0a8}.vrow.is-empty .vrow__play{background:rgba(255,255,255,.05);color:var(--mut2);cursor:default}
+.vrow b{word-break:break-all}
+.embed .ws-top__back,.embed .ws-top__brand img{display:none}
+.embed .ws-top{padding:10px 18px;background:rgba(12,6,6,.9)}
+.embed .ws-bg{background:var(--ink)}
+@media(max-width:620px){.vrow{flex-wrap:wrap}.vrow .b{margin-left:52px}}

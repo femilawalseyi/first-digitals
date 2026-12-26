@@ -240,7 +240,7 @@ body.has-fs .card { border-color: var(--fs-line); }
   body.has-fs .dash__bar { height: 56px; padding: 0 16px; padding-top: env(safe-area-inset-top); height: calc(56px + env(safe-area-inset-top)); }
   .fs-site span { display: none; }
   .fs-site { width: 38px; padding: 0; justify-content: center; margin-left: auto; }
-  .fs-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; margin: 0; gap: 0; display: grid; grid-template-columns: repeat(6, 1fr); padding: 6px 2px env(safe-area-inset-bottom); height: var(--fs-nav-h); background: rgba(14,8,8,.94); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border-top: 1px solid var(--fs-line); }
+  .fs-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; margin: 0; gap: 0; display: grid; grid-template-columns: repeat(7, 1fr); padding: 6px 2px env(safe-area-inset-bottom); height: var(--fs-nav-h); background: rgba(14,8,8,.94); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border-top: 1px solid var(--fs-line); }
   .fs-tab { flex-direction: column; justify-content: center; gap: 4px; height: 52px; padding: 0; border-radius: 12px; font-size: 10.5px; min-width: 0; font-weight: 600; background: none !important; }
   .fs-tab__ic { width: 26px; height: 26px; }
   .fs-tab__ic svg { width: 23px; height: 23px; }
@@ -339,3 +339,8 @@ body.has-fs .card { border-color: var(--fs-line); }
   body.has-fs .ta-chip { white-space: normal; min-width: 0; }
   body.has-fs .dash__main :is(ul, ol) li { min-width: 0; }
 }
+
+/* Task 45b: 7 main tabs on phones */
+@media (max-width: 760px) { .fs-tab__l { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 1px; } }
+@media (max-width: 400px) { .fs-tab { font-size: 9.5px; letter-spacing: -.01em; } }
+@media (max-width: 420px) { .fs-tab[data-major="workspaces"] .fs-tab__l { font-size: 8.8px; letter-spacing: -.03em; overflow: visible; text-overflow: clip; } }

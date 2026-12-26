@@ -2,6 +2,8 @@
 (function () {
   'use strict';
   const main = document.getElementById('wsMain');
+  const EMBED = /[?&]embed=1/.test(location.search) || window.top !== window;
+  if (EMBED) document.documentElement.classList.add('embed');
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -49,6 +51,8 @@
   const canEdit = () => S.p && (S.p.level === 'admin' || S.p.level === 'edit');
   const live = () => (S.p.files || []).filter((f) => !f.deleted);
   const thumb = (url, w) => /res\.cloudinary\.com\/.+\/image\/upload\//.test(url) && !/\.svg$/i.test(url) ? url.replace('/image/upload/', `/image/upload/c_fill,w_${w || 360},h_${Math.round((w || 360) * 0.625)},q_auto,f_auto/`) : url;
+  // a real download (named file) for Cloudinary pictures, videos and audio; other files open as they are
+  const dl = (url, path) => { const m = /^(https:\/\/res\.cloudinary\.com\/[^/]+\/(?:image|video)\/upload\/)(.*)$/.exec(url || ''); if (!m) return url; const nm = String(path || '').split('/').pop().replace(/\.[^.]+$/, '').replace(/[^\w-]/g, '_').slice(0, 80) || 'file'; return m[1] + 'fl_attachment:' + nm + '/' + m[2]; };
   const statusChip = (st) => st === 'approved' ? `<span class="chip chip--ok">${ic('check')}Approved</span>` : st === 'rejected' ? `<span class="chip chip--bad">${ic('x')}Rejected</span>` : st === 'never-use' ? `<span class="chip chip--bad">${ic('alert')}Never use</span>` : '';
   function dlg(html, cls) {
     const d = document.createElement('dialog'); if (cls) d.className = cls; d.innerHTML = html; document.body.appendChild(d);
@@ -193,7 +197,14 @@
       need.push([g.py > 0, `Python builders in project/ so frames can be rebuilt (${g.py})`, 'files:project']);
     }
     const linkOn = isAdmin() && p.link && p.link.on;
+    const vids = live().filter((x) => group(x.path) === 'video').sort((a, b) => { const r = (x) => (/full/i.test(x.path) ? 0 : 1); return r(a) - r(b) || nat(a.path, b.path); });
+    const vrow = (f) => { const nm = f.path.split('/').pop(); return `<div class="vrow"><button class="vrow__play" data-file="${esc(f.id)}" aria-label="Play ${esc(nm)}">${ic('play')}</button><span class="grow" style="min-width:0"><b>${esc(nm)}</b><br><span class="small mut">${kb(f.size_kb)}${(f.ver || 1) > 1 ? ' · version ' + f.ver : ''} · ${when(f.at)}${f.status ? ' · ' + esc((S.statuses || {})[f.status] || f.status) : ''}</span></span><a class="b b--sm b--p" href="${esc(dl(f.url, f.path))}" download="${esc(nm)}">${ic('down')}Download</a></div>`; };
+    const want = ss ? ['mp4/A-full.mp4', 'mp4/B-full.mp4'].filter((x) => !vids.some((v) => v.path.toLowerCase() === x.toLowerCase())) : [];
+    const videosPanel = `<div class="panel"><div class="row"><h2 class="grow">Videos</h2>${vids.length ? `<span class="chip">${vids.length} ready</span>` : ''}</div><p class="mut">${vids.length ? 'Tap Download to save a video to this device.' : 'No videos yet.'} ${canEdit() ? 'When the videos are ready, put them in <b>Files → mp4</b>' + (ss ? ' named A-full.mp4, B-full.mp4, A-scene1.mp4 …' : '') + ' and they show up here.' : ''}</p>
+      <div class="vlist">${vids.slice(0, 6).map(vrow).join('')}${want.map((x) => `<div class="vrow is-empty"><span class="vrow__play" aria-hidden="true">${ic('film')}</span><span class="grow"><b>${esc(x.split('/').pop())}</b><br><span class="small mut">Not uploaded yet</span></span>${canEdit() ? `<button class="b b--sm" data-up="mp4">${ic('up')}Upload</button>` : ''}</div>`).join('')}</div>
+      ${vids.length > 6 ? `<button class="b b--sm" data-to="files:mp4" style="margin-top:10px">See all ${vids.length} videos</button>` : ''}</div>`;
     pane.innerHTML = `<div class="cols"><div class="stack">
+      ${videosPanel}
       ${ss ? `<div class="panel"><h2>The two versions</h2><p class="mut">Same script, two styles. Players work now and get better as you add files.</p><div class="vcards">
         ${(p.versions || []).map((v) => `<button class="vcard vcard--${esc(v.key)}" data-watch="${v.key === 'A' ? 'project/watch-a.html' : 'project/watch-b.html'}"><div class="vcard__art" aria-hidden="true">${v.key === 'A' ? '<b>Same</b><b>Script</b>' : '<b>The Same Script</b>'}</div><div class="vcard__b"><small>Version ${esc(v.key)} · ${esc(v.style)}</small><h4>${esc(v.name)}</h4><p class="small mut" style="margin:4px 0 0">${esc(v.desc)}</p></div></button>`).join('')}</div></div>
       <div class="panel"><h2>Progress</h2><div class="prog">${tile(g.words, N, 'Scenes with narration words')}${tile(g.vo, N, 'Narration audio')}${tile(g.aSc, N, 'Version A scene MP4s')}${tile(g.fr, N, 'Version B frame sets')}${tile(g.bSc, N, 'Version B scene MP4s')}${tile((g.aFull ? 1 : 0) + (g.bFull ? 1 : 0), 2, 'Full MP4s (A + B)')}</div></div>` :
@@ -212,6 +223,8 @@
     $$('[data-watch]', pane).forEach((b) => { b.onclick = () => { S.watchPage = b.dataset.watch; switchTab('watch'); }; });
     $$('[data-to]', pane).forEach((b) => { b.onclick = () => { const [t, f] = b.dataset.to.split(':'); if (f != null) S.folder = f; switchTab(t); }; });
     $$('[data-go2]', pane).forEach((b) => { b.onclick = () => switchTab(b.dataset.go2); });
+    $$('[data-file]', pane).forEach((b) => { b.onclick = () => fileDialog(b.dataset.file); });
+    $$('[data-up]', pane).forEach((b) => { b.onclick = () => { S.folder = b.dataset.up; switchTab('files'); setTimeout(() => { const u = $('#fUp'); if (u) u.click(); }, 60); }; });
   }
 
   // ---------- files ----------
@@ -274,7 +287,7 @@
     const th = g === 'image' ? `<img src="${esc(thumb(f.url))}" alt="" loading="lazy">` : g === 'video' && /res\.cloudinary\.com/.test(f.url) ? `<img src="${esc(f.url.replace('/video/upload/', '/video/upload/so_1,c_fill,w_360,h_225/').replace(/\.[a-z0-9]+$/i, '.jpg'))}" alt="" loading="lazy" onerror="this.remove()">` : ic(gIcon[g], 'big');
     return `<div class="file ${f.status === 'never-use' ? 'never' : ''}"><button class="file__th" ${del ? '' : `data-file="${esc(f.id)}"`} aria-label="Open ${esc(name)}">${th}<span class="ext">${esc(ext(f.path) || 'file')}</span><span class="st">${statusChip(f.status)}</span></button>
       <div class="file__b"><div style="min-width:0"><div class="file__n">${esc(name)}</div><div class="file__m">${del ? esc(f.path) + ' · deleted ' + when(f.deleted) : `${kb(f.size_kb)}${(f.ver || 1) > 1 ? ' · v' + f.ver : ''} · ${when(f.at)}`}</div>${f.note && !del ? `<div class="file__m" title="${esc(f.note)}">${esc(f.note.slice(0, 60))}${f.note.length > 60 ? '…' : ''}</div>` : ''}</div>
-      ${del ? (canEdit() ? `<button class="b b--sm" data-undel="${esc(f.id)}">${ic('undo')}Restore</button>` : '') : `<button class="b b--ic b--sm" data-file="${esc(f.id)}" aria-label="Details for ${esc(name)}">${ic('more')}</button>`}</div></div>`;
+      ${del ? (canEdit() ? `<button class="b b--sm" data-undel="${esc(f.id)}">${ic('undo')}Restore</button>` : '') : `${g === 'video' || g === 'audio' ? `<a class="b b--ic b--sm" href="${esc(dl(f.url, f.path))}" download="${esc(name)}" aria-label="Download ${esc(name)}" title="Download">${ic('down')}</a>` : ''}<button class="b b--ic b--sm" data-file="${esc(f.id)}" aria-label="Details for ${esc(name)}"${g === 'video' || g === 'audio' ? ' style="margin-left:4px"' : ''}>${ic('more')}</button>`}</div></div>`;
   }
   function fileDialog(id) {
     const p = S.p; const f = (p.files || []).find((x) => x.id === id); if (!f) return;
@@ -285,13 +298,13 @@
     const d = dlg(`<div class="dlg__h"><h2>${esc(name)}</h2><button class="b b--ic" data-close aria-label="Close">${ic('x')}</button></div>
       <div class="dlg__b"><div class="pv">${pv}</div>
         <div class="row small mut"><span>${esc(f.path)}</span><span>·</span><span>${kb(f.size_kb)}</span><span>·</span><span>Version ${f.ver || 1}</span><span>·</span><span>${esc(f.by || '')} ${when(f.at)}</span></div>
-        <div class="row"><a class="b b--sm" href="${esc(group(f.path) === 'text' ? site : f.url)}" target="_blank" rel="noopener">${ic('ext')}Open</a><button class="b b--sm" data-copy>${ic('copy')}Copy link</button><a class="b b--sm" href="${esc(f.url)}" download>${ic('down')}Download</a></div>
+        <div class="row"><a class="b b--sm" href="${esc(group(f.path) === 'text' ? site : f.url)}" target="_blank" rel="noopener">${ic('ext')}Open</a><button class="b b--sm" data-copy>${ic('copy')}Copy link</button><a class="b b--sm b--p" href="${esc(dl(f.url, f.path))}" download="${esc(name)}">${ic('down')}Download</a></div>
         ${edit ? `<label class="f">Name and folder<input class="in" data-path value="${esc(f.path)}"></label>
         <label class="f">Note<textarea class="in" data-note rows="2" placeholder="e.g. Rejected first synth bed, or crop the watermark">${esc(f.note || '')}</textarea></label>
         ${/^pics\//.test(f.path) ? `<label class="f">Source (where it came from)<input class="in" data-src value="${esc(f.source || '')}" placeholder="URL or credit"></label>` : ''}
         <div class="f"><span class="small" style="font-weight:650;color:var(--mut)">Mark</span><div class="seg" role="group" aria-label="Mark this file">${[['', 'No mark'], ['approved', 'Approved'], ['rejected', 'Rejected'], ['never-use', 'Never use']].map(([k, l]) => `<button type="button" data-st="${k}" aria-pressed="${st === k}">${l}</button>`).join('')}</div><span class="small mut">Rejected and Never-use files are left out of the players and flagged in manifest.json (use Never use for watermarked or unlicensed pictures).</span></div>`
         : `${f.note ? `<p style="margin:0"><b>Note:</b> ${esc(f.note)}</p>` : ''}${st ? `<p style="margin:0">${statusChip(st)}</p>` : ''}`}
-        ${(f.history || []).length ? `<div><b class="small">Earlier versions</b><div class="hist" style="margin-top:6px">${f.history.map((h) => `<div><span class="grow">Version ${h.ver} · ${kb(h.size_kb)} · ${esc(h.by || '')} ${when(h.at)}</span><a class="b b--sm" href="${esc(h.url)}" target="_blank" rel="noopener">Open</a>${edit ? `<button class="b b--sm" data-restore="${h.ver}">${ic('undo')}Bring back</button>` : ''}</div>`).join('')}</div></div>` : ''}
+        ${(f.history || []).length ? `<div><b class="small">Earlier versions</b><div class="hist" style="margin-top:6px">${f.history.map((h) => `<div><span class="grow">Version ${h.ver} · ${kb(h.size_kb)} · ${esc(h.by || '')} ${when(h.at)}</span><a class="b b--sm" href="${esc(dl(h.url, f.path))}" download>${ic('down')}</a>${edit ? `<button class="b b--sm" data-restore="${h.ver}">${ic('undo')}Bring back</button>` : ''}</div>`).join('')}</div></div>` : ''}
       </div>
       <div class="dlg__f">${edit ? `<button class="b b--d" data-del style="margin-right:auto">${ic('trash')}Delete</button><button class="b" data-close>Cancel</button><button class="b b--p" data-save>Save</button>` : '<button class="b" data-close>Close</button>'}</div>`, 'wide');
     $('[data-copy]', d).onclick = () => copy(f.url);

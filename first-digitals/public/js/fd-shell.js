@@ -1,4 +1,4 @@
-/* FD Studio navigation: 6 big tabs (Chats, Clients, Team, Leads, Website, Settings).
+/* FD Studio navigation: 7 big tabs (Chats, Clients, Team, Workspaces, Leads, Website, Settings).
    Desktop: tabs in the top bar. Phone and app: a bottom bar, and you swipe left or right to move between them.
    The old section buttons stay in the page (hidden) so every existing screen keeps working. */
 (function () {
@@ -12,18 +12,20 @@
     website: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M7 6.5h.01M10 6.5h.01"/></svg>',
     settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
     team: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/></svg>',
+    workspaces: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M10 9.5v5l4-2.5z"/></svg>',
     site: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7M9 7h8v8"/></svg>'
   };
   var MAJORS = [
     { id: 'chats', label: 'Chats', portal: 'chats' },
     { id: 'clients', label: 'Clients', portal: 'clients' },
     { id: 'team', label: 'Team', tab: 'team' },
+    { id: 'workspaces', label: 'Workspaces', tab: 'workspaces' },
     { id: 'leads', label: 'Leads', subs: [['requests', 'Requests', 'portal:requests'], ['spots', 'Spots', 'spots'], ['inquiries', 'Inquiries', 'inquiries']] },
     { id: 'website', label: 'Website', subs: [['portfolio', 'Portfolio', 'portfolio'], ['coaches', 'Coaches videos', 'coaches'], ['programs', 'Programs', 'programs'], ['logos', 'Logos', 'clients'], ['offers', 'Hero offers', 'offers']] },
     { id: 'settings', label: 'Settings', tab: 'settings' }
   ];
   // which big tab an old section button belongs to
-  var OF_TAB = { spots: ['leads', 'spots'], inquiries: ['leads', 'inquiries'], portfolio: ['website', 'portfolio'], coaches: ['website', 'coaches'], programs: ['website', 'programs'], clients: ['website', 'logos'], offers: ['website', 'offers'], settings: ['settings', null], team: ['team', null] };
+  var OF_TAB = { spots: ['leads', 'spots'], inquiries: ['leads', 'inquiries'], portfolio: ['website', 'portfolio'], coaches: ['website', 'coaches'], programs: ['website', 'programs'], clients: ['website', 'logos'], offers: ['website', 'offers'], settings: ['settings', null], team: ['team', null], workspaces: ['workspaces', null] };
 
   var st = { major: 'chats', subs: { leads: 'requests', website: 'portfolio' } };
   try { var saved = JSON.parse(localStorage.getItem(KEY) || 'null'); if (saved && saved.major) { st.major = saved.major; st.subs = Object.assign(st.subs, saved.subs || {}); } } catch (_) {}
