@@ -111,6 +111,8 @@ function normalizeStore(raw) {
     portal: require('./portal.js').normalizePortal(raw.portal),
     team: raw.team && typeof raw.team === 'object' ? raw.team : undefined,
     workspaces: raw.workspaces && typeof raw.workspaces === 'object' ? raw.workspaces : undefined,
+    insight: raw.insight && typeof raw.insight === 'object' ? raw.insight : undefined,
+    seo: raw.seo && typeof raw.seo === 'object' ? raw.seo : undefined,
     alerts: { ...base.alerts, ...(raw.alerts || {}) }
   };
 }
@@ -1651,6 +1653,10 @@ app.get('/api/app/version', wrap(async (req, res) => {
 
 // ---- client space (/my-project): roadmap, messages, voice notes, reviews ----
 const portalHooks = {}; let portalApi = null;
+// Task 50: the daily growth cron also closes the business study's month when a new month has started (no extra cron job)
+app.use('/api/cron/growth', (req, res, next) => {
+  (async () => { const I = require('./insight.js'); const s = await readStore(); const ni = I.normalizeInsight(s.insight); const d = new Date(); if (ni.cursor < Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)) await mutateStore((x) => { I.run(x); }); })().catch((e) => console.error('insight close failed', e && e.message)).finally(() => next());
+});
 require('./portal.js')(app, {
   push, spotSummary, hooks: portalHooks, expose: (x) => { portalApi = x; },
   readStore, readStoreFresh, mutateStore, requireAuth, wrap, newId, isEmail, escHtml, emSafe, emailShell, smtpSend, mailCreds, ownerInbox,
@@ -1661,7 +1667,12 @@ require('./portal.js')(app, {
 require('./team.js')(app, { api: () => portalApi, hooks: portalHooks, push, readStore, readStoreFresh, mutateStore, requireAuth, wrap, newId, isEmail, escHtml, smtpSend, mailCreds, ownerInbox, SESSION_SECRET, IS_VERCEL, HAS_CLOUDINARY, PUBLIC });
 
 // ---- Workspaces (Task 45): project homes the admin shares with chosen workers ----
+// Task 50: the monthly business study (competitive edge, what clients want, features, the team) and the hidden SEO desk
+require('./insight.js')(app, { readStore, mutateStore, wrap, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session), spots: (s) => ({ total: spotsTotalOf(s), claimed: (s.spotClaims || []).length }) });
+require('./seo.js')(app, { readStore, mutateStore, wrap, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session) });
 require('./workspaces.js')(app, { readStore, mutateStore, wrap, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session), push: (o) => app.locals.fdPushWorkers && app.locals.fdPushWorkers([o.workerId], { title: o.title, body: o.body, url: o.url, tag: 'ws' }), IS_VERCEL, HAS_CLOUDINARY, CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET, UPLOADS, multer });
+app.get(['/insight', '/insight/'], (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.sendFile(path.join(PUBLIC, 'insight', 'index.html')); });
+app.get(['/seo-desk', '/seo-desk/', '/admin/seo'], (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Robots-Tag', 'noindex, nofollow'); res.sendFile(path.join(PUBLIC, 'seo-desk', 'index.html')); });
 app.get(['/workspaces', '/workspaces/'], (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.sendFile(path.join(PUBLIC, 'workspaces', 'index.html')); });
 
 // ---- Assistant learning (Task 25): separate storage, allow-listed reading, safety test before use ----

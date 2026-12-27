@@ -118,8 +118,39 @@ async function answer(A, q, ctx, now, sense, ms) {
     const m = ctx.mem ? require('./team-ai-memory.js').norm(ctx.mem) : null; const t = now || Date.now();
     ctx = { ...ctx, _longReady: true, _realName: ctx.name, ...(m && m.nick ? { name: m.nick } : {}), ...(m && m.workAt && t - m.workAt < 45 * 60000 && t >= m.workAt ? { _quietWork: true } : {}) };
   }
-  const r = await answerCore(A, q, ctx, now, sense, ms);
-  return (ctx && (ctx._clause || ctx._fixed)) ? r : require('./team-ai-talk.js').vary(r, ctx, (ctx && ctx.hist) || [], q, now);
+  // Task 46: observe first (grief, sickness, hold-ups in pidgin, sarcasm, worry, "I've asked three times", nobody replying,
+  // "how do I tell the client..."), then the normal answer, then small fixes (both questions answered, a human first line)
+  const top = ctx && !ctx._clause && !ctx._fixed && !ctx._noObserve; let O = null; let fx = q;
+  // Task 50: a clear question about First Digitals is answered before everyday talk ("how is the business doing?")
+  if (top) { let k = null; try { const F = require('./fd-facts.js'); k = F.answer(q, ctx); if (!k) { const q2 = require('./text-fix.js').fix(q, { keep: [] }); if (q2 && q2 !== q) k = F.answer(q2, ctx); } } catch (_) { k = null; } if (k) return { text: k.text, fd: k.fd, asked: q }; }
+  if (top) {
+    try { O = require('./team-ai-observe.js'); } catch (_) { O = null; }
+    if (O) {
+      try { const keep = [ctx.name, ctx._realName, ...(ctx.team || []).map((p) => p && p.name), ...(ctx.clients || []).map((c) => c && c.name), ...(ctx.tasks || []).map((t) => t && t.client), ...(ctx.tasks || []).map((t) => t && t.title)].filter(Boolean).join(' ').split(/\s+/).filter(Boolean); fx = require('./text-fix.js').fix(q, { keep }) || q; } catch (_) { fx = q; }
+      const b0 = O.before(q, ctx, now || Date.now(), (ctx && ctx.hist) || [], fx);
+      // Task 49: everyday gist that keeps its thread (details, "what would you do?", "lol", "where were we?"), after
+      // observe (grief, hold-ups, sarcasm, writing...) and never over a know-how answer
+      let g = null; try { g = require('./team-ai-gist.js').gist(q, fx, ctx, now || Date.now(), (ctx && ctx.hist) || [], b0); } catch (_) { g = null; }
+      // a weak gist reply (a bare reaction, or no topic word of its own) gives way when the meaning reader clearly hears
+      // everyday talk ("lmaooo", "back again", "make me smile", "I will talk to you later")
+      if (g && g.weak && sense) {
+        let mm = null; try { mm = await match(fx, sense, 1500); } catch (_) { mm = null; }
+        const EVERY = /^(greet|howareyou|fine|back|away|bye|ok|yes|no|maybe|joke|laugh|praise|thanks|sorry|busy|done|newhere|confused|repeat|who|app|tired|stressed|sad|happy|chat)$/;
+        // inside a running story only a clear greeting, goodbye, "brb" or joke request breaks it ("it came out really nice" stays on the food)
+        const STORYBREAK = /^(greet|howareyou|back|away|bye|laugh|who|app|repeat|confused|sad|stressed|tired|chat|busy|newhere|joke)$/;
+        if (mm && mm.talk && EVERY.test(mm.talk) && mm.score >= 0.74 && (!g.story || (STORYBREAK.test(mm.talk) && mm.score >= 0.8 && !(mm.talk === 'joke' && /^(movies|music)$/.test(g.topic || ''))))) g = null;
+      }
+      if (g) { delete g.weak; delete g.story; return g; }
+      const b = b0;
+      if (b) { // keep what the chat memory would have saved ("my uncle's burial is on Saturday" is remembered as well)
+        try { const e = require('./team-ai-topics.js').early(fx, ctx, now || Date.now(), (ctx && ctx.hist) || []); if (e && e.remember) { b.remember = e.remember; if (e.remember.event && e.remember.label && e.remember.val) b.text += `\n\nI'll remember that ${e.remember.label} is on ${e.remember.val}.`; } } catch (_) {}
+        return b;
+      }
+    }
+  }
+  const r = await answerCore(A, O ? String(q).replace(/\bsick and tired of\b/gi, 'fed up with').replace(/\b(?:sick|tired) of\b/gi, 'fed up with') : q, ctx, now, sense, ms);
+  const v = (ctx && (ctx._clause || ctx._fixed)) ? r : require('./team-ai-talk.js').vary(r, ctx, (ctx && ctx.hist) || [], q, now);
+  return O ? O.after(q, v, ctx, now || Date.now(), (ctx && ctx.hist) || [], fx) : v;
 }
 async function answerCore(A, q, ctx, now, sense, ms) {
   const Talk = require('./team-ai-talk.js'); const hist = (ctx && ctx.hist) || [];
@@ -128,6 +159,9 @@ async function answerCore(A, q, ctx, now, sense, ms) {
     let fx = q; try { fx = require('./text-fix.js').fix(q, { keep }); } catch (_) {}
     if (fx && fx !== q) { if (sense && sense.prime) await sense.prime([fx], ms || 1500).catch(() => {}); return answer(A, fx, { ...ctx, _fixed: true, _raw: q }, now, sense, ms); }
   }
+  // Task 50: clear questions about First Digitals itself (prices, how clients start, websites, the coaches offer, contact,
+  // approvals, the portal) and what the monthly business study learnt (edge, what clients want, the team, why people leave)
+  if (!(ctx && ctx._clause)) { let k = null; try { k = require('./fd-facts.js').answer(q, ctx); } catch (_) { k = null; } if (k) return { text: k.text, fd: k.fd, asked: q }; }
   const workAnswer = async (x) => {
     const a = A.answerWorker(x, ctx, now); if (!a.unsure || !sense) return { ...a, asked: x };
     const m = await match(x, sense, ms);

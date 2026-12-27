@@ -415,7 +415,9 @@ module.exports = function mountTeam(app, d) {
         flagged: ms.filter((m) => (m.flags || []).length).length, cases: (hrRec.cases || []).filter((c) => c.workerId === x.id && c.kind !== 'concern' && c.status !== 'dismissed' && Math.abs(now - Date.parse(c.at || 0)) < 30 * 86400000).length };
     });
     return { dm, name: w.name, skills: w.skills || [], away: l ? { kind: l.kind, until: leaveUntil(l), cover } : null, tasks, inbox, reviewsForMe, myReviews, score: sc[w.id] || null, rank: sc[w.id] && sc[w.id].rank, of: sc[w.id] && sc[w.id].of,
-      policy: POLICY.ALL, sections: POLICY.SECTIONS, company, clients, team: mates, hrPeople, workerId: w.id,
+      policy: POLICY.ALL, sections: POLICY.SECTIONS, company: { ...company, coachSpots: (() => { const n = Number(st.spotsTotal); return Number.isFinite(n) && n >= 1 ? Math.min(100, Math.round(n)) : 5; })(), coachClaimed: (s.spotClaims || []).length }, clients, team: mates, hrPeople, workerId: w.id,
+      // Task 50: what the monthly business study learnt (no individual people for workers)
+      brain: (() => { try { return require('./insight.js').forAI(s, false); } catch (_) { return null; } })(),
       recent: team.threads.filter((x) => x.thread === 'ai:' + w.id && x.from === 'ai').slice(-6).map((x) => ({ text: String(x.text || ''), at: x.at })),
       // the last turns of this AI chat (oldest first), so "yes", "explain that again" and "I mean..." make sense
       busy: busyOf(team, w.id),

@@ -3140,3 +3140,11 @@ html.az-claim-open { overflow: hidden; }
   background: linear-gradient(135deg, #fff6c4 0%, #ffd84a 30%, #ffbf00 60%, #f2a900 100%); }
 .az-claim__mailtx { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .az-claim__mailtx strong { color: #ffd84a; font-size: 14px; font-weight: 700; }
+
+/* v54 (Task 51): homepage FAQ + footer service links */
+.az-faq-more { margin: 22px 0 0; font-size: 13.5px; color: rgba(244, 238, 236, .62); }
+.az-faq-more a { color: #fff; font-weight: 600; text-decoration: underline; text-decoration-color: var(--red-bright, #e3342f); text-underline-offset: 3px; }
+.az-faq-more a:hover { color: var(--red-bright, #e3342f); }
+.az-footer__services { width: 100%; order: 10; gap: 8px 18px; padding-top: 16px; border-top: 1px solid rgba(255, 255, 255, .06); }
+.az-footer__copy { order: 11; }
+@media (max-width: 760px) { #faq .faq-list { grid-template-columns: 1fr; } }

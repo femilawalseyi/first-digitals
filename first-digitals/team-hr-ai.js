@@ -38,7 +38,7 @@ const BLOCKERS = [
   { kind: 'power', owner: 'other', label: 'No electricity', re: /\b(?:no (?:light|power|electricity)|nepa|phcn|power (?:outage|cut|failure)|generator (?:is )?(?:bad|spoilt)|no fuel)\b/i },
   { kind: 'client', owner: 'client', label: 'Waiting for the client', re: /\b(?:waiting (?:for|on) (?:the )?(?:client|customer)|(?:client|customer) (?:has (?:still |yet )?not|hasn'?t (?:yet |still )?|still (?:has not|hasn'?t|has'?nt|not|never|didn'?t|did not)|didn'?t|did not|never|is (?:still )?yet to|has yet to) (?:sent|replied|responded|answered|approved|shared|provided|given|delivered|uploaded))\b/i },
   { kind: 'files', owner: 'admin', label: 'Files or details missing', re: /\b(?:no|missing|haven'?t (?:got|received)|didn'?t (?:get|receive)|need)\b[^.?!]{0,15}\b(?:files?|footage|assets|logo files?|brief|fonts?|brand kit|login details)\b(?![^.?!]{0,20}\bfrom (?:the )?client\b)/i },
-  { kind: 'health', owner: 'self', label: 'Sick or emergency', re: /\b(?:i(?:'m| am) (?:sick|ill|unwell)|in (?:the )?hospital|malaria|typhoid|fever|emergency|bereave\w*|funeral|lost (?:my|a) (?:mum|dad|mother|father|brother|sister|relative))\b/i }
+  { kind: 'health', owner: 'self', label: 'Sick or emergency', re: /\b(?:i(?:'m| am) (?:so |really )?(?:sick|ill|unwell)(?! (?:of|and tired)\b)|in (?:the )?hospital|malaria|typhoid|fever|emergency|bereave\w*|funeral|lost (?:my|a) (?:mum|dad|mother|father|brother|sister|relative))\b/i }
 ];
 const OWNER_NAME = { hr: 'HR', admin: 'the admin', client: 'the client', other: 'nobody (outside problem)', self: 'the worker (leave may be needed)' };
 // only the part of a message that is about the hold-up (so a private complaint in the same message is never copied into a record HR can see)

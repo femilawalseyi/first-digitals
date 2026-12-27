@@ -247,6 +247,8 @@ function recallReply(ask, ctx, hist, seed) {
     return { text: `I don’t think you told me about anything on ${cap(ask.when)}, ${first} 🙂 What’s happening?`, talk: 'memory-fact' };
   }
   const keys = [ask.key, ...(ask.alt || [])]; let hit = keys.map((k) => F[k] && [k, F[k]]).find(Boolean);
+  if (!hit && ask.event && ask.anyRel) hit = Object.entries(F).find(([k]) => k.startsWith('event:') && k.endsWith(':' + ask.what));
+  if (!hit && ask.event && ask.anyRel) return { text: `I don’t think you’ve told me when the ${ask.what} is yet 🙂 When is it?`, talk: 'memory-fact' };
   if (!hit && ask.event) hit = Object.entries(F).find(([k]) => k.startsWith('event:' + ask.rel + ':') && (!ask.what || k.includes(ask.what.split(' ')[0])));
   if (!hit && ask.event) hit = Object.entries(F).find(([k]) => k.startsWith('event:' + ask.rel + ':'));
   if (!hit && /^fav:/.test(ask.key || '')) hit = Object.entries(F).find(([k]) => k.startsWith('fav:') && k.includes(ask.key.slice(4)));

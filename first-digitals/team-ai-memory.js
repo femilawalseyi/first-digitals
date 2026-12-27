@@ -88,6 +88,8 @@ function askFact(q) {
   }
   if (/\bwhat (am i|i'?m|was i) (learning|studying)\b|\bremember what i('?m| am) (learning|studying)\b|\bwhat course am i (taking|doing)\b/.test(t)) return { key: 'learning' };
   if ((m = t.match(new RegExp("\\bwhen(?: is|'s| does| will| did)? my (" + REL + ")(?:'s)? (wedding|graduation|graduate|get married|getting married|birthday|party|naming|send-?off|engagement|visit|come|arrive|trip|travel)")))) { const what = m[2].replace(/^graduate$/, 'graduation').replace(/^(get married|getting married)$/, 'wedding').replace(/^(come|arrive)$/, 'visit').replace(/^travel$/, 'trip'); return { key: 'event:' + m[1] + ':' + what, rel: m[1], what, event: true }; }
+  // Task 49: "do you remember when the wedding is?" / "when is the wedding again?" (no "my": whoever's it was)
+  if ((m = t.match(/\b(?:remember when|when(?: is|'s| will)?) the (wedding|graduation|birthday|party|naming|send-?off|engagement|visit|trip|burial|exam|interview)\b/))) { const what = m[1].replace(/-/g, ''); return { key: 'event:any:' + what, event: true, anyRel: true, rel: '', what }; }
   if ((m = t.match(/\bwhen(?: is|'s)? my ([a-z ]{3,20}?)\b(?:\?|$| again| exactly)/)) && /exam|interview|appointment|test|presentation|trip|flight|class|lecture|check-?up/.test(m[1])) return { key: 'event:me:' + m[1].trim(), event: true, what: m[1].trim(), rel: 'me' };
   if ((m = t.match(/\bwhat(?:'s| is)? (?:happening|going on|on) (?:on |this |next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|weekend|this weekend)\b/))) return { when: m[1] };
   if (/\bwhat (car|vehicle|motor|ride) do i (drive|have|own|use)\b|\bremember my (car|ride|motor)\b/.test(t)) return { key: 'car' };

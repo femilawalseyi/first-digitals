@@ -21,6 +21,86 @@
       "destination": "/video-editing-for-coaches/index.html"
     },
     {
+      "source": "/video-editing-nigeria",
+      "destination": "/video-editing-nigeria/index.html"
+    },
+    {
+      "source": "/video-editing-nigeria/",
+      "destination": "/video-editing-nigeria/index.html"
+    },
+    {
+      "source": "/graphic-design-nigeria",
+      "destination": "/graphic-design-nigeria/index.html"
+    },
+    {
+      "source": "/graphic-design-nigeria/",
+      "destination": "/graphic-design-nigeria/index.html"
+    },
+    {
+      "source": "/branding-nigeria",
+      "destination": "/branding-nigeria/index.html"
+    },
+    {
+      "source": "/branding-nigeria/",
+      "destination": "/branding-nigeria/index.html"
+    },
+    {
+      "source": "/motion-design-nigeria",
+      "destination": "/motion-design-nigeria/index.html"
+    },
+    {
+      "source": "/motion-design-nigeria/",
+      "destination": "/motion-design-nigeria/index.html"
+    },
+    {
+      "source": "/social-media-management-nigeria",
+      "destination": "/social-media-management-nigeria/index.html"
+    },
+    {
+      "source": "/social-media-management-nigeria/",
+      "destination": "/social-media-management-nigeria/index.html"
+    },
+    {
+      "source": "/website-design-nigeria",
+      "destination": "/website-design-nigeria/index.html"
+    },
+    {
+      "source": "/website-design-nigeria/",
+      "destination": "/website-design-nigeria/index.html"
+    },
+    {
+      "source": "/ui-ux-design-nigeria",
+      "destination": "/ui-ux-design-nigeria/index.html"
+    },
+    {
+      "source": "/ui-ux-design-nigeria/",
+      "destination": "/ui-ux-design-nigeria/index.html"
+    },
+    {
+      "source": "/digital-advertising-nigeria",
+      "destination": "/digital-advertising-nigeria/index.html"
+    },
+    {
+      "source": "/digital-advertising-nigeria/",
+      "destination": "/digital-advertising-nigeria/index.html"
+    },
+    {
+      "source": "/data-analytics-nigeria",
+      "destination": "/data-analytics-nigeria/index.html"
+    },
+    {
+      "source": "/data-analytics-nigeria/",
+      "destination": "/data-analytics-nigeria/index.html"
+    },
+    {
+      "source": "/digital-marketing-services-nigeria",
+      "destination": "/digital-marketing-services-nigeria/index.html"
+    },
+    {
+      "source": "/digital-marketing-services-nigeria/",
+      "destination": "/digital-marketing-services-nigeria/index.html"
+    },
+    {
       "source": "/admin",
       "destination": "/admin.html"
     },
@@ -59,6 +139,26 @@
     {
       "source": "/workspaces/",
       "destination": "/workspaces/index.html"
+    },
+    {
+      "source": "/insight",
+      "destination": "/insight/index.html"
+    },
+    {
+      "source": "/insight/",
+      "destination": "/insight/index.html"
+    },
+    {
+      "source": "/admin/seo",
+      "destination": "/seo-desk/index.html"
+    },
+    {
+      "source": "/seo-desk",
+      "destination": "/seo-desk/index.html"
+    },
+    {
+      "source": "/seo-desk/",
+      "destination": "/seo-desk/index.html"
     }
   ],
   "crons": [
