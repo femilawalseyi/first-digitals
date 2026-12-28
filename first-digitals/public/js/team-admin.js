@@ -129,6 +129,11 @@
       '.ta-sk--fold button[data-sk]:not(.is-on){display:none}.ta-sk .ta-skmore{border:1px dashed var(--ta-l);background:none;color:var(--ta-t,#fff);font:700 12px var(--font);padding:7px 12px;border-radius:999px;cursor:pointer}.ta-sk .ta-skmore:hover{border-color:rgba(255,45,30,.6)}',
       '.ta-acts{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;margin-top:12px}.ta-acts .btn{min-height:40px;justify-content:center;border-radius:12px;font-size:13px}',
       '.ta-sendbtn{white-space:nowrap;flex:none;min-width:64px}.ta-cform .ta-in{min-width:0;flex:1}',
+      '.ta-attach{flex:none;width:40px;height:40px;border-radius:12px;border:1px solid var(--ta-l);background:rgba(255,255,255,.04);color:inherit;display:grid;place-items:center;cursor:pointer}.ta-attach:hover,.ta-attach[aria-expanded=true]{border-color:rgba(255,80,60,.6);color:#ff8a7e}',
+      '.ta-chip:empty{display:none}.ta-chip{padding:8px 12px 0}.ta-chip .fdf-chip{max-width:420px}',
+      '.ta-gav{position:relative;border:0;background:none;padding:0;cursor:pointer;flex:none;border-radius:50%}.ta-gav i{position:absolute;right:-3px;bottom:-3px;width:17px;height:17px;border-radius:50%;background:#e8322a;color:#fff;display:grid;place-items:center;border:2px solid #1a0f0f}.ta-gav:hover .ta-av{box-shadow:0 0 0 2px rgba(255,80,60,.7)}',
+      '.ta-av img{width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block}',
+      '.ta-cbar .btn--sm{flex:none;padding:6px 10px;font-size:12px}@media (max-width:560px){.ta-cbar [data-gavx],.ta-cbar .btn[data-gav]{display:none}}',
       '.ta-pc{grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr))!important}.ta-person>.ta-row:first-child{flex-wrap:nowrap;align-items:flex-start}.ta-person .ta-grow{min-width:0}.ta-person .ta-grow .ta-row{flex-wrap:wrap;gap:6px}.ta-person .ta-ring{flex:none}',
       '.ta-subnav{display:flex;gap:2px;margin:0 0 16px;border-bottom:1px solid var(--ta-l);overflow-x:auto;scrollbar-width:none}',
       '.ta-subnav::-webkit-scrollbar{display:none}',
@@ -406,11 +411,16 @@
 
   // ---------- team chat ----------
   // ---------- chats: the team chat plus private chats with anyone ----------
+  // Task 54: group picture + files in the admin chats
+  var cFile = null, cFor = '', cBusy = false;
+  function groupAv(cls) { return data.groupAvatar ? '<span class="ta-av ' + (cls || '') + '"><img src="' + esc(data.groupAvatar) + '" alt="" loading="lazy" /></span>' : '<span class="ta-av ' + (cls || '') + '" style="background:linear-gradient(135deg,#e8322a,#8f1d17)">&#9673;</span>'; }
+  function chipHtml(pct) { return cFile && cFor === chatSel && window.FDFiles ? FDFiles.chip(cFile, pct) : ''; }
+  var ATT = '<button type="button" class="ta-attach" data-attach title="Send a document, photo or video" aria-label="Attach a document, photo or video"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg></button>';
   function pAv(p, cls) { return p.admin ? '<span class="ta-av ' + (cls || '') + '">FD</span>' : av(p.name, p.avatar, cls); }
   function vChat() {
     var dm = data.dm || { people: [], mine: [], waiting: [] };
     var teamUnread = 0;
-    var list = '<button type="button" class="ta-ci' + (chatSel === 'team' ? ' is-on' : '') + '" data-dmsel="team"><span class="ta-av" style="background:linear-gradient(135deg,#e8322a,#8f1d17)">' + '&#9673;' + '</span><div class="ta-grow" style="min-width:0"><b>Team chat</b><div class="ta-m ta-ell">Everyone on the team</div></div></button>' +
+    var list = '<button type="button" class="ta-ci' + (chatSel === 'team' ? ' is-on' : '') + '" data-dmsel="team">' + groupAv() + '<div class="ta-grow" style="min-width:0"><b>Team chat</b><div class="ta-m ta-ell">Everyone on the team</div></div></button>' +
       '<div class="ta-clabel">Private chats</div>' + dm.people.map(function (p) {
         var sub = p.last ? (p.last.mine ? 'You: ' : '') + p.last.text : (p.hr ? 'HR' : (p.roles || []).map(roleName).join(', '));
         return '<button type="button" class="ta-ci' + (chatSel === p.id ? ' is-on' : '') + '" data-dmsel="' + esc(p.id) + '">' + pAv(p) + '<div class="ta-grow" style="min-width:0"><b class="ta-ell">' + esc(p.name) + (p.hr ? ' <span class="ta-chip" style="padding:1px 6px;font-size:10px">HR</span>' : '') + (p.active ? '' : ' <span class="ta-m">(left)</span>') + '</b><div class="ta-m ta-ell">' + esc(sub || '') + '</div></div>' +
@@ -421,11 +431,11 @@
     return todo + '<div class="ta-chats"><div class="ta-card ta-clist">' + list + '</div><div class="ta-card ta-cpane">' + pane + '</div></div>';
   }
   function teamPane() {
-    return '<div class="ta-cbar"><b>Team chat</b><span class="ta-m">Everyone on the team sees this</span></div><div id="taChatList" class="ta-cmsgs">' + (data.teamChat.length ? data.teamChat.map(function (m) {
+    return '<div class="ta-cbar">' + '<button type="button" class="ta-gav" data-gav title="Change the group picture" aria-label="Change the group picture">' + groupAv('ta-av--sm') + '<i aria-hidden="true"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></i></button><div class="ta-grow" style="min-width:0"><b>Team chat</b><div class="ta-m">Everyone on the team sees this</div></div><button type="button" class="btn btn--ghost btn--sm" data-gav>' + (data.groupAvatar ? 'Change picture' : 'Add group picture') + '</button>' + (data.groupAvatar ? '<button type="button" class="btn btn--ghost btn--sm" data-gavx title="Use the default picture">Remove</button>' : '') + '</div><div id="taChatList" class="ta-cmsgs">' + (data.teamChat.length ? data.teamChat.map(function (m) {
       if (!m.who) return '<div class="ta-msg ta-msg--sys">' + esc(m.text) + ' · ' + ago(m.at) + '</div>';
       var w = worker(m.from);
       return '<div class="ta-msg">' + (m.from === 'admin' ? '<span class="ta-av ta-av--sm">FD</span>' : av(m.who, w.avatar, 'ta-av--sm')) + '<div class="ta-msg__b"><b>' + esc(m.from === 'admin' ? 'You (admin)' : m.who) + '</b> <span class="ta-m">' + ago(m.at) + '</span><br />' + linkify(m.text) + (m.file && window.FDFiles ? '<div style="margin-top:6px">' + FDFiles.bubble(m.file) + '</div>' : '') + '</div></div>';
-    }).join('') : '<div class="ta-empty">No messages yet.</div>') + '</div><form data-form="chat" class="ta-row ta-cform"><input class="ta-in" name="text" placeholder="Message the whole team" autocomplete="off" /><button class="btn btn--primary btn--sm ta-sendbtn" type="submit">Send</button></form>';
+    }).join('') : '<div class="ta-empty">No messages yet.</div>') + '</div><div class="ta-chip" id="taChip">' + chipHtml() + '</div><form data-form="chat" class="ta-row ta-cform">' + ATT + '<input class="ta-in" name="text" placeholder="Message the whole team" autocomplete="off" /><button class="btn btn--primary btn--sm ta-sendbtn" type="submit">Send</button></form>';
   }
   function needBlock(nd) {
     if (!nd || (!nd.mine.length && !nd.waiting.length)) return '';
@@ -441,7 +451,7 @@
       '<div id="taDmList" class="ta-cmsgs">' + (dmData.messages.length ? dmData.messages.map(function (m) {
         return '<div class="ta-msg' + (m.mine ? ' ta-msg--me' : '') + '">' + (m.mine ? '' : pAv({ admin: m.admin, name: m.who, avatar: m.avatar }, 'ta-av--sm')) + '<div class="ta-msg__b"><b>' + esc(m.mine ? 'You' : m.who) + '</b> <span class="ta-m">' + ago(m.at) + '</span><br />' + linkify(m.text) + (m.file && window.FDFiles ? '<div style="margin-top:6px">' + FDFiles.bubble(m.file) + '</div>' : '') + (m.voiceUrl ? '<div style="margin-top:6px"><audio controls preload="none" src="' + esc(m.voiceUrl) + '" style="height:34px;max-width:100%"></audio></div>' : '') + '</div></div>';
       }).join('') : '<div class="ta-empty">No messages yet. Say hello to ' + esc(P.name.split(' ')[0]) + '.</div>') + '</div>' +
-      (P.active ? '<form data-form="dm" class="ta-row ta-cform"><input class="ta-in" name="text" placeholder="Message ' + esc(P.name.split(' ')[0]) + '" autocomplete="off" /><button class="btn btn--primary btn--sm" type="submit">Send</button></form>' : '<div class="ta-cform ta-m">' + esc(P.name.split(' ')[0]) + ' is no longer on the team.</div>');
+      (P.active ? '<div class="ta-chip" id="taChip">' + chipHtml() + '</div><form data-form="dm" class="ta-row ta-cform">' + ATT + '<input class="ta-in" name="text" placeholder="Message ' + esc(P.name.split(' ')[0]) + '" autocomplete="off" /><button class="btn btn--primary btn--sm" type="submit">Send</button></form>' : '<div class="ta-cform ta-m">' + esc(P.name.split(' ')[0]) + ' is no longer on the team.</div>');
   }
   async function loadDm(pid, quiet) {
     try {
@@ -491,6 +501,21 @@
     if ((b = e.target.closest('[data-refresh]'))) { b.classList.add('is-spin'); api('/api/team-admin').then(function (d) { data = d; draw(); toast('Up to date'); }).catch(function (er) { toast(er.message, true); }); return; }
     if ((b = e.target.closest('[data-jump]'))) { var el = document.getElementById(b.dataset.jump); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); el.classList.add('ta-flash'); setTimeout(function () { el.classList.remove('ta-flash'); }, 1400); } return; }
     if ((b = e.target.closest('[data-view]'))) { view = b.dataset.view; draw(); window.scrollTo(0, 0); return; }
+    if ((b = e.target.closest('[data-attach]'))) { if (!window.FDFiles || cBusy) return; FDFiles.pick(b, function (f) { cFile = f; cFor = chatSel; var cb = $('#taChip', panel); if (cb) cb.innerHTML = chipHtml(); var inp = panel.querySelector('.ta-cform .ta-in'); if (inp) inp.focus(); }, { onError: function (m) { toast(m, true); } }); return; }
+    if (e.target.closest('[data-fdf-remove]')) { cFile = null; var cb2 = $('#taChip', panel); if (cb2) cb2.innerHTML = ''; return; }
+    if ((b = e.target.closest('[data-gav]'))) {
+      var gi = document.createElement('input'); gi.type = 'file'; gi.accept = 'image/png,image/jpeg,image/webp';
+      gi.onchange = async function () {
+        var f = gi.files && gi.files[0]; if (!f) return;
+        if (!/\.(jpe?g|png|webp)$/i.test(f.name) && !/^image\/(png|jpeg|webp)$/.test(f.type)) return toast('Use a JPG, PNG or WEBP picture.', true);
+        if (f.size > 10 * 1048576) return toast('That picture is over 10 MB. Use a smaller one.', true);
+        toast('Uploading the group picture…');
+        try { var up = await FDFiles.upload(f, { signUrl: '/api/portal-admin/upload-sign', localUrl: '/api/portal-admin/files' }); await act('/api/team-admin/group-avatar', { method: 'POST', body: { avatar: up.url } }, 'Group picture changed. The team sees it now.'); }
+        catch (x) { toast(x.message, true); }
+      };
+      gi.click(); return;
+    }
+    if ((b = e.target.closest('[data-gavx]'))) { act('/api/team-admin/group-avatar', { method: 'POST', body: { avatar: '' } }, 'Group picture removed'); return; }
     if ((b = e.target.closest('[data-dmsel]'))) { chatSel = b.dataset.dmsel; if (!dmData || dmData.person.id !== chatSel) dmData = null; draw(); return; }
     if ((b = e.target.closest('[data-copy]'))) return copy(b.dataset.copy);
     if ((b = e.target.closest('[data-newkey]'))) { if (confirm('Make a new team link? The old one stops working.')) act('/api/team-admin/join-key', { method: 'POST' }, 'New link ready'); return; }
@@ -537,10 +562,24 @@
       } catch (x) { toast(x.message, true); }
     }
     if (kind === 'rvc') { var t = f.text.value.trim(); if (t) act('/api/team-admin/reviews/' + f.dataset.id + '/comment', { method: 'POST', body: { text: t } }, 'Comment sent'); }
-    if (kind === 'chat') { var c = f.text.value.trim(); if (c) act('/api/team-admin/thread/team', { method: 'POST', body: { text: c } }); }
+    if ((kind === 'chat' || kind === 'dm') && cBusy) return;
+    var cf = cFile && cFor === chatSel ? cFile : null, up = null;
+    var upFile = async function () {
+      if (!cf) return null; cBusy = true;
+      try { return await FDFiles.upload(cf, { signUrl: '/api/portal-admin/upload-sign', localUrl: '/api/portal-admin/files', onProgress: function (p) { var cb = $('#taChip', panel); if (cb) cb.innerHTML = chipHtml(p); } }); }
+      finally { cBusy = false; }
+    };
+    if (kind === 'chat') {
+      var c = f.text.value.trim(); if (!c && !cf) return; var sb = f.querySelector('[type=submit]'); sb.disabled = true;
+      try { up = await upFile(); } catch (x) { toast(x.message, true); sb.disabled = false; return; }
+      if (cf) cFile = null;
+      if (await act('/api/team-admin/thread/team', { method: 'POST', body: { text: c, file: up } })) { var lc = $('#taChatList', panel); if (lc) lc.scrollTop = lc.scrollHeight; }
+      else { if (cf) { cFile = cf; cFor = chatSel; var cb3 = $('#taChip', panel); if (cb3) cb3.innerHTML = chipHtml(); } var sb2 = panel.querySelector('[data-form=chat] [type=submit]'); if (sb2) sb2.disabled = false; }
+    }
     if (kind === 'dm') {
-      var t2 = f.text.value.trim(); if (!t2 || !dmData) return; var btn = f.querySelector('button'); btn.disabled = true;
-      try { var r2 = await api('/api/team-admin/dm/' + encodeURIComponent(dmData.person.id), { method: 'POST', body: { text: t2 } }); dmData.messages.push(r2.message); dmData.needs = r2.needs; var pp = ((data.dm && data.dm.people) || []).find(function (p) { return p.id === dmData.person.id; }); if (pp) { pp.last = { mine: true, text: t2.slice(0, 110) }; pp.lastAt = r2.message.at; } draw(); var inp = panel.querySelector('form[data-form="dm"] input'); if (inp) inp.focus(); }
+      var t2 = f.text.value.trim(); if ((!t2 && !cf) || !dmData) return; var btn = f.querySelector('[type=submit]'); btn.disabled = true;
+      try { up = await upFile(); } catch (x) { toast(x.message, true); btn.disabled = false; return; }
+      try { var r2 = await api('/api/team-admin/dm/' + encodeURIComponent(dmData.person.id), { method: 'POST', body: { text: t2, file: up } }); if (cf) cFile = null; dmData.messages.push(r2.message); dmData.needs = r2.needs; var pp = ((data.dm && data.dm.people) || []).find(function (p) { return p.id === dmData.person.id; }); if (pp) { pp.last = { mine: true, text: (t2 || (up ? 'Sent ' + (up.kind === 'image' ? 'a photo' : up.kind === 'video' ? 'a video' : 'a document') : '')).slice(0, 110) }; pp.lastAt = r2.message.at; } draw(); var inp = panel.querySelector('form[data-form="dm"] input'); if (inp) inp.focus(); }
       catch (x) { toast(x.message, true); btn.disabled = false; }
     }
   }

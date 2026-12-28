@@ -141,6 +141,14 @@
       "destination": "/workspaces/index.html"
     },
     {
+      "source": "/browser",
+      "destination": "/browser/index.html"
+    },
+    {
+      "source": "/browser/",
+      "destination": "/browser/index.html"
+    },
+    {
       "source": "/insight",
       "destination": "/insight/index.html"
     },

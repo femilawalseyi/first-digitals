@@ -120,5 +120,37 @@
   }
   function label(f) { var k = f && (f.kind || kindOf(f)); return k === 'image' ? 'Photo' : k === 'video' ? 'Video' : 'File'; }
 
-  window.FDFiles = { ACCEPT: ACCEPT, kindOf: kindOf, check: check, size: size, upload: upload, bubble: bubble, chip: chip, icon: icon, label: label };
+  // Task 54: a clear attach menu: "Document" opens the file manager straight away (phones otherwise jump to the photo gallery)
+  var DOC_ACCEPT = ['pdf', 'doc', 'sheet', 'slides', 'zip', 'design'].map(function (k) { return EXT[k].map(function (e) { return '.' + e; }).join(','); }).join(',') + ',.mp3,.m4a,.wav,.aac,.ogg' +
+    ',application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/csv,application/zip';
+  var MEDIA_ACCEPT = 'image/*,video/*,.heic,.heif,.mp4,.mov,.webm,.m4v';
+  var openMenu = null;
+  function closeMenu() { if (openMenu) { openMenu.remove(); openMenu = null; document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', onKey, true); } }
+  function outside(e) { if (openMenu && !openMenu.contains(e.target) && !(openMenu._btn && openMenu._btn.contains(e.target))) closeMenu(); }
+  function onKey(e) { if (e.key === 'Escape') { var b = openMenu && openMenu._btn; closeMenu(); if (b) b.focus(); } }
+  // pick(button, onFile(file), {input}) -> shows the menu above the button; onFile gets a checked File (errors go to o.onError or alert)
+  function pick(btn, onFile, o) {
+    o = o || {};
+    if (openMenu && openMenu._btn === btn) return closeMenu();
+    closeMenu();
+    var inp = o.input || document.createElement('input'); inp.type = 'file'; if (!o.input) { inp.hidden = true; document.body.appendChild(inp); }
+    var go = function (acc) {
+      closeMenu(); inp.accept = acc; inp.value = '';
+      inp.onchange = function () { var f = inp.files && inp.files[0]; if (!f) return; var e = check(f); if (e) { (o.onError || alert)(e); return; } onFile(f); };
+      inp.click();
+    };
+    var m = document.createElement('div'); m.className = 'fdf-menu'; m.setAttribute('role', 'menu'); m._btn = btn;
+    m.innerHTML = '<button type="button" role="menuitem" data-k="doc"><span class="fdf-menu__ic fdf-menu__ic--doc">' + icon('doc', 19) + '</span><span><strong>Document</strong><small>PDF, Word, Excel, PowerPoint, zip · up to 10 MB</small></span></button>' +
+      '<button type="button" role="menuitem" data-k="media"><span class="fdf-menu__ic fdf-menu__ic--media">' + icon('image', 19) + '</span><span><strong>Photo or video</strong><small>Photos up to 10 MB · videos up to 100 MB</small></span></button>';
+    document.body.appendChild(m); openMenu = m;
+    var r = btn.getBoundingClientRect(), mw = m.offsetWidth, mh = m.offsetHeight;
+    var left = Math.max(8, Math.min(r.left, window.innerWidth - mw - 8)), top = r.top - mh - 8; if (top < 8) top = r.bottom + 8;
+    m.style.left = left + 'px'; m.style.top = top + 'px';
+    m.querySelector('[data-k="doc"]').onclick = function () { go(DOC_ACCEPT); };
+    m.querySelector('[data-k="media"]').onclick = function () { go(MEDIA_ACCEPT); };
+    m.querySelector('button').focus();
+    setTimeout(function () { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); }, 0);
+  }
+
+  window.FDFiles = { ACCEPT: ACCEPT, DOC_ACCEPT: DOC_ACCEPT, kindOf: kindOf, check: check, size: size, upload: upload, bubble: bubble, chip: chip, icon: icon, label: label, pick: pick };
 })();

@@ -455,11 +455,13 @@
   // ============================================================
   // CHATS
   // ============================================================
+  // Task 54: the admin can set a group picture for the team chat
+  function groupAvHtml(cls) { var g = state.data && state.data.groupAvatar; return g ? '<span class="tm-av ' + cls + '"><img src="' + esc(g) + '" alt="Team chat picture" loading="lazy" /></span>' : '<span class="tm-av ' + cls + '" style="background:var(--red-grad)">' + ic('team', 18) + '</span>'; }
   function renderChats(opt) {
     opt = opt || {};
     var d = state.data;
     var key = state.chat ? state.chat.key : null;
-    var list = '<button class="tm-citem' + (key === 'team' ? ' is-on' : '') + '" data-chat="team"><span class="tm-av tm-av--ai" style="background:var(--red-grad)">' + ic('team', 18) + '</span><div class="tm-grow"><div class="tm-citem__n"><span>Team chat</span></div><div class="tm-citem__p tm-ell">Everyone on the team and the admin</div></div>' + (d.teamUnread ? '<span class="tm-citem__u">' + d.teamUnread + '</span>' : '') + '</button>' +
+    var list = '<button class="tm-citem' + (key === 'team' ? ' is-on' : '') + '" data-chat="team">' + groupAvHtml('tm-av--ai') + '<div class="tm-grow"><div class="tm-citem__n"><span>Team chat</span></div><div class="tm-citem__p tm-ell">Everyone on the team and the admin</div></div>' + (d.teamUnread ? '<span class="tm-citem__u">' + d.teamUnread + '</span>' : '') + '</button>' +
       dmListHtml(key) + ((d.clients || []).length ? '<div class="tm-clabel">Clients</div>' : '') +
       (d.clients || []).map(function (c) {
         var last = c.last;
@@ -544,7 +546,7 @@
     var c = data.client; var P = data.person;
     th.innerHTML = '<div class="tm-thread__bar"><button class="tm-thread__back" id="thBack" aria-label="Back">' + ic('back', 22) + '</button>' +
       (isDm ? personAv(P) + '<div class="tm-grow" style="min-width:0"><div class="tm-h2 tm-ell">' + esc(P.name) + (P.hr ? ' <span class="tm-chip" style="padding:1px 6px;font-size:10px">HR</span>' : '') + '</div><div class="tm-in__meta tm-ell">' + ic('lock', 12) + ' Private chat</div></div>'
-        : isTeam ? '<span class="tm-av" style="background:var(--red-grad)">' + ic('team', 18) + '</span><div class="tm-grow"><div class="tm-h2">Team chat</div><div class="tm-in__meta">' + (state.data.team || []).length + ' people</div></div><div class="tm-stack">' + (state.data.team || []).slice(0, 5).map(function (w) { return av(w.name, w.avatar); }).join('') + '</div>'
+        : isTeam ? groupAvHtml('') + '<div class="tm-grow"><div class="tm-h2">Team chat</div><div class="tm-in__meta">' + (state.data.team || []).length + ' people</div></div><div class="tm-stack">' + (state.data.team || []).slice(0, 5).map(function (w) { return av(w.name, w.avatar); }).join('') + '</div>'
         : av(c.name, c.avatar, 'tm-av--c' + (c.golden ? ' tm-av--gold' : '')) + '<div class="tm-grow" style="min-width:0"><div class="tm-h2 tm-ell">' + esc(c.name) + '</div><div class="tm-in__meta tm-ell">' + esc(data.projects.map(function (p) { return p.title; }).join(' · ')) + '</div></div>') + (isDm && P.active && window.FDTeamCall ? '<button type="button" class="tm-lookbtn" id="pCall" title="Private work call" aria-label="Private work call with ' + esc(first(P.name)) + '">' + ic('video', 19) + '</button>' : '') + (window.FDLook ? '<button type="button" class="tm-lookbtn" data-fd-look title="Chat colour and pattern" aria-label="Chat colour and pattern">' + PALETTE + '</button>' : '') + '</div>' +
       (isDm && data.call ? '<div class="tm-thread__note tm-thread__note--call">' + ic('video', 16) + '<span class="tm-grow">' + (data.call.by === state.me.id ? 'Your private work call is waiting for ' + esc(first(P.name)) + '.' : esc(data.call.byName) + ' is calling you on a private work call.') + '</span><button type="button" class="tm-btn tm-btn--red tm-btn--sm" id="pJoin" data-id="' + esc(data.call.id) + '">' + (data.call.by === state.me.id ? 'Rejoin' : 'Join') + '</button></div>' : '') +
       (isDm && P.busy ? '<div class="tm-thread__note tm-thread__note--busy">' + ic('clock', 14) + '<span>' + esc(first(P.name)) + ' is ' + esc(P.busy.label || 'busy') + ' right now (until about ' + esc(P.busy.text) + '). Your message will still get to them, and they\'ll reply later.</span></div>' : '') +
@@ -553,7 +555,7 @@
       '<div class="tm-list" id="mlist"></div>' +
       (isTeam ? '' : '<div class="tm-sugg"><button type="button" id="sgDraft">' + ic('ai', 13) + ' Draft a reply</button></div>') +
       '<div class="tm-chipbox" id="chipbox"></div>' +
-      '<form class="tm-compose" id="cmp"><button type="button" class="tm-ib" id="cAttach" aria-label="Attach a file">' + ic('clip', 19) + '</button><textarea id="cText" rows="1" placeholder="' + (isDm ? (P.active ? 'Message ' + esc(first(P.name)) : esc(first(P.name)) + ' is no longer on the team') : isTeam ? 'Message the team' : 'Reply to ' + esc(first(c.name))) + '"' + (isDm && !P.active ? ' disabled' : '') + '></textarea><button class="tm-ib tm-ib--send" type="submit" aria-label="Send">' + ic('send', 18) + '</button></form>';
+      '<form class="tm-compose" id="cmp"><button type="button" class="tm-ib" id="cAttach" aria-label="Send a document, photo or video" title="Send a document, photo or video">' + ic('clip', 19) + '</button><textarea id="cText" rows="1" placeholder="' + (isDm ? (P.active ? 'Message ' + esc(first(P.name)) : esc(first(P.name)) + ' is no longer on the team') : isTeam ? 'Message the team' : 'Reply to ' + esc(first(c.name))) + '"' + (isDm && !P.active ? ' disabled' : '') + '></textarea><button class="tm-ib tm-ib--send" type="submit" aria-label="Send">' + ic('send', 18) + '</button></form>';
     $('#thBack').onclick = function () { state.chat = null; clearInterval(timers.chat); renderChats(); };
     if ($('#pCall')) $('#pCall').onclick = function () { openWorkCall(P); };
     if ($('#pJoin')) $('#pJoin').onclick = function () { joinCall(this.dataset.id); };
@@ -562,7 +564,7 @@
     if (draft) { ta.value = draft; setTimeout(function () { ta.focus(); }, 50); }
     var grow = function () { ta.style.height = 'auto'; ta.style.height = Math.min(150, ta.scrollHeight) + 'px'; }; ta.addEventListener('input', grow); grow();
     ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && (window.matchMedia('(min-width: 960px)').matches || (window.FDLook && FDLook.enterSends()))) { e.preventDefault(); $('#cmp').requestSubmit(); } });
-    $('#cAttach').onclick = function () { var fin = $('#tmFile'); fin.accept = FDFiles.ACCEPT; fin.value = ''; fin.onchange = function () { var f = fin.files[0]; if (!f) return; var e = FDFiles.check(f); if (e) return toast(e, true); file = f; $('#chipbox').innerHTML = FDFiles.chip(f); }; fin.click(); };
+    $('#cAttach').onclick = function () { var b = this; FDFiles.pick(b, function (f) { file = f; $('#chipbox').innerHTML = FDFiles.chip(f); ta.focus(); }, { input: $('#tmFile'), onError: function (m) { toast(m, true); } }); };
     $('#chipbox').onclick = function (e) { if (e.target.closest('[data-fdf-remove]')) { file = null; $('#chipbox').innerHTML = ''; } };
     var sg = $('#sgDraft'); if (sg) sg.onclick = async function () {
       busy(sg, true);

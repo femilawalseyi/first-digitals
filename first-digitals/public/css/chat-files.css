@@ -49,3 +49,12 @@
 .pa-files:empty { display: none; }
 .pa-b .fdf-img, .pa-b .fdf-vid, .pa-b .fdf-file { margin: 2px 0 6px; }
 .pa-attach { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Task 54: attach menu (Document / Photo or video) */
+.fdf-menu{position:fixed;z-index:10000;min-width:270px;max-width:calc(100vw - 16px);padding:6px;border-radius:16px;background:#1b1010;border:1px solid rgba(255,255,255,.12);box-shadow:0 24px 60px -18px rgba(0,0,0,.8);display:flex;flex-direction:column;gap:2px;animation:fdfMenu .14s ease-out}
+@keyframes fdfMenu{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}
+.fdf-menu button{display:flex;gap:12px;align-items:center;text-align:left;border:0;background:none;color:#f5eeee;padding:10px 12px;border-radius:11px;cursor:pointer;font:inherit}
+.fdf-menu button:hover,.fdf-menu button:focus-visible{background:rgba(255,255,255,.07);outline:none}
+.fdf-menu strong{display:block;font-size:14.5px;font-weight:700}.fdf-menu small{display:block;font-size:12px;color:#b9a9a7;margin-top:1px}
+.fdf-menu__ic{flex:0 0 38px;height:38px;border-radius:11px;display:grid;place-items:center;color:#fff}
+.fdf-menu__ic--doc{background:linear-gradient(135deg,#4f7cff,#2a4bb8)}.fdf-menu__ic--media{background:linear-gradient(135deg,#ff4a3a,#a8231a)}

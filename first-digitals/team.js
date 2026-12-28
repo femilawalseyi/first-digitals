@@ -27,6 +27,7 @@ function normTeam(t) {
     leaves: Array.isArray(x.leaves) ? x.leaves : [], items: obj(x.items), projects: obj(x.projects), threads: Array.isArray(x.threads) ? x.threads : [],
     reviews: Array.isArray(x.reviews) ? x.reviews : [], routed: Array.isArray(x.routed) ? x.routed : [], routedIds: Array.isArray(x.routedIds) ? x.routedIds : [],
     routeFrom: String(x.routeFrom || ''), createdAt: String(x.createdAt || ''), hr: obj(x.hr), dmMeta: obj(x.dmMeta),
+    groupAvatar: String(x.groupAvatar || ''), groupAvatarAt: String(x.groupAvatarAt || ''), // Task 54: team chat picture
     aiMem: obj(x.aiMem) // Task 44: each worker's long AI-chat memory (team-ai-memory.js), a few KB each
   };
 }
@@ -454,7 +455,7 @@ module.exports = function mountTeam(app, d) {
     const ctx = workerContext(s, w, rows, sc, now);
     const leaderboard = team.workers.filter((x) => sc[x.id] && sc[x.id].score != null).map((x) => ({ id: x.id, name: x.name, avatar: x.avatar || '', skills: x.skills, score: sc[x.id].score, points: sc[x.id].points, rank: sc[x.id].rank })).sort((a, b) => a.rank - b.rank);
     return {
-      me: publicWorker(w, true), score: sc[w.id] || null, tips: A.scoreTips(sc[w.id]), leaderboard,
+      me: publicWorker(w, true), score: sc[w.id] || null, tips: A.scoreTips(sc[w.id]), leaderboard, groupAvatar: team.groupAvatar || '',
       away: ctx.away, busy: ctx.busy ? { kind: ctx.busy.kind, label: ctx.busy.label, until: ctx.busy.until, text: require('./team-ai-talk.js').timeLabel(ctx.busy.until) } : null, tasks: ctx.tasks, inbox: inboxOf(team, w.id, now).slice(0, 30).map((r) => ({ id: r.id, at: r.at, clientId: r.clientId, client: r.client, skillName: r.skillName, projectTitle: r.projectTitle, items: r.items, need: r.need, part: r.part, full: r.full, why: r.why, mood: r.mood, urgent: r.urgent, deadline: r.deadline, file: r.file, voiceUrl: r.voiceUrl,
         work: r.items.map((i) => { const rv = team.reviews.filter((x) => x.itemId === i.id).pop(); const it = (portal.projects.find((p) => p.id === i.projectId) || { items: [] }).items.find((z) => z.id === i.id) || {}; return { id: i.id, title: i.title, link: it.link || (rv && (rv.link || (rv.file && rv.file.url))) || '', file: rv && rv.file ? rv.file : null, status: it.status || i.status }; }) })),
       clients: clientList,
@@ -886,7 +887,7 @@ module.exports = function mountTeam(app, d) {
       routed: team.routed.slice(-80).reverse().map((r) => ({ id: r.id, at: r.at, client: r.client, clientId: r.clientId, skillName: r.skillName, items: r.items, need: r.need, part: r.part, why: r.why, mood: r.mood, urgent: r.urgent,
         targets: (r.targets || []).map((id) => ({ id, name: (team.workers.find((x) => x.id === id) || {}).name || '?', done: !!(r.doneBy || {})[id], how: (r.how || {})[id] || '' })) })),
       unassigned: team.routed.filter((r) => !(r.targets || []).length && now - Date.parse(r.at) < 7 * DAY).length,
-      teamChat: team.threads.filter((m) => m.thread === 'team').slice(-80).map((m) => threadView(team, m, 'admin')),
+      teamChat: team.threads.filter((m) => m.thread === 'team').slice(-80).map((m) => threadView(team, m, 'admin')), groupAvatar: team.groupAvatar || '',
       dm: internals.dm ? internals.dm.summary(s, 'admin', now, rows) : null,
       policy: { version: POLICY.VERSION, sections: POLICY.SECTIONS }
     };
@@ -1005,9 +1006,19 @@ module.exports = function mountTeam(app, d) {
   }));
   app.post('/api/team-admin/reviews/:id/send', requireAuth, wrap(async (req, res) => sendReview(req, res, 'admin')));
   app.post('/api/team-admin/thread/team', requireAuth, wrap(async (req, res) => {
-    const text = cleanText((req.body || {}).text, 3000); if (!text) return res.status(400).json({ error: 'Write a message.' });
-    let ids = []; await mutateStore((s) => { const team = ensure(s); addThread(team, 'team', 'admin', text); ids = team.workers.filter((w) => w.status === 'active').map((w) => w.id); });
-    pushWorkers(ids, { title: 'Admin · Team chat', body: text.slice(0, 140), url: '/team/#chats', tag: 'fd-team-chat' }).catch(() => {});
+    const text = cleanText((req.body || {}).text, 3000); const file = X().cleanFile((req.body || {}).file); // Task 54: the admin can send documents and photos too
+    if (!text && !file) return res.status(400).json({ error: 'Write a message.' });
+    let ids = []; await mutateStore((s) => { const team = ensure(s); addThread(team, 'team', 'admin', text, file ? { file } : null); ids = team.workers.filter((w) => w.status === 'active').map((w) => w.id); });
+    pushWorkers(ids, { title: 'Admin · Team chat', body: text ? text.slice(0, 140) : 'Sent ' + (file.kind === 'image' ? 'a photo' : file.kind === 'video' ? 'a video' : 'a document: ' + file.name), url: '/team/#chats', tag: 'fd-team-chat' }).catch(() => {});
+    return adminDone(req, res);
+  }));
+
+  // Task 54: the team chat's group picture (admin only; '' puts the default back)
+  app.post('/api/team-admin/group-avatar', requireAuth, wrap(async (req, res) => {
+    const raw = (req.body || {}).avatar;
+    const url = raw === '' || raw == null ? '' : (X().okAdminImageUrl(raw) || X().okMediaUrl(raw) || null);
+    if (url === null || (url && !/\.(jpe?g|png|webp|gif)(\?|$)/i.test(url) && !/\/image\/upload\//.test(url))) return res.status(400).json({ error: 'Use a JPG, PNG or WEBP picture that you uploaded here.' });
+    await mutateStore((s) => { const t = ensure(s); t.groupAvatar = url; t.groupAvatarAt = nowIso(); if (url !== undefined) addThread(t, 'team', 'system', url ? 'The admin changed the group picture' : 'The admin removed the group picture'); });
     return adminDone(req, res);
   }));
 

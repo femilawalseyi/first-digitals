@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Browser | First Digitals</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#0c0606" />
+  <link rel="icon" href="/favicon.ico" sizes="48x48" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/workspaces.css?v=6" />
+  <link rel="stylesheet" href="/css/browser.css?v=4" />
+</head>
+<body>
+  <a class="ws-skip" href="#brMain">Skip to content</a>
+  <div class="ws-bg" aria-hidden="true"></div>
+  <header class="ws-top">
+    <a class="ws-top__back" href="/admin" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></a>
+    <a class="ws-top__brand" href="#search" aria-label="Browser home"><img src="/assets/logo.png?v=33" alt="" /><span>Browser</span></a>
+    <nav class="br-nav" id="brNav" aria-label="Browser sections"></nav>
+    <div class="ws-top__right" id="brRight"></div>
+  </header>
+  <main id="brMain" class="br-main" tabindex="-1"><div class="ws-loading" role="status"><span class="ws-spin"></span> Loading…</div></main>
+  <div class="ws-toasts" id="wsToasts" role="status" aria-live="polite"></div>
+  <script src="/js/browser.js?v=1"></script>
+</body>
+</html>

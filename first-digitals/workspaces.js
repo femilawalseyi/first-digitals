@@ -64,7 +64,7 @@ function clip(v, n) { return String(v == null ? '' : v).slice(0, n); }
 // ---------- data ----------
 function normWs(x) {
   x = x && typeof x === 'object' ? x : {};
-  return { projects: Array.isArray(x.projects) ? x.projects.filter((p) => p && p.id) : [] };
+  return { projects: Array.isArray(x.projects) ? x.projects.filter((p) => p && p.id) : [], learn: Array.isArray(x.learn) ? x.learn : [] };
 }
 function W(s) { if (!s.workspaces || typeof s.workspaces !== 'object') s.workspaces = normWs(); if (!Array.isArray(s.workspaces.projects)) s.workspaces.projects = []; return s.workspaces; }
 
@@ -332,7 +332,8 @@ function manifest(p, base) {
     scenes: (p.scenes || []).map((s) => ({ n: s.n, title: s.title, start: s.start, end: s.end, dur: s.dur, narration_ready: !!(s.narration || '').trim() })),
     rules: { never_use: files.filter((f) => f.status === 'never-use').map((f) => f.path), rejected: files.filter((f) => f.status === 'rejected').map((f) => f.path) },
     disclaimer: p.disclaimer || '',
-    ai: { guide: base + 'AI-README.md', write_enabled: !!(p.link && p.link.write), api: base + 'api/' },
+    ai: { guide: base + 'AI-README.md', write_enabled: !!(p.link && p.link.write), api: base + 'api/', training_videos: { api: base + 'api/learn', note: 'Example videos from the owner to learn the First Digitals editing style. Study them before editing; POST what you learnt to api/learn/<id>.' },
+      video_edits: { api: base + 'api/edits', waiting: (p.edits || []).filter((j) => !j.archived && (j.status === 'waiting' || j.status === 'changes')).length, note: 'Video edit jobs from the owner (clips + instructions). Needs the work key. See AI-README.md → Video edit jobs.', resources: base + 'api/resources?q=<words>&kind=image|video|audio', suggest: 'POST ' + base + 'api/edits/<id>/suggest' } },
   };
 }
 
@@ -490,6 +491,37 @@ Upload by hand (3 steps):
     3. POST ${base}api/files {"path":"mp4/A-full.mp4","url":SECURE_URL,"bytes":BYTES,"note":"..."}
 
 After uploading, re-read manifest.json to confirm. Keep the disclaimer: persuasive opinion, not verified news.
+
+## Training videos: learn the First Digitals style first
+
+    GET  ${base}api/learn                 example videos from the owner (shared by every workspace): url, kind, owner_notes, your past lessons
+    GET  ${base}api/learn?new=1           only the ones you have not studied yet
+    POST ${base}api/learn/<id>  {"learned":"short, concrete lessons"}   (header X-Workspace-Key)
+
+Watch them before you edit. kind "example" = copy this style; "before_after" = see what was cut and added; "tutorial" = a technique;
+"avoid" = never do this; "inspiration" = the feel only, never use its footage. Read owner_notes first. Write back what you learnt;
+the owner sees it under each video. If an edit job's instructions disagree with the library, the instructions win.
+
+## Video edit jobs (clips the owner uploaded for you to edit)
+
+    GET  ${base}api/edits            (header X-Workspace-Key)  -> jobs: instructions, format, target length, clips + extras with URLs, messages
+    GET  ${base}api/edits?status=all  (include approved ones)
+
+1. Take a job with status "waiting" or "changes". Read every message; the newest "changes" message says what to fix.
+2. POST ${base}api/edits/<id>  {"status":"working","message":"Starting: my plan ..."}
+3. Download the clips and extras (music, logo, references) from their url. Edit following the instructions, format and target length.
+4. Upload the finished MP4 to  ai-edits/<id>/final/<name>.mp4  (uploader.py, or api/sign + api/files).
+   That marks the job "Ready to review" for the owner. Same path again = a new version (old kept).
+5. Optional: POST ${base}api/edits/<id>  {"message":"what you did, anything you need"}
+Only the owner can approve or ask for changes. Max 100 MB per video (export H.264 MP4; lower the bitrate if bigger).
+
+### Free resources (b-roll, photos, music, sound effects)
+    GET  ${base}api/resources?q=<words>&kind=video|image|audio   free libraries: Pexels, Pixabay, Openverse, Wikimedia Commons (licence + author included)
+    GET  ${base}api/resources?q=<words>&mode=pinterest           Pinterest ideas (reference only, never put these pictures in the video)
+    POST ${base}api/edits/<id>/suggest  {"items":[item, ...], "why":"for the intro"}
+A person approves each suggestion; approved ones appear in the job's extras (free files) or references (ideas).
+You may also browse with your own tools and suggest any file: send file (direct URL), page, title, kind, ext, author, licence {name,url,credit}.
+Only use files whose licence allows commercial use. If a file's licence says credit is needed (credits_needed in the job), add the credit at the end of the video or tell the owner.
 `;
 }
 
@@ -509,7 +541,7 @@ module.exports = function mountWorkspaces(app, d) {
   const canEdit = (l) => l === 'admin' || l === 'edit';
 
   function publicProject(p, u, l, s) {
-    const out = { ...p, files: (p.files || []).slice().sort((a, b) => natCmp(a.path, b.path)), level: l };
+    const out = { ...p, files: (p.files || []).slice().sort((a, b) => natCmp(a.path, b.path)), level: l, aiOn: !!(p.link && p.link.on && p.link.write) };
     if (!u.admin) { delete out.link; out.share = { workers: { [u.id]: l } }; out.activity = (p.activity || []).slice(0, 30); }
     else {
       const ws = ((s.team || {}).workers || []);
@@ -553,7 +585,7 @@ module.exports = function mountWorkspaces(app, d) {
     const s = await readStore();
     const projects = W(s).projects.map((p) => [p, level(p, u)]).filter(([, l]) => l).map(([p, l]) => listItem(p, l)).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
     const workers = u.admin ? (((s.team || {}).workers) || []).filter((w) => w.status === 'active').map((w) => ({ id: w.id, name: w.name, avatar: w.avatar || '', skills: w.skills || [] })) : [];
-    res.json({ me: u, projects, workers, uploads: uploadMode(), limits: LIMIT_MB });
+    res.json({ me: u, projects, workers, uploads: uploadMode(), limits: LIMIT_MB, learn: Array.isArray(W(s).learn) ? W(s).learn.length : 0 });
   }));
   app.post('/api/ws', noStore, wrap(async (req, res) => {
     if (!isAdmin(req)) return res.status(403).json({ error: 'Only the admin can create workspaces.' });
@@ -668,6 +700,7 @@ module.exports = function mountWorkspaces(app, d) {
     });
   }
 
+  let editsApi = null; // Task 52: AI video edits (ws-edits.js), mounted after the AI routes
   function okUrl(p, url) {
     url = String(url || '');
     if (HAS_CLOUDINARY && url.startsWith(`https://res.cloudinary.com/${CLOUDINARY_CLOUD_NAME}/`) && url.includes(`/fd-workspaces/${p.id}/`)) return true;
@@ -684,6 +717,7 @@ module.exports = function mountWorkspaces(app, d) {
       if (folder) { const parts = folder.split('/'); for (let i = 1; i <= parts.length; i++) { const sub = parts.slice(0, i).join('/'); if (!p.folders.includes(sub)) p.folders.push(sub); } p.folders.sort(natCmp); }
       const cur = (p.files || []).find((f) => f.path === rel && !f.deleted);
       const entry = { url: b.url, size_kb: Math.round((Number(b.bytes) || 0) / 1024), mime: clip(b.mime, 80), at: now, by: who, w: Number(b.width) || undefined, h: Number(b.height) || undefined, dur: Number(b.duration) || undefined };
+      if (b.res && typeof b.res === 'object' && !Array.isArray(b.res)) entry.res = Object.fromEntries(Object.entries(b.res).filter(([k, v]) => /^(lib|src|licence|licenceUrl|credit|shareAlike|author|page|ref|kind)$/.test(k) && (typeof v === 'string' || typeof v === 'boolean')).map(([k, v]) => [k, typeof v === 'string' ? clip(v, 400) : v])); else if (cur) entry.res = undefined;
       if (cur) {
         cur.history = [{ ver: cur.ver || 1, url: cur.url, size_kb: cur.size_kb, at: cur.at, by: cur.by }, ...(cur.history || [])].slice(0, 30);
         Object.assign(cur, entry, { ver: (cur.ver || 1) + 1 }); if (b.note) cur.note = clip(b.note, 400); if (b.source) cur.source = clip(b.source, 300);
@@ -692,6 +726,7 @@ module.exports = function mountWorkspaces(app, d) {
         const f = { id: 'f' + token(6).replace(/[^a-zA-Z0-9]/g, '').slice(0, 9), path: rel, ver: 1, note: clip(b.note, 400), status: /^pics\/downloaded/.test(rel) && b.watermark ? 'never-use' : '', source: clip(b.source, 300), history: [], ...entry };
         p.files = [...(p.files || []), f]; out = f; logAct(p, who, `Uploaded ${rel}`);
       }
+      if (editsApi) editsApi.afterSave(p, rel, who);
     });
     return out;
   }
@@ -778,7 +813,7 @@ module.exports = function mountWorkspaces(app, d) {
   app.get(AIP(''), noStore, wrap(async (req, res) => {
     const p = await aiP(req, res, false); if (!p) return;
     const base = baseFor(req, `/w/${req.params.token}/`);
-    res.json({ workspace: p.name, read: { manifest: base + 'manifest.json', guide: base + 'AI-README.md' }, write_enabled: !!p.link.write, key_valid: keyOk(p, req),
+    res.json({ workspace: p.name, read: { manifest: base + 'manifest.json', guide: base + 'AI-README.md', training_videos: base + 'api/learn' }, learn: { list: 'GET ' + base + 'api/learn', lesson: 'POST ' + base + 'api/learn/<id> {"learned":"..."} (X-Workspace-Key)', note: 'Study the owner\'s example videos before editing.' }, write_enabled: !!p.link.write, key_valid: keyOk(p, req),
       write: { header: 'X-Workspace-Key', uploader: base + 'api/uploader.py', sign: 'POST ' + base + 'api/sign {path,size}', save: 'POST ' + base + 'api/files {path,url,bytes,note}', note: 'POST ' + base + 'api/note {path,note,status}', scene: 'POST ' + base + 'api/scene {n,narration,...}' }, limits_mb: LIMIT_MB });
   }));
   app.post(AIP('/sign'), noStore, wrap(async (req, res) => {
@@ -831,6 +866,8 @@ module.exports = function mountWorkspaces(app, d) {
       res.json({ ok: true, scene: out });
     } catch (e) { fail(res, e); }
   }));
+  editsApi = require('./ws-edits.js')(app, { wrap, noStore, load, change, liveFiles, logAct, token, aiP, AIP, baseFor, AI_WHO, uploadMode, CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET, signUpload, saveFile, UPLOADS });
+  const learnApi = require('./ws-learn.js')(app, { wrap, noStore, who, readStore, mutateStore, W, level, token, aiP, AIP, baseFor, uploadMode, HAS_CLOUDINARY, UPLOADS, multer, CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET }); // Task 54: training videos
   app.get(AIP('/uploader.py'), wrap(async (req, res) => {
     const p = await aiP(req, res, false); if (!p) return;
     res.setHeader('Cache-Control', 'no-store');
