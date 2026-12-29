@@ -244,7 +244,7 @@ function draftMessage(lead, o = {}) {
   ];
   return lines.join('\n');
 }
-const DIRECTORY = /(^|\.)((facebook|instagram|linkedin|twitter|x|tiktok|youtube|pinterest|wikipedia|google|bing|yelp|tripadvisor|jiji|nairaland|vconnect|businesslist|finelib|ngcareers|jobberman|indeed|glassdoor|propertypro|nigeriapropertycentre|amazon|jumia|konga|reddit|quora|medium|blogspot|wordpress|crunchbase|yellowpages|bloomberg|forbes|punchng|vanguardngr|guardian|thecable|premiumtimesng|legit|bbc|cnn)\.[a-z.]+)$/i;
+const DIRECTORY = /(^|\.)((facebook|instagram|linkedin|twitter|x|tiktok|youtube|pinterest|wikipedia|google|bing|yelp|tripadvisor|jiji|nairaland|vconnect|businesslist|finelib|ngcareers|jobberman|indeed|glassdoor|propertypro|nigeriapropertycentre|amazon|jumia|konga|reddit|quora|medium|blogspot|wordpress|crunchbase|yellowpages|bloomberg|clutch|upwork|fiverr|trustpilot|yell|angi|thumbtack|houzz|bbb|manta|g2|capterra|goodfirms|designrush|sortlist|dribbble|behance|forbes|punchng|vanguardngr|guardian|thecable|premiumtimesng|legit|bbc|cnn)\.[a-z.]+)$/i;
 const isDirectory = (u) => { try { return DIRECTORY.test(new URL(u).hostname.replace(/^www\./, '')); } catch (_) { return true; } };
 const domainOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (_) { return ''; } };
 
@@ -288,7 +288,7 @@ module.exports = function mountWebTools(app, d) {
   async function serper(s, kind, q, extra) {
     const key = keyOf(s, 'serper'); if (!key) return null;
     return cached(`serper:${kind}:${q}:${JSON.stringify(extra || {})}`, async () => {
-      const r = await getJson(`https://google.serper.dev/${kind}`, { method: 'POST', body: Object.assign({ q, gl: 'ng', hl: 'en', num: 10 }, extra || {}), headers: { 'X-API-KEY': key }, ua: UA, timeout: 12000 });
+      const r = await getJson(`https://google.serper.dev/${kind}`, { method: 'POST', body: Object.assign({ q, hl: 'en', num: 10 }, extra || {}), headers: { 'X-API-KEY': key }, ua: UA, timeout: 12000 });
       if (r.status === 401 || r.status === 403) throw err('The Serper key was refused. Check it in Browser → Settings.', 502);
       if (r.status === 400 && /credits/i.test(JSON.stringify(r.json || ''))) throw err('Your Serper searches are used up. Add Tavily (1,000 free a month) or buy Serper credits.', 402);
       if (r.status !== 200 || !r.json) throw err('Google search did not answer. Try again.', 502);
@@ -309,7 +309,7 @@ module.exports = function mountWebTools(app, d) {
   async function webSearch(s, q, page) {
     const sj = await serper(s, 'search', q, page > 1 ? { page } : null);
     if (sj) return { engine: 'Google', results: (sj.organic || []).map((r) => ({ title: r.title, url: r.link, snippet: r.snippet || '', date: r.date || '' })), related: (sj.relatedSearches || []).map((r) => r.query).slice(0, 8), people: (sj.peopleAlsoAsk || []).map((r) => r.question).slice(0, 4) };
-    const tj = await tavily(s, q, { country: 'nigeria' });
+    const tj = await tavily(s, q, {}); // Task 55: worldwide, no country bias
     if (tj) return { engine: 'Tavily', results: (tj.results || []).map((r) => ({ title: r.title, url: r.url, snippet: clip(r.content || '', 300) })), related: [] };
     throw noSearchKey();
   }
