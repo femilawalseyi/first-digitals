@@ -117,3 +117,45 @@ body.has-fs .ta-nav button.is-on, body.has-fs .ta-subnav button.is-on { backgrou
 .fs-more__t small { font-size: 12.5px; color: #a89e90; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (min-width: 761px) { .fs-more-wrap { display: none !important; } }
 @media (prefers-reduced-motion: reduce) { .fs-more__sheet, .fs-more__bg { transition: none; } }
+
+/* ---------- phone: the open chat fits the screen (Task 58c) ---------- */
+@media (max-width: 760px) {
+  html, body.has-fs { max-width: 100%; overflow-x: hidden; }
+  #dash .pa-inbox.is-open .pa-inbox__conv { width: 100%; max-width: 100vw; overflow-x: hidden; }
+  #dash .pa-inbox__conv *, #dash .pa-compose * { box-sizing: border-box; }
+  /* header: back · face · name (gets the room) · small round buttons */
+  #dash .pa-pane__h { gap: 2px; padding: 8px 6px 8px 2px; min-width: 0; background: rgba(10,8,7,.9); }
+  #dash .pa-pane__h .pa-av { width: 38px; height: 38px; flex: none; margin: 0 6px 0 0; font-size: 13px; }
+  #dash .pa-pane__who { flex: 1 1 auto; min-width: 0; }
+  #dash .pa-pane__who strong { display: block; font-size: 15.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #dash .pa-pane__who small { display: block; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #dash .pa-pane__h .pa-live__go { width: 36px; height: 36px; min-width: 36px; padding: 0; border-radius: 50%; font-size: 0; gap: 0; justify-content: center; }
+  #dash .pa-pane__h .pa-live__go svg { width: 17px; height: 17px; margin: 0; }
+  #dash .pa-pane__h .fdc-btns { gap: 0; flex: none; }
+  #dash .pa-pane__h .fdc-hb, #dash .pa-pane__h .pa-iconbtn { width: 36px; height: 36px; min-width: 36px; flex: none; }
+  #dash .pa-pane__h .pa-pane__back { width: 34px; min-width: 34px; }
+  /* messages */
+  #dash .pa-thread { padding-left: 10px; padding-right: 10px; overflow-x: hidden; }
+  #dash .pa-b { max-width: 100%; }
+  #dash .pa-b .fdv { min-width: 0; max-width: 100%; width: 230px; }
+  /* call entries: one tidy line instead of a big box */
+  body.has-fs .fdc-note { flex-wrap: nowrap; width: 100%; max-width: 100%; margin: 4px 0; padding: 7px 7px 7px 9px; gap: 9px; border-radius: 14px; }
+  body.has-fs .fdc-note__i { width: 30px; height: 30px; }
+  body.has-fs .fdc-note__i svg { width: 15px; height: 15px; }
+  body.has-fs .fdc-note__t { flex: 1 1 auto; min-width: 0; }
+  body.has-fs .fdc-note__t b { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.has-fs .fdc-note__t small { -webkit-line-clamp: 1; font-size: 11px; }
+  body.has-fs .fdc-note__a { gap: 4px; flex: none; }
+  body.has-fs .fdc-note__a a, body.has-fs .fdc-note__a button { padding: 6px 9px; font-size: 11.5px; }
+  /* the message box never runs off the edge */
+  #dash .pa-compose { width: 100%; max-width: 100%; padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); }
+  #dash .pa-compose__row { width: 100%; max-width: 100%; min-width: 0; gap: 2px; padding: 4px; }
+  #dash .pa-compose__in { flex: 1 1 auto; min-width: 0; width: auto !important; font-size: 15px; }
+  #dash .pa-iconbtn, #dash .pa-compose .fdv-mic { width: 38px; height: 38px; min-width: 38px; }
+  #dash .pa-sendbtn { width: 40px; height: 40px; min-width: 40px; }
+  #dash .pa-compose__opts { width: 100%; max-width: 100%; flex-wrap: wrap; gap: 6px 12px; padding: 6px 4px 0; font-size: 12.5px; }
+  #dash .pa-compose__opts .pa-sel { max-width: 60vw; }
+  #dash .pa-insight, #paInsight > * { max-width: 100%; }
+}
+body.has-fs .fdc-note__a a, body.has-fs .fdc-note__a button { display: inline-flex; align-items: center; justify-content: center; height: 30px; padding-top: 0 !important; padding-bottom: 0 !important; line-height: 1; font-family: Inter, system-ui, sans-serif; font-weight: 600; color: #f1e9e3; }
+@media (max-width:760px){ .pa-insbar{overflow:hidden} .pa-insbar__bits{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} }

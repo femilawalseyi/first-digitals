@@ -230,6 +230,35 @@ module.exports = function (app, d) {
   }
   // On Vercel the server is frozen the moment it answers, so a push that is still on its way never leaves.
   // Always finish sending before answering (capped, so a slow push service cannot hold the call up).
+  const keepAlive = (p) => { try { const c = globalThis[Symbol.for('@vercel/request-context')]; const ctx = c && c.get && c.get(); if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(Promise.resolve(p).catch(() => 0)); } catch (_) {} return p; };
+  // keep ringing: a push every 5 s to everyone who has not answered or declined yet, until the ring time is up.
+  // Older app versions show each one as a new ring; newer ones ring by themselves and use these as a safety net.
+  // ring again if the last ring was 5 s or more ago. The time is claimed inside the store write, so the
+  // background loop and the caller's own call screen (which checks in every second) never double up.
+  async function reRing(id) {
+    let c2 = null;
+    await mutateStore((st) => {
+      const c = findCall(st, id); const now = Date.now(); if (!c || c.status === 'ended') return;
+      const age = now - Date.parse(c.startedAt);
+      if (age > RING_MS - 3000 || (c.mode !== 'group' && c.status !== 'ringing')) return;
+      if (now - (c.lastRingAt || Date.parse(c.startedAt)) < 4800) return;
+      const still = c.invited.filter((p) => !(c.declined || []).includes(p) && !alive(c.peers[p], now) && !(c.peers[p] && c.peers[p].left));
+      if (!still.length) return;
+      c.lastRingAt = now; c2 = { ...c, invited: still };
+    });
+    if (c2) await settle(ringPush(c2), 4500);
+    return !!c2;
+  }
+  // keep ringing: a push every 5 s to everyone who has not answered or declined yet, until the ring time is up.
+  async function ringLoop(id) {
+    const t0 = Date.now();
+    while (Date.now() - t0 < RING_MS - 3000) {
+      await new Promise((r) => setTimeout(r, 5000));
+      const s = await readStore(); const c = findCall(s, id);
+      if (!c || c.status === 'ended' || (c.mode !== 'group' && c.status !== 'ringing')) return;
+      await reRing(id).catch(() => 0);
+    }
+  }
   const settle = (p, ms = 7000) => Promise.race([Promise.resolve(p).catch(() => 0), new Promise((r) => setTimeout(() => r(0), ms))]);
   function callerLabelFor(c, toPid) { return c.from === 'admin' ? (toPid.startsWith('c_') || c.thread.type === 'client' ? 'First Digitals' : 'Admin') : c.fromName; }
   async function ringPush(c) {
@@ -285,6 +314,7 @@ module.exports = function (app, d) {
     const me = req.me; if (Date.now() - (testAt[me.pid] || 0) < 10000) return res.status(429).json({ error: 'Wait a few seconds, then try again.' });
     testAt[me.pid] = Date.now();
     const sent = await settle(pushTo([me.pid], { title: 'Test call', body: 'This is how calls ring on this phone', q: '', tag: 'fd-call-test', urgent: true, call: 'test', kind: 'voice', ttl: 60 }), 9000);
+    keepAlive((async () => { for (let i = 0; i < 2; i++) { await new Promise((r) => setTimeout(r, 3500)); await pushTo([me.pid], { title: 'Test call', body: 'This is how calls ring on this phone', q: '', tag: 'fd-call-test', urgent: true, call: 'test', kind: 'voice', ttl: 30 }).catch(() => 0); } })());
     res.json({ ok: true, sent: Number(sent) || 0 });
   }));
 
@@ -311,6 +341,7 @@ module.exports = function (app, d) {
     if (err) return res.status(out && out.joinId ? 409 : 400).json({ error: err, ...(out || {}) });
     const s = await readStore(); const c = findCall(s, out.call.id);
     await settle(ringPush(c));
+    keepAlive(ringLoop(c.id).catch(() => 0));
     res.json({ ok: true, ...out, ice: iceOf(s) });
   }));
 
@@ -366,6 +397,8 @@ module.exports = function (app, d) {
       s = await readStore(); c = findCall(s, req.params.id);
     }
     if (!isParty(c, me)) return res.status(403).json({ error: 'You are not part of this call.' });
+    // the caller's screen keeps the other phone ringing (works even if the background loop was stopped)
+    if (c.from === me.pid && c.status !== 'ended' && Date.now() - (c.lastRingAt || Date.parse(c.startedAt)) >= 4800 && Date.now() - Date.parse(c.startedAt) < RING_MS - 3000) { if (await reRing(c.id).catch(() => false)) { s = await readStore(); c = findCall(s, req.params.id) || c; } }
     res.json({ call: view(c, me, s), signals: (c.signals || []).filter((x) => x.to === me.pid && x.seq > since), seq: c.seq || 0, lines: (c.lines || []).filter((l) => l.at > lsince).slice(-60).map((l) => ({ who: l.who, name: nameFor(l.who, l.name, me, c), text: l.text, at: l.at, me: l.who === me.pid })) });
   }));
 

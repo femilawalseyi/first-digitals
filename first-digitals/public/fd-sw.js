@@ -79,9 +79,13 @@ function stillRinging(id) {
 }
 async function ringCall(d) {
   var id = String(d.call), tag = d.tag || 'fd-call-' + id;
-  if (RING.active[id]) return; // already ringing from an earlier push
-  if (id === 'test') delete RING.handled.test;
-  if (RING.handled[id]) return;
+  if (RING.active[id]) return; // already ringing from an earlier push (the server repeats it in case this worker was asleep)
+  var h = RING.handled[id];
+  if (id === 'test' || h === 'over' || h === 'timeout') { delete RING.handled[id]; h = ''; } // the server says it is still ringing: ring again
+  if (h === 'dismissed') { // swiped away: keep it quiet, but still show who is calling
+    return self.registration.showNotification(d.title, { body: d.body || '', icon: '/app/' + APP + '-192.png', badge: '/app/badge.png', tag: tag, silent: true, renotify: false, data: { url: d.url || SHELL, call: id, kind: d.kind || 'voice' } });
+  }
+  if (h) return;
   RING.active[id] = 1;
   try {
     var list = await tellPages({ type: 'fd-ring', call: id });
@@ -89,6 +93,7 @@ async function ringCall(d) {
     if (!IS_PHONE && list.some(function (w) { return w.visibilityState === 'visible'; })) return;
     var t0 = Date.now(), max = id === 'test' ? 3 * RING_GAP : RING_MAX;
     while (!RING.handled[id] && Date.now() - t0 < max) {
+      await closeTag(tag); // a fresh notification each time, so every ring really alerts
       await self.registration.showNotification(d.title, {
         body: d.body || '', icon: '/app/' + APP + '-192.png', badge: '/app/badge.png', tag: tag,
         renotify: true, requireInteraction: true, silent: false, vibrate: [800, 400, 800, 400, 800],

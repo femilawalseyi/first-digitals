@@ -465,3 +465,5 @@ a { color: inherit; }
 #mlist .fdc-note__t { flex: 1 1 140px; font-size: 13px; }
 #mlist .fdc-note__t small { font-size: 11.5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 #mlist .fdc-note__a a, #mlist .fdc-note__a button { padding: 6px 10px; font-size: 12px; border-color: rgba(255,255,255,.14); background: rgba(255,255,255,.04); }
+#mlist .fdc-note__a a, #mlist .fdc-note__a button { display: inline-flex; align-items: center; justify-content: center; height: 30px; padding-top: 0; padding-bottom: 0; line-height: 1; font-family: inherit; font-weight: 600; }
+@media (max-width: 760px) { #mlist .fdc-note { flex-wrap: nowrap; } #mlist .fdc-note__t { flex: 1 1 auto; min-width: 0; } #mlist .fdc-note__t b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #mlist .fdc-note__t small { -webkit-line-clamp: 1; } #mlist .fdc-note__a { flex: none; gap: 4px; } }
