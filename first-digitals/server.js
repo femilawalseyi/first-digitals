@@ -410,7 +410,10 @@ app.get('/api/health/storage', wrap(async (req, res) => {
 app.get('/api/settings', wrap(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
   const s = await readStore();
-  res.json(s.settings);
+  // Task 55: the public site shows no phone/WhatsApp; only the logged-in admin gets them (for the Settings form)
+  if (verifyToken(parseCookies(req).fd_session)) return res.json(s.settings);
+  const { phone, whatsapp, extraPhones, extraWhatsapps, ...pub } = s.settings || {};
+  res.json(pub);
 }));
 
 app.get('/api/projects', wrap(async (req, res) => {

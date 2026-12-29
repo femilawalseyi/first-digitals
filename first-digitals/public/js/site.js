@@ -1267,10 +1267,10 @@
       });
       const out = await res.json().catch(() => ({}));
       if (!res.ok || !out || out.ok !== true) {
-        throw new Error(out.error || 'Could not send inquiry. Please try again or reach out via WhatsApp or email.');
+        throw new Error(out.error || 'Could not send inquiry. Please try again or email us at femilawalseyi@gmail.com.');
       }
 
-      const waDigits = (siteSettings.whatsapp || '+2347026719003').replace(/[^\d]/g, '');
+      const waDigits = (siteSettings.whatsapp || '').replace(/[^\d]/g, '');
       const waText = encodeURIComponent(
         `Hi First Digitals! I'm ${payload.name} (${payload.email}).\nService: ${payload.service}\n\n${payload.message}`
       );
@@ -1297,7 +1297,7 @@
       }
     } catch (err) {
       if (cfStatus) {
-        cfStatus.textContent = err.message || 'Something went wrong. Please message us on WhatsApp or email.';
+        cfStatus.textContent = err.message || 'Something went wrong. Please try again or email us at femilawalseyi@gmail.com.';
         cfStatus.hidden = false;
       }
     } finally {

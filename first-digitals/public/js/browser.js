@@ -52,8 +52,8 @@
     const n = S.leads ? S.leads.length : (S.st ? S.st.leads : 0);
     $('#brNav').innerHTML = [['search', 'Search', 'search'], ['find', 'Find leads', 'target'], ['saved', 'Saved leads', 'list']].map(([k, l, i]) => `<button data-v="${k}" ${S.view === k ? 'aria-current="page"' : ''}>${ic(i)}<span>${l}</span>${k === 'saved' && n ? `<span class="br-n">${n}</span>` : ''}</button>`).join('');
     $$('#brNav [data-v]').forEach((b) => { b.onclick = () => go(b.dataset.v); });
-    $('#brRight').innerHTML = S.st ? `${S.st.me.admin ? `<button class="b b--sm" id="brSet">${ic('cog')}<span class="br-hide">Settings</span></button>` : `<span class="ws-me">${esc(S.st.me.name)}</span>`}` : '';
-    const sb = $('#brSet'); if (sb) sb.onclick = settings;
+    $('#brRight').innerHTML = S.st ? `${S.st.me.admin ? `<button class="b b--sm br-aibtn" id="brAi" title="Give your AI a key to surf with this Browser">${ic('bot')}<span class="br-hide">Connect your AI</span></button><button class="b b--sm" id="brSet">${ic('cog')}<span class="br-hide">Settings</span></button>` : `<span class="ws-me">${esc(S.st.me.name)}</span>`}` : '';
+    const sb = $('#brSet'); if (sb) sb.onclick = settings; const ab = $('#brAi'); if (ab) ab.onclick = connectAi;
   }
   function go(v) { if (location.hash !== '#' + v) location.hash = v; else route(); }
   function route() { const h = (location.hash || '#search').slice(1); S.view = ['search', 'find', 'saved'].includes(h) ? h : 'search'; nav(); draw(); }
@@ -273,20 +273,22 @@
     if (!S.leads) { main.innerHTML = '<div class="ws-loading"><span class="ws-spin"></span> Loading…</div>'; loadLeads(); return; }
     const all = S.leads; const cnt = (k) => all.filter((l) => l.status === k).length;
     const q = S.lq.toLowerCase();
-    const list = all.filter((l) => (S.lf === 'all' || l.status === S.lf) && (!q || [l.name, l.website, l.address, l.category, l.notes, (l.emails || []).join(' ')].join(' ').toLowerCase().includes(q)));
+    const aiN = all.filter((l) => l.review).length;
+    const list = all.filter((l) => (S.lf === 'all' || (S.lf === 'ai' ? l.review : l.status === S.lf)) && (!q || [l.name, l.website, l.address, l.category, l.notes, (l.emails || []).join(' ')].join(' ').toLowerCase().includes(q)));
     main.innerHTML = `<div class="hero"><span class="hero__ic">${ic('list')}</span><div><h1>Saved leads</h1><p>Businesses you saved from the Browser. Track who you contacted and who replied.</p></div></div>
-      <div class="pipe" role="group" aria-label="Filter by status"><button data-lf="all" aria-pressed="${S.lf === 'all'}"><b>${all.length}</b>All</button>${Object.entries(STATUS).map(([k, l]) => `<button data-lf="${k}" aria-pressed="${S.lf === k}"><b>${cnt(k)}</b>${l}</button>`).join('')}</div>
+      <div class="pipe" role="group" aria-label="Filter by status"><button data-lf="all" aria-pressed="${S.lf === 'all'}"><b>${all.length}</b>All</button>${aiN ? `<button data-lf="ai" aria-pressed="${S.lf === 'ai'}" class="pipe__ai"><b>${aiN}</b>From your AI · check</button>` : ''}${Object.entries(STATUS).map(([k, l]) => `<button data-lf="${k}" aria-pressed="${S.lf === k}"><b>${cnt(k)}</b>${l}</button>`).join('')}</div>
       <div class="bar"><label class="omni__box" style="flex:1;max-width:420px">${ic('search')}<input id="lq" value="${esc(S.lq)}" placeholder="Search saved leads" aria-label="Search saved leads"></label><span class="grow"></span><a class="b b--sm" href="/api/web/leads.csv" download>${ic('down')}Download CSV</a><button class="b b--sm b--p" data-v2="find">${ic('target')}Find more</button></div>
       <div class="ltable" style="margin-top:12px">${list.length ? list.map((l) => `<div class="lrow"><span>${ring(l.score)}</span>
-        <div style="min-width:0"><button class="b-link lrow__n" data-ld="${esc(l.id)}" style="all:unset;cursor:pointer;font-weight:750;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(l.name || host(l.website))}</button><div class="small mut" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc([host(l.website), l.category, l.address].filter(Boolean).join(' · '))}</div></div>
+        <div style="min-width:0"><button class="b-link lrow__n" data-ld="${esc(l.id)}" style="all:unset;cursor:pointer;font-weight:750;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(l.name || host(l.website))}</button>${l.review ? `<span class="aibadge">${ic('bot')}From your AI · check</span>` : ''}<div class="small mut" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc([host(l.website), l.category, l.address].filter(Boolean).join(' · '))}</div></div>
         <div class="lrow__c lcard__c" style="min-width:0">${contactPills(l)}</div>
         <div class="lrow__s"><select class="in" data-ls="${esc(l.id)}" aria-label="Status of ${esc(l.name)}" style="min-height:0;padding:7px 9px">${Object.entries(STATUS).map(([k, t]) => `<option value="${k}" ${l.status === k ? 'selected' : ''}>${t}</option>`).join('')}</select><div class="small mut" style="margin-top:3px">${l.lastContact ? 'Contacted ' + ago(l.lastContact) : 'Saved ' + ago(l.at)}</div></div>
-        <div class="lrow__a bar" style="justify-content:flex-end"><button class="b b--sm" data-lm="${esc(l.id)}">${ic('chat')}Message</button><button class="b b--ic b--sm" data-ld="${esc(l.id)}" aria-label="Details">${ic('eye')}</button></div></div>`).join('') : `<div class="empty2">${all.length ? 'No leads match.' : 'No saved leads yet. Use <b>Find leads</b> or the <b>Businesses</b> search, then save the good ones.'}</div>`}</div>`;
+        <div class="lrow__a bar" style="justify-content:flex-end">${l.review ? `<button class="b b--sm b--p" data-keep="${esc(l.id)}" title="You checked it: keep this lead">${ic('check')}Keep</button>` : ''}<button class="b b--sm" data-lm="${esc(l.id)}">${ic('chat')}Message</button><button class="b b--ic b--sm" data-ld="${esc(l.id)}" aria-label="Details">${ic('eye')}</button></div></div>`).join('') : `<div class="empty2">${all.length ? 'No leads match.' : 'No saved leads yet. Use <b>Find leads</b> or the <b>Businesses</b> search, then save the good ones.'}</div>`}</div>`;
     $$('[data-lf]').forEach((b) => { b.onclick = () => { S.lf = b.dataset.lf; drawSaved(); }; });
     const lq = $('#lq'); lq.oninput = () => { S.lq = lq.value; const pos = lq.selectionStart; drawSaved(); const n = $('#lq'); n.focus(); n.setSelectionRange(pos, pos); };
     $$('[data-v2]').forEach((b) => { b.onclick = () => go(b.dataset.v2); });
     $$('[data-ls]').forEach((x) => { x.onchange = async () => { const r = await act(() => api('PATCH', '/api/web/leads/' + x.dataset.ls, { status: x.value }), 'Updated'); if (r) { Object.assign(S.leads.find((l) => l.id === x.dataset.ls), r.lead); drawSaved(); } }; });
     $$('[data-lm]').forEach((b) => { b.onclick = () => message(S.leads.find((l) => l.id === b.dataset.lm), true); });
+    $$('[data-keep]').forEach((b) => { b.onclick = async () => { const r = await act(() => api('PATCH', '/api/web/leads/' + b.dataset.keep, { approve: true }), 'Kept'); if (r) { Object.assign(S.leads.find((l) => l.id === b.dataset.keep), r.lead); drawSaved(); } }; });
     $$('[data-ld]').forEach((b) => { b.onclick = () => savedDialog(S.leads.find((l) => l.id === b.dataset.ld)); });
   }
   function savedDialog(l) {
@@ -327,6 +329,67 @@
       if (r) { S.st = Object.assign(S.st, r); const bad = Object.entries(r.tests || {}).filter(([, v]) => v !== 'ok' && v !== 'saved'); toast(bad.length ? bad.map(([k, v]) => `${k}: ${v}`).join(' · ') : 'Saved. Every key works.', !!bad.length); d.close(); nav(); draw(); } };
     $$('[data-rm]', d).forEach((b) => { b.onclick = async () => { const r = await act(() => api('POST', '/api/web/keys', { [b.dataset.rm]: '' }), 'Removed'); if (r) { S.st = Object.assign(S.st, r); d.close(); settings(); draw(); } }; });
     $$('[data-allow]', d).forEach((x) => { x.onchange = async () => { const r = await act(() => api('POST', '/api/web/allow', { workerId: x.dataset.allow, on: x.checked }), x.checked ? 'Access given' : 'Access removed'); if (r) S.st = Object.assign(S.st, r); else x.checked = !x.checked; }; });
+  }
+
+  // ---------------- Connect your AI (Task 54b) ----------------
+  Object.assign(P, { bot: '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M9 13h.01M15 13h.01M9 17h6"/><circle cx="12" cy="3.5" r="1"/>', key: '<circle cx="8" cy="15" r="4"/><path d="M10.8 12.2L20 3M17 6l3 3M15 8l2 2"/>' });
+  const aiMsg = (base, k) => `You can use my First Digitals Browser to search Google and Google Maps, read websites and find leads.
+Read the guide first: ${base}/api/web-ai/guide.md?key=${k}
+
+Then open links like these (change the words after q= or url=):
+- Google search: ${base}/api/web-ai/search?key=${k}&mode=web&q=best+video+editors+in+Lagos
+- Google Maps businesses: ${base}/api/web-ai/search?key=${k}&mode=places&q=real+estate+companies+in+Abuja
+- Read a page: ${base}/api/web-ai/read?key=${k}&url=https://example.com
+- Check a business: ${base}/api/web-ai/inspect?key=${k}&url=https://example.com
+- Find leads: ${base}/api/web-ai/find?key=${k}&q=restaurants+in+Abuja
+- Save a lead for me to check: ${base}/api/web-ai/save?key=${k}&name=...&website=...&phone=...&why=...
+
+Rules: never invent contact details; don't contact anyone yourself; save good leads with a short reason and I will check them. Keep this key private.`;
+  let AI = null;
+  async function connectAi() {
+    try { AI = await api('GET', '/api/web/ai-keys'); } catch (e) { return toast(e.message, true); }
+    const d = dlg('<div class="aik"></div>', 'wide'); drawAi(d);
+  }
+  function drawAi(d) {
+    const box = $('.aik', d); const B = AI.base; const mask = (k) => k.slice(0, 8) + '••••••••' + k.slice(-4);
+    box.innerHTML = `<div class="dlg__h"><h2 class="grow" style="margin:0;font-size:17px">${ic('bot')} Connect your AI</h2><button class="b b--ic" type="button" data-close aria-label="Close">${ic('x')}</button></div>
+      <div class="dlg__b">
+        <p style="margin:0">Give your AI (ChatGPT, Claude, Gemini or an agent) a key so it can <b>search Google and Google Maps, read websites, check businesses and find leads</b> through this Browser. It uses your Serper / Tavily keys. Leads it saves are marked <b>From your AI</b> so you check them first.</p>
+        ${AI.search ? '' : `<div class="setup" style="margin:0">${ic('alert')}<div><b>Add a free search key first.</b><p class="small mut" style="margin:4px 0 8px">Without Serper or Tavily, your AI can read pages but cannot search Google.</p><button class="b b--sm b--p" type="button" data-setup2>${ic('cog')}Add a key</button></div></div>`}
+        ${AI.keys.map((k) => `<div class="aik__k ${k.on ? '' : 'is-off'}" data-k="${esc(k.id)}">
+          <div class="aik__h"><span class="aik__ic">${ic('key')}</span><input class="in aik__name" value="${esc(k.name)}" aria-label="Key name" maxlength="40"><span class="small ${k.on ? '' : 'mut'}" style="font-weight:700">${k.on ? 'On' : 'Off'}</span><label class="sw"><input type="checkbox" data-on aria-label="Key switched on" ${k.on ? 'checked' : ''}><span></span></label></div>
+          <div class="aik__key"><code data-code>${esc(mask(k.key))}</code><button class="b b--sm" type="button" data-show>${ic('eye')}Show</button><button class="b b--sm" type="button" data-copy="key">${ic('copy')}Copy key</button></div>
+          <button class="b b--p aik__msg" type="button" data-copy="msg">${ic('copy')}Copy the message for your AI</button>
+          <p class="small mut" style="margin:0">Paste that message into your AI chat. It has the links with your key, so the AI can just open them.</p>
+          <div class="aik__row"><label class="small">Searches a day <input class="in" type="number" min="1" max="2000" data-perday value="${k.perDay}" style="width:90px;min-height:0;padding:6px 8px"></label>
+            <span class="aik__use"><b>${k.today}</b> / ${k.perDay} used today · ${k.total} total${k.lastUsed ? ' · last used ' + ago(k.lastUsed) : ' · not used yet'}</span></div>
+          <div class="aik__row"><label class="chk"><input type="checkbox" data-cansave ${k.canSave ? 'checked' : ''}> Can save leads (you check them)</label><label class="chk"><input type="checkbox" data-canleads ${k.canLeads ? 'checked' : ''}> Can see saved leads</label></div>
+          <div class="aik__row" style="justify-content:flex-end"><button class="b b--sm" type="button" data-regen>${ic('reload')}Make a new key</button><button class="b b--sm b--d" type="button" data-delk>${ic('trash')}Delete</button></div>
+        </div>`).join('')}
+        <form class="aik__new"><input class="in" name="name" placeholder="${AI.keys.length ? 'Another AI, e.g. Claude' : 'Name it, e.g. ChatGPT'}" maxlength="40" style="flex:1"><button class="b ${AI.keys.length ? '' : 'b--p'}" type="submit">${ic('plus')}${AI.keys.length ? 'Add another key' : 'Make a key for my AI'}</button></form>
+        <details class="key"><summary style="cursor:pointer;font-weight:700">Other ways to connect</summary>
+          <p><b>ChatGPT custom GPT:</b> Create a GPT → Configure → Actions → <i>Import from URL</i>: <code>${esc(B)}/api/web-ai/openapi.json</code>. Authentication: <i>API Key</i>, type <i>Custom</i>, header name <code>X-Browser-Key</code>, and paste your key.</p>
+          <p><b>Agents and code:</b> send the header <code>X-Browser-Key: fdb_…</code> on any <code>${esc(B)}/api/web-ai/…</code> link. Guide: <code>${esc(B)}/api/web-ai</code>.</p>
+          <p class="small mut">Searches use your free credits: a search counts 1, checking a business 1, finding leads 3. Reading pages and saving leads are free.</p></details>
+        <div><h3 style="margin:4px 0 6px;font-size:15px">What your AI did</h3>${AI.log.length ? `<div class="aik__log">${AI.log.slice(0, 30).map((x) => `<div><span class="chip">${esc(x.what)}</span><span class="grow" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.detail)}</span><span class="small mut">${esc(x.name)} · ${ago(x.at)}</span></div>`).join('')}</div>` : '<p class="small mut" style="margin:0">Nothing yet. Every search, page read and saved lead shows here.</p>'}</div>
+      </div>
+      <div class="dlg__f"><button class="b" type="button" data-close>Done</button></div>`;
+    $$('[data-close]', box).forEach((b) => { b.onclick = () => d.close(); });
+    const s2 = $('[data-setup2]', box); if (s2) s2.onclick = () => { d.close(); settings(); };
+    const patch = async (id, body, ok) => { const r = await act(() => api('PATCH', '/api/web/ai-keys/' + id, body), ok); if (r) { const i = AI.keys.findIndex((x) => x.id === id); AI.keys[i] = r.key; drawAi(d); } };
+    $$('[data-k]', box).forEach((el) => {
+      const id = el.dataset.k; const k = AI.keys.find((x) => x.id === id);
+      $('[data-on]', el).onchange = (e) => patch(id, { on: e.target.checked }, e.target.checked ? 'Key switched on' : 'Key switched off: your AI cannot use it now');
+      $('.aik__name', el).onchange = (e) => patch(id, { name: e.target.value }, 'Renamed');
+      $('[data-perday]', el).onchange = (e) => patch(id, { perDay: Number(e.target.value) }, 'Daily limit saved');
+      $('[data-cansave]', el).onchange = (e) => patch(id, { canSave: e.target.checked }, 'Saved');
+      $('[data-canleads]', el).onchange = (e) => patch(id, { canLeads: e.target.checked }, 'Saved');
+      $('[data-show]', el).onclick = (e) => { const c = $('[data-code]', el); const sh = c.textContent.includes('•'); c.textContent = sh ? k.key : mask(k.key); e.currentTarget.innerHTML = ic('eye') + (sh ? 'Hide' : 'Show'); };
+      $$('[data-copy]', el).forEach((b) => { b.onclick = () => { const t = b.dataset.copy === 'key' ? k.key : aiMsg(B, k.key); (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast(b.dataset.copy === 'key' ? 'Key copied' : 'Copied. Paste it into your AI chat.'), () => prompt('Copy this', t)); }; });
+      $('[data-regen]', el).onclick = async () => { if (confirm('Make a new key? The old key stops working at once, so give your AI the new message.')) patch(id, { regenerate: true }, 'New key made. Copy the new message for your AI.'); };
+      $('[data-delk]', el).onclick = async () => { if (!confirm(`Delete the key "${k.name}"? Your AI will no longer be able to use the Browser with it.`)) return; if (await act(() => api('DELETE', '/api/web/ai-keys/' + id), 'Deleted')) { AI.keys = AI.keys.filter((x) => x.id !== id); drawAi(d); } };
+    });
+    $('.aik__new', box).onsubmit = async (e) => { e.preventDefault(); const r = await act(() => api('POST', '/api/web/ai-keys', { name: e.target.name.value }), 'Key made. Now copy the message for your AI.'); if (r) { AI.keys.push(r.key); drawAi(d); } };
   }
 
   // ---------------- start ----------------

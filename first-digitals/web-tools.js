@@ -574,6 +574,7 @@ module.exports = function mountWebTools(app, d) {
       const l = WT(s).leads.find((x) => x.id === req.params.lid); if (!l) return;
       const now = new Date().toISOString(); l.log = l.log || [];
       if (b.status && STATUS.includes(b.status) && b.status !== l.status) { l.log.unshift({ at: now, by: g.u.name, text: `Status: ${l.status} → ${b.status}` }); l.status = b.status; }
+      if (b.approve && l.review) { l.review = false; l.log.unshift({ at: now, by: g.u.name, text: 'Checked and kept (saved by your AI)' }); }
       if (typeof b.notes === 'string') l.notes = clip(b.notes, 3000);
       if (typeof b.message === 'string') l.message = clip(b.message, 3000);
       if (b.contacted) { l.log.unshift({ at: now, by: g.u.name, text: 'Sent the first message (' + clip(b.contacted, 20) + ')' }); if (l.status === 'new') l.status = 'contacted'; l.lastContact = now; }
@@ -596,6 +597,221 @@ module.exports = function mountWebTools(app, d) {
     res.send('\ufeff' + rows.map((r) => r.map(q).join(',')).join('\r\n'));
   }));
   app.get(['/browser', '/browser/'], (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.sendFile(require('path').join(d.PUBLIC, 'browser', 'index.html')); });
+
+  // ============================================================
+  // Task 54b: a key for your own AI (ChatGPT, Claude, Gemini, an agent...) to surf with the Browser:
+  // Google + Google Maps search, images, Pinterest ideas, free media, read any page, check a business, find leads,
+  // save leads (marked "from your AI" for you to check). Works with a header OR ?key= in the link
+  // (many chat AIs can only open links). Daily limit per key protects the free search credits. Every call is logged.
+  // ============================================================
+  const AIK = (s) => { const w = WT(s); w.ai = w.ai && typeof w.ai === 'object' ? w.ai : {}; w.ai.keys = Array.isArray(w.ai.keys) ? w.ai.keys : []; w.ai.log = Array.isArray(w.ai.log) ? w.ai.log : []; return w.ai; };
+  const today = () => new Date().toISOString().slice(0, 10);
+  const newKey = () => 'fdb_' + crypto.randomBytes(24).toString('base64url');
+  const keyView = (k) => ({ id: k.id, name: k.name, key: k.key, on: k.on !== false, perDay: k.perDay, canSave: k.canSave !== false, canLeads: k.canLeads !== false, at: k.at, lastUsed: k.lastUsed || '', today: k.day && k.day.d === today() ? k.day.n : 0, total: k.total || 0 });
+  const baseUrl = (req) => { const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim(); const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim(); return `${proto}://${host}`; };
+  const aiRate = new Map();
+  function keyFrom(req) {
+    const h = String(req.headers['x-browser-key'] || '').trim() || (String(req.headers.authorization || '').match(/^Bearer\s+(fdb_[\w-]+)/i) || [])[1] || '';
+    return (h || String(req.query.key || '')).trim();
+  }
+  // check the key, the daily limit and a per-minute limit; cost = how many searches this call may use
+  async function aiGate(req, res, cost, need) {
+    const k = keyFrom(req);
+    if (!/^fdb_[\w-]{20,}$/.test(k)) { res.status(401).json({ error: 'Add your Browser AI key: header "X-Browser-Key: fdb_..." or ?key=fdb_... at the end of the link. The admin makes keys in Browser → Connect your AI.' }); return null; }
+    const s = await readStore(); const ai = AIK(s);
+    const K = ai.keys.find((x) => x.key.length === k.length && crypto.timingSafeEqual(Buffer.from(x.key), Buffer.from(k)));
+    if (!K) { res.status(401).json({ error: 'That Browser AI key is not valid (it may have been deleted or replaced).' }); return null; }
+    if (K.on === false) { res.status(403).json({ error: 'This AI key is switched off. The admin can switch it on in Browser → Connect your AI.' }); return null; }
+    if (need === 'save' && K.canSave === false) { res.status(403).json({ error: 'This key is not allowed to save leads.' }); return null; }
+    if (need === 'leads' && K.canLeads === false) { res.status(403).json({ error: 'This key is not allowed to see saved leads.' }); return null; }
+    const used = K.day && K.day.d === today() ? K.day.n : 0;
+    if (cost && used + cost > K.perDay) { res.status(429).json({ error: `Daily limit reached (${K.perDay} a day for this key, to protect your free search credits). It resets at midnight UTC, or the admin can raise it.`, used, limit: K.perDay }); return null; }
+    const now = Date.now(); const r = (aiRate.get(K.id) || []).filter((t) => now - t < 60000);
+    if (r.length >= 40) { res.status(429).json({ error: 'Too many calls in one minute. Wait a moment.' }); return null; }
+    r.push(now); aiRate.set(K.id, r);
+    return { s, K, u: { admin: false, id: 'ai:' + K.id, name: 'AI: ' + K.name } };
+  }
+  async function aiLog(K, what, detail, cost) {
+    try {
+      await mutateStore((s) => {
+        const ai = AIK(s); const x = ai.keys.find((k) => k.id === K.id); if (!x) return;
+        const d = today(); x.day = x.day && x.day.d === d ? x.day : { d, n: 0 }; x.day.n += cost || 0; x.total = (x.total || 0) + (cost || 0); x.lastUsed = new Date().toISOString();
+        ai.log.unshift({ at: x.lastUsed, key: K.id, name: K.name, what, detail: clip(detail, 200) }); ai.log = ai.log.slice(0, 300);
+      });
+    } catch (_) { /* logging never blocks */ }
+  }
+  const MODES = ['web', 'places', 'images', 'pinterest', 'free'];
+  function guideJson(req, key) {
+    const B = baseUrl(req) + '/api/web-ai'; const kq = key ? `key=${key}&` : 'key=YOUR_KEY&';
+    return {
+      name: 'First Digitals Browser for AI',
+      what: 'Search Google and Google Maps, images, Pinterest ideas and free stock media; read any public web page as clean text; check a business for contacts and fit; find leads; save leads for the owner to check. Use it for research, video ideas and finding clients for First Digitals (a Nigerian digital marketing agency: video editing, websites, social media, ads, branding).',
+      auth: 'Send the key as header "X-Browser-Key: fdb_..." (or "Authorization: Bearer fdb_..."), or add ?key=fdb_... to any link below.',
+      endpoints: {
+        search: `GET ${B}/search?${kq}q=<words>&mode=web|places|images|pinterest|free  (places = Google Maps businesses with phone, website, rating; free = free videos/photos/music with licence, add &kind=video|image|audio; web takes &page=1..5)`,
+        read: `GET ${B}/read?${kq}url=<https://...>  -> page title, clean text blocks, links, contacts`,
+        inspect: `GET ${B}/inspect?${kq}url=<website>  -> emails, phones, WhatsApp, socials, signals and a fit score /100 with reasons and a first message draft`,
+        find: `GET ${B}/find?${kq}q=<e.g. real estate companies in Abuja>  -> candidate businesses from Google Maps + Google (then inspect the good ones)`,
+        leads: `GET ${B}/leads?${kq}  -> leads already saved (do not save duplicates)`,
+        save: `POST ${B}/leads  {"name","website","phones":[],"emails":[],"address","category","why","message"}  or  GET ${B}/save?${kq}name=..&website=..&phone=..&email=..&why=..  -> saved as "from your AI" for the owner to check`,
+        usage: `GET ${B}?${kq} -> this guide plus how many searches are left today`,
+        openapi: `${B}/openapi.json (for ChatGPT GPT Actions and other tool systems)`,
+      },
+      rules: [
+        'Searches cost free credits: search, find (counts 3) and inspect (counts 1) use the daily limit; read, leads and save are free.',
+        'Never invent contacts. Only save what you found on the page or on Google Maps, and say where in "why".',
+        'Do not contact anyone yourself. Save the lead with a short draft message; the owner checks and sends.',
+        'Respect licences: for videos/photos/music use mode=free results and keep the licence and credit.',
+        'Pinterest results are ideas only; never use those pictures in client work.',
+      ],
+    };
+  }
+  function guideMd(req, key) {
+    const g = guideJson(req, key);
+    return `# ${g.name}\n\n${g.what}\n\n## How to connect\n${g.auth}\n\n## What you can do\n${Object.entries(g.endpoints).map(([k, v]) => `- **${k}**: ${v}`).join('\n')}\n\n## Rules\n${g.rules.map((r) => '- ' + r).join('\n')}\n\n## Example: find real estate leads in Abuja\n1. find?q=real estate companies in Abuja\n2. inspect?url=<each promising website>\n3. leads (check it is not already saved)\n4. save the good ones with why + a short first message\n`;
+  }
+  // the guide (works with or without a key; with a key it also shows what is left today)
+  app.get('/api/web-ai', noStore, wrap(async (req, res) => {
+    const k = keyFrom(req); let left = null;
+    if (k) { const g = await aiGate(req, res, 0); if (!g) return; const v = keyView(g.K); left = { name: v.name, used_today: v.today, limit_per_day: v.perDay, left_today: Math.max(0, v.perDay - v.today), can_save_leads: v.canSave, can_see_leads: v.canLeads, search_ready: !!(keyOf(g.s, 'serper') || keyOf(g.s, 'tavily')) }; }
+    res.json(Object.assign(guideJson(req, k && left ? k : ''), left ? { you: left } : {}));
+  }));
+  app.get('/api/web-ai/guide.md', noStore, (req, res) => { res.type('text/markdown; charset=utf-8').send(guideMd(req, /^fdb_[\w-]{20,}$/.test(String(req.query.key || '')) ? String(req.query.key) : '')); });
+  app.get('/api/web-ai/openapi.json', noStore, (req, res) => {
+    const q = (name, desc, req2) => ({ name, in: 'query', required: !!req2, description: desc, schema: { type: 'string' } });
+    const ok = { 200: { description: 'OK', content: { 'application/json': { schema: { type: 'object' } } } } };
+    res.json({
+      openapi: '3.1.0', info: { title: 'First Digitals Browser', version: '1.0', description: 'Search Google and Google Maps, read web pages, check businesses and find/save leads for First Digitals.' },
+      servers: [{ url: baseUrl(req) }],
+      components: { securitySchemes: { browserKey: { type: 'apiKey', in: 'header', name: 'X-Browser-Key' } }, schemas: {} },
+      security: [{ browserKey: [] }],
+      paths: {
+        '/api/web-ai': { get: { operationId: 'usage', summary: 'Guide and searches left today', responses: ok } },
+        '/api/web-ai/search': { get: { operationId: 'search', summary: 'Search Google (web), Google Maps businesses (places), images, Pinterest ideas or free media', parameters: [q('q', 'What to search for', true), { name: 'mode', in: 'query', schema: { type: 'string', enum: MODES } }, { name: 'kind', in: 'query', description: 'For mode=free', schema: { type: 'string', enum: ['video', 'image', 'audio'] } }, { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 5 } }], responses: ok } },
+        '/api/web-ai/read': { get: { operationId: 'readPage', summary: 'Read a public web page as clean text, links and contacts', parameters: [q('url', 'Full https address', true)], responses: ok } },
+        '/api/web-ai/inspect': { get: { operationId: 'inspectBusiness', summary: 'Check a business website: contacts, socials, fit score /100, reasons, draft first message', parameters: [q('url', 'Business website', true)], responses: ok } },
+        '/api/web-ai/find': { get: { operationId: 'findLeads', summary: 'Find candidate businesses, e.g. "real estate companies in Abuja"', parameters: [q('q', 'Kind of business and place', true)], responses: ok } },
+        '/api/web-ai/leads': {
+          get: { operationId: 'listLeads', summary: 'Leads already saved', responses: ok },
+          post: { operationId: 'saveLead', summary: 'Save a lead for the owner to check', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['name'], properties: { name: { type: 'string' }, website: { type: 'string' }, phones: { type: 'array', items: { type: 'string' } }, emails: { type: 'array', items: { type: 'string' } }, address: { type: 'string' }, category: { type: 'string' }, why: { type: 'string', description: 'Why this is a good lead and where the contacts came from' }, message: { type: 'string', description: 'Short first message draft' } } } } } }, responses: ok },
+        },
+      },
+    });
+  });
+  const send = (res, e) => fail(res, e);
+  app.get('/api/web-ai/search', noStore, wrap(async (req, res) => {
+    const q = clip(String(req.query.q || '').trim(), 200); const mode = MODES.includes(String(req.query.mode)) ? String(req.query.mode) : 'web';
+    if (!q) return res.status(400).json({ error: 'Add q=<what to search for>.' });
+    const g = await aiGate(req, res, 1); if (!g) return;
+    try {
+      let out; const page = Math.max(1, Math.min(5, Number(req.query.page) || 1));
+      if (/^https?:\/\/(www\.)?(pinterest\.[a-z.]+|pin\.it)\//i.test(q)) out = { engine: 'Pinterest', results: [await pinOf(q)] };
+      else if (mode === 'places') out = await placesSearch(g.s, q);
+      else if (mode === 'images') out = await imageSearch(g.s, q);
+      else if (mode === 'pinterest') out = await pinterestSearch(g.s, q);
+      else if (mode === 'free') out = await mediaSearch(g.s, q, String(req.query.kind || 'image'), String(req.query.src || ''));
+      else out = await webSearch(g.s, q, page);
+      await aiLog(g.K, 'search', `${mode}: ${q}`, 1);
+      res.json(Object.assign({ q, mode }, out));
+    } catch (e) { send(res, e); }
+  }));
+  app.get('/api/web-ai/read', noStore, wrap(async (req, res) => {
+    const u = String(req.query.url || '').trim(); if (!u) return res.status(400).json({ error: 'Add url=<https://...>.' });
+    const g = await aiGate(req, res, 0); if (!g) return;
+    try {
+      const out = /^https?:\/\/(www\.)?(pinterest\.[a-z.]+\/pin\/|pin\.it\/)/i.test(u) ? await pinOf(u) : await readPage(u);
+      await aiLog(g.K, 'read', u, 0); res.json(out);
+    } catch (e) { send(res, e); }
+  }));
+  const inspectAi = wrap(async (req, res) => {
+    const b = Object.assign({}, req.query, req.body || {}); let url = clip(String(b.url || '').trim(), 500);
+    if (!url) return res.status(400).json({ error: 'Add url=<business website>.' });
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+    if (!checkUrl(url)) return res.status(400).json({ error: 'That web address is not allowed.' });
+    const g = await aiGate(req, res, 1); if (!g) return;
+    try {
+      const lead = await inspect(url, null); lead.already_saved = WT(g.s).leads.some((l) => lead.domain && l.domain === lead.domain);
+      await aiLog(g.K, 'inspect', url, 1); res.json({ lead });
+    } catch (e) { send(res, e); }
+  });
+  app.get('/api/web-ai/inspect', noStore, inspectAi); app.post('/api/web-ai/inspect', noStore, inspectAi);
+  const findAi = wrap(async (req, res) => {
+    const q = clip(String((Object.assign({}, req.query, req.body || {})).q || '').trim(), 160);
+    if (!q) return res.status(400).json({ error: 'Add q=<kind of business and place>, e.g. real estate companies in Abuja.' });
+    const g = await aiGate(req, res, 3); if (!g) return;
+    const hasSerper = !!keyOf(g.s, 'serper'); const hasTavily = !!keyOf(g.s, 'tavily');
+    if (!hasSerper && !hasTavily) return send(res, noSearchKey());
+    const out = []; const notes = []; const seen = new Set(); const known = new Set(WT(g.s).leads.map((l) => l.domain).filter(Boolean));
+    const add = (x) => { const k = x.website ? domainOf(x.website) : 'p:' + x.name + '|' + x.address; if (!k || seen.has(k)) return; if (x.website && isDirectory(x.website)) { if (!x.name) return; x.website = ''; } seen.add(k); x.already_saved = !!(x.website && known.has(domainOf(x.website))); out.push(x); };
+    try { if (hasSerper) { const pl = await placesSearch(g.s, q); pl.results.forEach((p) => add({ name: p.name, website: p.website, phone: p.phone, address: p.address, rating: p.rating, reviews: p.ratingCount, category: p.category, maps: p.maps, from: 'Google Maps' })); } } catch (e) { notes.push(e.message); }
+    try { const w = await webSearch(g.s, q + ' contact', 1); w.results.forEach((r) => { if (!isDirectory(r.url)) add({ name: '', website: new URL(r.url).origin + '/', title: r.title, snippet: r.snippet, from: w.engine }); }); } catch (e) { notes.push(e.message); }
+    await aiLog(g.K, 'find', q, 3);
+    res.json({ q, candidates: out.slice(0, 24), notes, next: 'Use inspect?url=<website> on the promising ones, then save the good leads.' });
+  });
+  app.get('/api/web-ai/find', noStore, findAi); app.post('/api/web-ai/find', noStore, findAi);
+  app.get('/api/web-ai/leads', noStore, wrap(async (req, res) => {
+    const g = await aiGate(req, res, 0, 'leads'); if (!g) return;
+    res.json({ count: WT(g.s).leads.length, leads: WT(g.s).leads.slice(0, 500).map((l) => ({ id: l.id, name: l.name, website: l.website, domain: l.domain, status: l.status, category: l.category, address: l.address, score: l.score, saved: (l.at || '').slice(0, 10), from_ai: !!l.fromAi })) });
+  }));
+  const saveAi = wrap(async (req, res) => {
+    const g = await aiGate(req, res, 0, 'save'); if (!g) return;
+    const raw = req.method === 'GET' ? req.query : (req.body || {});
+    const list = (Array.isArray(raw.leads) ? raw.leads : [raw]).slice(0, 20).map((b) => Object.assign({}, b, {
+      phones: Array.isArray(b.phones) ? b.phones : b.phone ? [b.phone] : [], emails: Array.isArray(b.emails) ? b.emails : b.email ? [b.email] : [],
+      whatsapp: Array.isArray(b.whatsapp) ? b.whatsapp : b.whatsapp ? [b.whatsapp] : [], why: undefined, message: undefined,
+    }));
+    const added = []; const skipped = []; const now = new Date().toISOString();
+    await mutateStore((s) => {
+      const w = WT(s);
+      list.forEach((b, i) => {
+        const src = (Array.isArray(raw.leads) ? raw.leads : [raw])[i] || {};
+        const f = leadFields(b); if (!f.name && !f.website) return;
+        if (w.leads.some((l) => (f.domain && l.domain === f.domain) || (f.name && l.name === f.name && l.address === f.address && f.address))) { skipped.push(f.name || f.domain); return; }
+        const l = Object.assign({ id: 'ld' + crypto.randomBytes(5).toString('hex'), status: 'new', addedBy: 'AI: ' + g.K.name, at: now, fromAi: g.K.name, review: true,
+          log: [{ at: now, by: 'AI: ' + g.K.name, text: 'Saved by your AI' + (src.why ? ': ' + clip(src.why, 300) : '') }] }, f);
+        if (src.why) l.notes = clip('Why (from your AI): ' + src.why, 3000);
+        if (src.message) l.message = clip(src.message, 3000);
+        w.leads.unshift(l); added.push({ id: l.id, name: l.name, website: l.website });
+      });
+      w.leads = w.leads.slice(0, 3000);
+    });
+    await aiLog(g.K, 'save', added.map((a) => a.name || a.website).join(', ') || 'nothing new', 0);
+    res.json({ added, skipped, note: added.length ? 'Saved as "from your AI". The owner checks them before anyone is contacted.' : 'Nothing new was saved (missing name/website or already saved).' });
+  });
+  app.post('/api/web-ai/leads', noStore, saveAi); app.get('/api/web-ai/save', noStore, saveAi);
+
+  // ---- admin: make and manage AI keys ----
+  app.get('/api/web/ai-keys', noStore, wrap(async (req, res) => { const g = await gate(req, res, true); if (!g) return; const ai = AIK(g.s); res.json({ keys: ai.keys.map(keyView), log: ai.log.slice(0, 80), base: baseUrl(req), search: !!(keyOf(g.s, 'serper') || keyOf(g.s, 'tavily')) }); }));
+  app.post('/api/web/ai-keys', noStore, wrap(async (req, res) => {
+    const g = await gate(req, res, true); if (!g) return;
+    const name = clip(String((req.body || {}).name || '').trim(), 40) || 'My AI';
+    let made = null; let full = false;
+    await mutateStore((s) => { const ai = AIK(s); if (ai.keys.length >= 10) { full = true; return; } made = { id: 'k' + crypto.randomBytes(4).toString('hex'), name, key: newKey(), on: true, perDay: 100, canSave: true, canLeads: true, at: new Date().toISOString() }; ai.keys.push(made); });
+    if (full) return res.status(400).json({ error: 'You can have up to 10 AI keys. Delete one first.' });
+    res.json({ key: keyView(made) });
+  }));
+  app.patch('/api/web/ai-keys/:id', noStore, wrap(async (req, res) => {
+    const g = await gate(req, res, true); if (!g) return;
+    const b = req.body || {}; let out = null;
+    await mutateStore((s) => {
+      const k = AIK(s).keys.find((x) => x.id === req.params.id); if (!k) return;
+      if (typeof b.name === 'string' && b.name.trim()) k.name = clip(b.name.trim(), 40);
+      if (typeof b.on === 'boolean') k.on = b.on;
+      if (typeof b.canSave === 'boolean') k.canSave = b.canSave;
+      if (typeof b.canLeads === 'boolean') k.canLeads = b.canLeads;
+      if (b.perDay != null) k.perDay = Math.max(1, Math.min(2000, Math.round(Number(b.perDay) || 100)));
+      if (b.regenerate) k.key = newKey();
+      out = k;
+    });
+    if (!out) return res.status(404).json({ error: 'That key was not found.' });
+    res.json({ key: keyView(out) });
+  }));
+  app.delete('/api/web/ai-keys/:id', noStore, wrap(async (req, res) => {
+    const g = await gate(req, res, true); if (!g) return;
+    let ok = false; await mutateStore((s) => { const ai = AIK(s); const n = ai.keys.length; ai.keys = ai.keys.filter((x) => x.id !== req.params.id); ok = ai.keys.length < n; });
+    if (!ok) return res.status(404).json({ error: 'That key was not found.' });
+    res.json({ ok: true });
+  }));
 
   const api = { safeFetch, checkUrl, mediaSearch: async (q, kind, src) => mediaSearch(await readStore(), q, kind, src), pinterest: async (q) => pinterestSearch(await readStore(), q), pinOf, readPage, cleanName, LIBS: Object.keys(LIBS) };
   app.locals.fdWebTools = api;

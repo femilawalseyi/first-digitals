@@ -119,3 +119,25 @@ html.embed .ws-top__brand span{font-size:16px}
 @media (max-width:760px){html:not(.embed) .ws-top{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(12,6,6,.97)}.br-nav button{position:relative}html:not(.embed) .br-n{position:absolute;top:0;left:calc(50% + 6px);font-size:10px;padding:0 5px}}
 @media (max-width:760px){.bar>.omni__box{flex:1 1 100%!important;max-width:none!important}html.embed .ws-top__right{margin-left:auto}}
 @media (max-width:760px){html.embed .ws-top{flex-wrap:nowrap;gap:6px;padding:8px 10px}html.embed .br-nav{flex:1;min-width:0}html.embed .br-nav button{padding:6px 7px;gap:5px}html.embed .ws-top__right .b{padding:6px}}
+
+/* Connect your AI (Task 54b) */
+.br-aibtn{border-color:rgba(255,80,60,.45)!important;background:linear-gradient(135deg,rgba(255,45,30,.18),rgba(126,20,16,.12))!important}
+.aik{display:contents}
+.aik__k{border:1px solid var(--line2);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px;background:linear-gradient(180deg,var(--card2),var(--card))}
+.aik__k.is-off{opacity:.65}
+.aik__h{display:flex;align-items:center;gap:10px}
+.aik__ic{flex:0 0 36px;height:36px;border-radius:11px;display:grid;place-items:center;background:linear-gradient(135deg,var(--red2),var(--redd))}.aik__ic .ic{width:19px;height:19px;color:#fff}
+.aik__name{flex:1;min-width:0;font-weight:750;min-height:0;padding:7px 10px}
+.aik__key{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.aik__key code{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#0d0706;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12.5px}
+.aik__msg{justify-content:center;width:100%}
+.aik__row{display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap}
+.aik__row label{display:flex;gap:8px;align-items:center}
+.aik__row .chk input{width:17px;height:17px;accent-color:var(--red2)}
+.aik__use{font-size:12.5px;color:var(--mut)}.aik__use b{color:var(--tx)}
+.aik__new{display:flex;gap:8px;flex-wrap:wrap}
+.aik__log{display:flex;flex-direction:column;gap:4px;max-height:220px;overflow:auto}
+.aik__log>div{display:flex;gap:8px;align-items:center;font-size:13px;padding:6px 8px;border-radius:9px;background:rgba(255,255,255,.025)}
+.aibadge{display:inline-flex;gap:4px;align-items:center;font-size:11px;font-weight:750;color:#ffcf7a;background:rgba(240,180,60,.12);border:1px solid rgba(240,180,60,.35);border-radius:99px;padding:1px 7px;margin:2px 0}.aibadge .ic{width:12px;height:12px}
+.pipe .pipe__ai{border-color:rgba(240,180,60,.45)}
+@media (max-width:640px){.aik__key code{flex-basis:100%}.aik__new .b{width:100%;justify-content:center}}
