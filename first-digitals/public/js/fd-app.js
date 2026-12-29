@@ -347,7 +347,7 @@
         try {
           var r = await fetch('/api/calls/test-ring', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ as: APP === 'team' ? 'worker' : APP }) });
           var j = await r.json().catch(function () { return {}; });
-          msg = r.ok ? 'Ringing now. It rings 3 times, the same way a real call rings.' : (j.error || 'Could not ring. Try again.');
+          msg = !r.ok ? (j.error || 'Could not ring. Try again.') : j.sent ? 'Ringing now on ' + j.sent + (j.sent === 1 ? ' device' : ' devices') + '. It rings 3 times, the same way a real call rings. Nothing? Tap Update if you see it, then try again.' : 'No phone is linked to ring yet. Turn Notifications off and on again above, then press Test ring.';
         } catch (_) { msg = 'Could not ring. Check your connection.'; }
         await draw(msg);
       });

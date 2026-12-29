@@ -225,8 +225,12 @@ module.exports = function (app, d) {
       const s = await readStore();
       cs.forEach((p) => { const c = portalOf(s).clients.find((x) => x.id === p.slice(2)); if (c) jobs.push(api.pushClient(c, { ...payload, url: APP_URL.client + payload.q }, { always: true })); });
     }
-    await Promise.all(jobs.map((j) => Promise.resolve(j).catch(() => 0)));
+    const sent = await Promise.all(jobs.map((j) => Promise.resolve(j).catch(() => 0)));
+    return sent.reduce((t, n) => t + (Number(n) || 0), 0);
   }
+  // On Vercel the server is frozen the moment it answers, so a push that is still on its way never leaves.
+  // Always finish sending before answering (capped, so a slow push service cannot hold the call up).
+  const settle = (p, ms = 7000) => Promise.race([Promise.resolve(p).catch(() => 0), new Promise((r) => setTimeout(() => r(0), ms))]);
   function callerLabelFor(c, toPid) { return c.from === 'admin' ? (toPid.startsWith('c_') || c.thread.type === 'client' ? 'First Digitals' : 'Admin') : c.fromName; }
   async function ringPush(c) {
     const word = c.kind === 'video' ? 'Video call' : 'Voice call';
@@ -247,7 +251,7 @@ module.exports = function (app, d) {
     if (!needsSweep(s0, Date.now())) return;
     const out = [];
     await mutateStore((s) => { sweep(s, Date.now(), out); });
-    if (out.length) missedPush(out).catch(() => {});
+    if (out.length) await settle(missedPush(out));
   }
   const iceOf = (s) => (PA().iceServers ? PA().iceServers(s) : [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }]);
   const canJoin = (c, me) => me.pid === c.from || c.invited.includes(me.pid) || (c.mode === 'group' && me.role === 'admin');
@@ -280,8 +284,8 @@ module.exports = function (app, d) {
   app.post('/api/calls/test-ring', needMe(async (req, res) => {
     const me = req.me; if (Date.now() - (testAt[me.pid] || 0) < 10000) return res.status(429).json({ error: 'Wait a few seconds, then try again.' });
     testAt[me.pid] = Date.now();
-    await pushTo([me.pid], { title: 'Test call', body: 'This is how calls ring on this phone', q: '', tag: 'fd-call-test', urgent: true, call: 'test', kind: 'voice', ttl: 60 });
-    res.json({ ok: true });
+    const sent = await settle(pushTo([me.pid], { title: 'Test call', body: 'This is how calls ring on this phone', q: '', tag: 'fd-call-test', urgent: true, call: 'test', kind: 'voice', ttl: 60 }), 9000);
+    res.json({ ok: true, sent: Number(sent) || 0 });
   }));
 
   // start a call from a chat
@@ -306,7 +310,7 @@ module.exports = function (app, d) {
     });
     if (err) return res.status(out && out.joinId ? 409 : 400).json({ error: err, ...(out || {}) });
     const s = await readStore(); const c = findCall(s, out.call.id);
-    ringPush(c).catch(() => {});
+    await settle(ringPush(c));
     res.json({ ok: true, ...out, ice: iceOf(s) });
   }));
 
@@ -355,10 +359,10 @@ module.exports = function (app, d) {
     if (c.status !== 'ended' && p && !p.left && now - (p.seen || 0) > 8000) {
       const out = [];
       await mutateStore((st) => { const cc = findCall(st, req.params.id); if (cc && cc.peers[me.pid] && !cc.peers[me.pid].left) cc.peers[me.pid].seen = Date.now(); sweep(st, Date.now(), out); });
-      if (out.length) missedPush(out).catch(() => {});
+      if (out.length) await settle(missedPush(out));
       s = await readStore(); c = findCall(s, req.params.id);
     } else if (c.status !== 'ended' && needsSweep(s, now)) {
-      const out = []; await mutateStore((st) => { sweep(st, Date.now(), out); }); if (out.length) missedPush(out).catch(() => {});
+      const out = []; await mutateStore((st) => { sweep(st, Date.now(), out); }); if (out.length) await settle(missedPush(out));
       s = await readStore(); c = findCall(s, req.params.id);
     }
     if (!isParty(c, me)) return res.status(403).json({ error: 'You are not part of this call.' });
@@ -414,7 +418,7 @@ module.exports = function (app, d) {
       if (c.status === 'ringing' && me.pid === c.from) ended = endCall(s, c, 'cancelled', out);
       else if (c.mode !== 'group' || !left.length || endAll) ended = endCall(s, c, 'done', out);
     });
-    if (out.length) missedPush(out).catch(() => {});
+    if (out.length) await settle(missedPush(out));
     const s = await readStore(); const c = findCall(s, req.params.id);
     res.json({ ok: true, ended: !!(c && c.status === 'ended'), call: c ? view(c, me, s) : null });
   }));

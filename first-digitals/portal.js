@@ -445,7 +445,11 @@ module.exports = function mountPortal(app, d) {
   // who is looking right now (kept in memory): no buzz on a phone that already shows the chat
   const presence = { client: new Map(), admin: new Map() };
   const lookedAt = (m, k, ms) => Date.now() - (m.get(k) || 0) < ms;
-  async function pushClient(c, payload, opt) {
+  // Vercel freezes the server once it has answered; this asks it to stay awake until the push has gone (no-op elsewhere)
+  const keepAlive = (p) => { try { const c = globalThis[Symbol.for('@vercel/request-context')]; const ctx = c && c.get && c.get(); if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(Promise.resolve(p).catch(() => 0)); } catch (_) {} return p; };
+  function pushClient(c, payload, opt) { return keepAlive(pushClientNow(c, payload, opt)); }
+  function pushAdmin(payload, clientId, opt) { return keepAlive(pushAdminNow(payload, clientId, opt)); }
+  async function pushClientNow(c, payload, opt) {
     try {
       if (!push || !c || !Array.isArray(c.push) || !c.push.length) return 0;
       if (!(opt && opt.always) && lookedAt(presence.client, c.id, 35000)) return 0;
@@ -455,7 +459,7 @@ module.exports = function mountPortal(app, d) {
       return r.sent;
     } catch (_) { return 0; }
   }
-  async function pushAdmin(payload, clientId, opt) {
+  async function pushAdminNow(payload, clientId, opt) {
     try {
       if (!push) return 0;
       const s = await readStore();

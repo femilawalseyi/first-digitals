@@ -215,7 +215,10 @@ module.exports = function mountTeam(app, d) {
   }
 
   // ---------- notifications ----------
-  async function pushWorkers(ids, payload) {
+  // Vercel freezes the server once it has answered; this asks it to stay awake until the push has gone (no-op elsewhere)
+  const keepAlive = (p) => { try { const c = globalThis[Symbol.for('@vercel/request-context')]; const ctx = c && c.get && c.get(); if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(Promise.resolve(p).catch(() => 0)); } catch (_) {} return p; };
+  function pushWorkers(ids, payload) { return keepAlive(pushWorkersNow(ids, payload)); }
+  async function pushWorkersNow(ids, payload) {
     if (!push || !ids || !ids.length) return 0;
     try {
       const s = await readStore(); let sent = 0; const dead = {};
