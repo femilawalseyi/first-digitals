@@ -159,3 +159,24 @@ body.has-fs .ta-nav button.is-on, body.has-fs .ta-subnav button.is-on { backgrou
 }
 body.has-fs .fdc-note__a a, body.has-fs .fdc-note__a button { display: inline-flex; align-items: center; justify-content: center; height: 30px; padding-top: 0 !important; padding-bottom: 0 !important; line-height: 1; font-family: Inter, system-ui, sans-serif; font-weight: 600; color: #f1e9e3; }
 @media (max-width:760px){ .pa-insbar{overflow:hidden} .pa-insbar__bits{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} }
+
+/* ---------- Task 59: room for the Leads System tab ---------- */
+@media (min-width: 761px) { .fs-tab { white-space: nowrap; } }
+/* laptops: slightly tighter tabs so all nine names fit on one line */
+@media (min-width: 1241px) and (max-width: 1460px) {
+  body.has-fs .dash__bar { gap: 12px; padding: 0 16px; }
+  .fs-nav { gap: 2px; }
+  .fs-tab { padding: 0 9px; gap: 6px; font-size: 13px; }
+  .fs-site span { display: none; }
+  .fs-site { width: 38px; padding: 0; justify-content: center; }
+}
+/* phone: Chats, Clients, Team, Workspaces, Leads System + More */
+@media (max-width: 760px) {
+  .fs-nav { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; padding: 6px 5px; }
+  .fs-tab { min-width: 0; }
+  .fs-tab .fs-tab__l { font-size: 10px !important; letter-spacing: -.02em !important; }
+  .fs-tab[data-major="leadsys"] .fs-tab__l { white-space: normal !important; line-height: 1.02; text-align: center; overflow: visible !important; text-overflow: clip !important; }
+}
+@media (max-width: 380px) { .fs-tab .fs-tab__l { font-size: 9.2px !important; } }
+@media (max-width: 760px) { .fs-tab[data-major="workspaces"] .fs-tab__l { font-size: 9.2px !important; letter-spacing: -.045em !important; overflow: visible !important; text-overflow: clip !important; } }
+@media (max-width: 380px) { .fs-tab[data-major="workspaces"] .fs-tab__l { font-size: 8.4px !important; } }

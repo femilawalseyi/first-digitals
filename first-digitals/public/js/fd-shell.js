@@ -78,7 +78,7 @@
     if (!built) return;
     nav.innerHTML = MAJORS.map(function (m) {
       var n = badges[m.id] || 0;
-      return '<button type="button" class="fs-tab' + (m.id === st.major ? ' is-on' : '') + '" data-major="' + m.id + '" aria-label="' + m.label + '">' +
+      return '<button type="button" class="fs-tab' + (m.id === st.major ? ' is-on' : '') + '" data-major="' + m.id + '" aria-label="' + m.label + '" title="' + m.label + '">' +
         '<span class="fs-tab__ic">' + I[m.id] + (n ? '<span class="fs-dot">' + (n > 99 ? '99+' : n) + '</span>' : '') + '</span><span class="fs-tab__l">' + m.label + '</span></button>';
     }).join('') + moreBtn();
     if (more && !more.hidden) drawMore();
@@ -96,7 +96,7 @@
   }
 
   // ---------- phone: 4 main tabs + "More" (Task 57: the 8 labels no longer squeeze into one bar) ----------
-  var EXTRA = ['browser', 'leads', 'leadsys', 'website', 'settings'], more = null;
+  var EXTRA = ['browser', 'leads', 'website', 'settings'], more = null;
   I.more = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>';
   function moreBtn() {
     var n = EXTRA.reduce(function (t, id) { return t + (badges[id] || 0); }, 0);
