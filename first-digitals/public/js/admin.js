@@ -1593,6 +1593,7 @@
     try {
       await api('/api/login', { method: 'POST', body: JSON.stringify({ password: $('#pw').value }) });
       $('#pw').value = '';
+      if (window.FDCall) FDCall.init({ as: 'admin' }); // Task 56: calls from the chats
       await loadDashboard();
     } catch (err) {
       $('#err').textContent = 'Wrong password.';

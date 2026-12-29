@@ -604,7 +604,7 @@ module.exports = function mountTeam(app, d) {
   function chatView(m, c, team, wid) {
     const who = m.from === 'client' ? c.name : m.from === 'system' ? 'First Digitals' : m.by ? (m.by === wid ? 'You' : (m.byName || 'Teammate')) : 'Admin';
     return { id: m.id, from: m.from, kind: m.kind || '', who, mine: m.from === 'admin' && m.by === wid, byAdmin: m.from === 'admin' && !m.by, bySkill: m.bySkill ? A.roleName(m.bySkill) : '',
-      text: m.text || '', voiceUrl: m.voiceUrl || '', voiceSec: m.voiceSec || 0, file: m.file || null, at: m.at, ref: m.ref || null, via: m.via || '', seen: m.from === 'admin' ? !!m.seenByClient : true };
+      text: m.text || '', voiceUrl: m.voiceUrl || '', voiceSec: m.voiceSec || 0, file: m.file || null, at: m.at, ref: m.ref || null, via: m.via || '', chatCall: m.chatCallId ? { id: m.chatCallId, link: m.link || '' } : null, seen: m.from === 'admin' ? !!m.seenByClient : true };
   }
   app.get('/api/team/chat/:clientId', requireWorker(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -649,7 +649,7 @@ module.exports = function mountTeam(app, d) {
   function threadView(team, m, wid) {
     const w = team.workers.find((x) => x.id === m.from);
     return { id: m.id, from: m.from, who: m.from === 'admin' ? 'Admin' : m.from === 'ai' ? 'FD AI' : m.from === 'system' ? '' : (m.from === wid ? 'You' : (w ? w.name : 'Former member')), avatar: w ? w.avatar || '' : '', mine: m.from === wid,
-      text: m.text, file: m.file || null, voiceUrl: m.voiceUrl || '', voiceSec: m.voiceSec || 0, at: m.at, kind: m.kind || '', hr: !!(w && isHr(w)), draft: m.draft || '', clientId: m.clientId || '', relay: m.relay || null, relaySent: m.relaySent || null };
+      text: m.text, file: m.file || null, voiceUrl: m.voiceUrl || '', voiceSec: m.voiceSec || 0, at: m.at, kind: m.kind || '', chatCall: m.chatCallId ? { id: m.chatCallId, link: m.link || '' } : null, hr: !!(w && isHr(w)), draft: m.draft || '', clientId: m.clientId || '', relay: m.relay || null, relaySent: m.relaySent || null };
   }
   app.get('/api/team/thread/:key', requireWorker(async (req, res) => {
     if (req.params.key === 'ai' && process.env.SENSE_OFF !== '1') require('./team-ai-meaning.js').build(Sense()).catch(() => {}); // get the meaning reader ready while they type
@@ -1030,7 +1030,7 @@ module.exports = function mountTeam(app, d) {
   });
 
   // for tests
-  const internals = { plan: (s, now) => plan(s, now), scores: (s) => scores(s, plan(s)), routeOne, routeCtx, T, isHr, publicWorker, awayOf, requireWorker, pushWorkers, addThread, doersOfRow, workerContext, liveProjects };
+  const internals = { plan: (s, now) => plan(s, now), scores: (s) => scores(s, plan(s)), routeOne, routeCtx, T, isHr, publicWorker, awayOf, requireWorker, pushWorkers, addThread, doersOfRow, workerContext, liveProjects, canSeeClient };
   app.locals.teamInternals = internals;
   internals.dm = require('./team-dm.js')(app, d, internals); // private chats (before HR, which checks them)
   app.locals.teamDm = internals.dm;

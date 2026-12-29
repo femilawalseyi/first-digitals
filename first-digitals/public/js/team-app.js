@@ -167,7 +167,7 @@
     authShell('<h1 class="tm-h1">This account is closed</h1><p class="tm-sub">' + esc((exit && exit.note) || 'Your time with the First Digitals team has ended. Thank you for your work.') + '</p>' + (exit && exit.letter ? '<details class="tm-in__full" style="text-align:left;margin-top:14px"><summary>Read the letter</summary><div style="white-space:pre-wrap">' + esc(exit.letter) + '</div></details>' : '') + '<div class="tm-switch"><button type="button" id="gout">Log out</button></div>');
     $('#gout').onclick = logout;
   }
-  async function logout() { stopPolls(); await api('/api/team/logout', { method: 'POST', quiet: true }).catch(function () {}); state = Object.assign(state, { me: null, data: null, chat: null, ai: null, team: null }); renderLogin(); }
+  async function logout() { stopPolls(); if (window.FDCall) FDCall.stop(); await api('/api/team/logout', { method: 'POST', quiet: true }).catch(function () {}); state = Object.assign(state, { me: null, data: null, chat: null, ai: null, team: null }); renderLogin(); }
 
   // ============================================================
   // SHELL
@@ -527,8 +527,14 @@
       if (nw.length !== old.length || (nw.length && nw[nw.length - 1].id !== old[old.length - 1].id) || JSON.stringify(data.inbox || []) !== JSON.stringify(state.chat.data.inbox || []) || needsChanged) { state.chat.data = data; drawMessages(true); drawFor(); drawNeeds(); }
     } catch (_) {}
   }
+  // the chat that is open, as the call buttons need it (Task 56)
+  function callThread() {
+    var k = state.chat && state.chat.key; if (!k) return null;
+    return k === 'team' ? { type: 'team' } : /^p:/.test(k) ? { type: 'dm', with: k.slice(2) } : { type: 'client', clientId: k };
+  }
   function msgHtml(m, prev, isTeam, client) {
     var day = !prev || new Date(prev.at).toDateString() !== new Date(m.at).toDateString() ? '<div class="tm-day">' + dayLabel(m.at) + '</div>' : '';
+    if (m.chatCall && window.FDCall) return day + FDCall.note(m, callThread());
     if (m.from === 'system' || m.auto || m.kind === 'sent' && !isTeam) return day + '<div class="tm-msg tm-msg--sys"><div class="tm-msg__b">' + esc(m.text) + (m.callId && Date.now() - Date.parse(m.at) < 3 * 3600000 ? ' <button type="button" class="tm-btn tm-btn--red tm-btn--sm" style="margin-left:6px" data-join-call="' + esc(m.callId) + '">Join</button>' : '') + '</div></div>';
     var body = (m.text ? '<div class="tm-msg__b">' + linkify(m.text) + '</div>' : '') + (m.file ? FDFiles.bubble(m.file) : '') + (m.voiceUrl ? '<audio controls preload="none" src="' + esc(m.voiceUrl) + '" style="width:240px;max-width:100%;height:36px"></audio>' : '');
     if (isTeam) {
@@ -546,8 +552,8 @@
     var c = data.client; var P = data.person;
     th.innerHTML = '<div class="tm-thread__bar"><button class="tm-thread__back" id="thBack" aria-label="Back">' + ic('back', 22) + '</button>' +
       (isDm ? personAv(P) + '<div class="tm-grow" style="min-width:0"><div class="tm-h2 tm-ell">' + esc(P.name) + (P.hr ? ' <span class="tm-chip" style="padding:1px 6px;font-size:10px">HR</span>' : '') + '</div><div class="tm-in__meta tm-ell">' + ic('lock', 12) + ' Private chat</div></div>'
-        : isTeam ? groupAvHtml('') + '<div class="tm-grow"><div class="tm-h2">Team chat</div><div class="tm-in__meta">' + (state.data.team || []).length + ' people</div></div><div class="tm-stack">' + (state.data.team || []).slice(0, 5).map(function (w) { return av(w.name, w.avatar); }).join('') + '</div>'
-        : av(c.name, c.avatar, 'tm-av--c' + (c.golden ? ' tm-av--gold' : '')) + '<div class="tm-grow" style="min-width:0"><div class="tm-h2 tm-ell">' + esc(c.name) + '</div><div class="tm-in__meta tm-ell">' + esc(data.projects.map(function (p) { return p.title; }).join(' · ')) + '</div></div>') + (isDm && P.active && window.FDTeamCall ? '<button type="button" class="tm-lookbtn" id="pCall" title="Private work call" aria-label="Private work call with ' + esc(first(P.name)) + '">' + ic('video', 19) + '</button>' : '') + (window.FDLook ? '<button type="button" class="tm-lookbtn" data-fd-look title="Chat colour and pattern" aria-label="Chat colour and pattern">' + PALETTE + '</button>' : '') + '</div>' +
+        : isTeam ? groupAvHtml('') + '<div class="tm-grow" style="min-width:0"><div class="tm-h2 tm-ell">Team chat</div><div class="tm-in__meta tm-ell">' + (state.data.team || []).length + ' people</div></div><div class="tm-stack">' + (state.data.team || []).slice(0, 5).map(function (w) { return av(w.name, w.avatar); }).join('') + '</div>'
+        : av(c.name, c.avatar, 'tm-av--c' + (c.golden ? ' tm-av--gold' : '')) + '<div class="tm-grow" style="min-width:0"><div class="tm-h2 tm-ell">' + esc(c.name) + '</div><div class="tm-in__meta tm-ell">' + esc(data.projects.map(function (p) { return p.title; }).join(' · ')) + '</div></div>') + (window.FDCall && (!isDm || P.active) ? FDCall.buttons(callThread()) : '') + (isDm && P.active && window.FDTeamCall ? '<button type="button" class="tm-lookbtn" id="pCall" title="Private work meeting (the AI keeps notes)" aria-label="Private work meeting with ' + esc(first(P.name)) + '">' + ic('cal', 19) + '</button>' : '') + (window.FDLook ? '<button type="button" class="tm-lookbtn" data-fd-look title="Chat colour and pattern" aria-label="Chat colour and pattern">' + PALETTE + '</button>' : '') + '</div>' +
       (isDm && data.call ? '<div class="tm-thread__note tm-thread__note--call">' + ic('video', 16) + '<span class="tm-grow">' + (data.call.by === state.me.id ? 'Your private work call is waiting for ' + esc(first(P.name)) + '.' : esc(data.call.byName) + ' is calling you on a private work call.') + '</span><button type="button" class="tm-btn tm-btn--red tm-btn--sm" id="pJoin" data-id="' + esc(data.call.id) + '">' + (data.call.by === state.me.id ? 'Rejoin' : 'Join') + '</button></div>' : '') +
       (isDm && P.busy ? '<div class="tm-thread__note tm-thread__note--busy">' + ic('clock', 14) + '<span>' + esc(first(P.name)) + ' is ' + esc(P.busy.label || 'busy') + ' right now (until about ' + esc(P.busy.text) + '). Your message will still get to them, and they\'ll reply later.</span></div>' : '') +
       (isDm ? '<div class="tm-thread__note tm-thread__note--dm">' + ic('lock', 14) + '<span>Only you and ' + esc(first(P.name)) + ' see this chat. The FD AI reads it to help the work along and keep things respectful.</span></div><div id="needBox" class="tm-needwrap"></div>'
@@ -558,6 +564,7 @@
       '<form class="tm-compose" id="cmp"><button type="button" class="tm-ib" id="cAttach" aria-label="Send a document, photo or video" title="Send a document, photo or video">' + ic('clip', 19) + '</button><textarea id="cText" rows="1" placeholder="' + (isDm ? (P.active ? 'Message ' + esc(first(P.name)) : esc(first(P.name)) + ' is no longer on the team') : isTeam ? 'Message the team' : 'Reply to ' + esc(first(c.name))) + '"' + (isDm && !P.active ? ' disabled' : '') + '></textarea><button class="tm-ib tm-ib--send" type="submit" aria-label="Send">' + ic('send', 18) + '</button></form>';
     $('#thBack').onclick = function () { state.chat = null; clearInterval(timers.chat); renderChats(); };
     if ($('#pCall')) $('#pCall').onclick = function () { openWorkCall(P); };
+    if (window.FDCall) FDCall.refresh();
     if ($('#pJoin')) $('#pJoin').onclick = function () { joinCall(this.dataset.id); };
     drawMessages(); drawFor(); drawNeeds();
     var ta = $('#cText'), file = null;
@@ -934,6 +941,8 @@
     try { state.data = await api('/api/team/home'); state.me = state.data.me; await loadHr(); } catch (err) { if (!state.data) main.innerHTML = '<div class="tm-empty">' + esc(err.message) + '</div>'; return; }
     renderTop(); setTab(state.tab);
     timers.home = setInterval(function () { if (!document.hidden) refresh(true); }, 25000);
+    if (window.FDCall && state.me && state.me.status !== 'pending') FDCall.init({ as: 'worker', avatar: state.me.avatar || '' });
+    if (!window.__fdcTeam) { window.__fdcTeam = 1; window.addEventListener('fd-call-ended', function () { setTimeout(function () { if (state.chat) pollThread(); }, 1800); }); }
     if (window.FDApp) {
       if (!FDApp.isApp) setTimeout(function () { if ($('#tmSheet').hidden) FDApp.offer(); }, 4000);
       FDApp.onOpen = function (url) { var u = new URL(url, location.href); var tb = u.hash.replace('#', ''); if (TABS.indexOf(tb) >= 0) { refresh().then(function () { setTab(tb); }); } else location.href = url; };

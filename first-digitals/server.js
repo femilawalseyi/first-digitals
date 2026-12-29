@@ -114,6 +114,7 @@ function normalizeStore(raw) {
     insight: raw.insight && typeof raw.insight === 'object' ? raw.insight : undefined,
     seo: raw.seo && typeof raw.seo === 'object' ? raw.seo : undefined,
     webtools: raw.webtools && typeof raw.webtools === 'object' ? raw.webtools : undefined,
+    chatCalls: raw.chatCalls && typeof raw.chatCalls === 'object' ? raw.chatCalls : undefined, // Task 56: calls from the chats
     alerts: { ...base.alerts, ...(raw.alerts || {}) }
   };
 }
@@ -1674,6 +1675,7 @@ require('./team.js')(app, { api: () => portalApi, hooks: portalHooks, push, read
 // Task 50: the monthly business study (competitive edge, what clients want, features, the team) and the hidden SEO desk
 require('./insight.js')(app, { readStore, mutateStore, wrap, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session), spots: (s) => ({ total: spotsTotalOf(s), claimed: (s.spotClaims || []).length }) });
 require('./seo.js')(app, { readStore, mutateStore, wrap, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session) });
+require('./chat-calls.js')(app, { readStore, mutateStore, wrap, newId, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session), portal: () => portalApi, HAS_CLOUDINARY, CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET, UPLOADS }); // Task 56: WhatsApp-style calls
 require('./web-tools.js')(app, { readStore, mutateStore, wrap, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session), PUBLIC }); // Task 53: Browser + free resources
 require('./workspaces.js')(app, { readStore, mutateStore, wrap, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session), push: (o) => app.locals.fdPushWorkers && app.locals.fdPushWorkers([o.workerId], { title: o.title, body: o.body, url: o.url, tag: 'ws' }), IS_VERCEL, HAS_CLOUDINARY, CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET, UPLOADS, multer });
 app.get(['/insight', '/insight/'], (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.sendFile(path.join(PUBLIC, 'insight', 'index.html')); });

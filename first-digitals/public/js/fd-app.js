@@ -140,6 +140,7 @@
     navigator.serviceWorker.addEventListener('controllerchange', function () { if (st.updating) location.reload(); });
     navigator.serviceWorker.addEventListener('message', function (e) {
       var d = e.data || {};
+      if (d.type === 'fd-open' && d.url && window.FDCall && FDCall.openUrl(d.url)) return;
       if (d.type === 'fd-open' && d.url) { if (typeof FDApp.onOpen === 'function') FDApp.onOpen(d.url); else location.href = d.url; }
     });
   }

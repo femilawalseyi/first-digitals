@@ -272,6 +272,7 @@
   async function refreshBadge() {
     try {
       var me = await api('/api/me'); if (!me.admin) return;
+      if (window.FDCall) FDCall.init({ as: 'admin' });
       var d = await api('/api/portal-admin');
       if (!data || view === 'list' || view === 'requests') data = d;
       setBadge(d);
@@ -486,7 +487,7 @@
     return '<div class="pa-pane">' +
       (withHead ? '<header class="pa-pane__h"><button class="pa-iconbtn pa-pane__back" type="button" data-act="chat-back" aria-label="Back to chats">' + IC_BACK + '</button>' + av(c) +
         '<div class="pa-pane__who"><strong>' + esc(c.name) + '</strong><small>' + (c.golden ? 'Golden Client · ' : '') + 'last seen ' + esc(when(c.lastSeenAt)) + '</small></div>' +
-        '<span id="paMsgLive" class="pa-pane__live">' + msgLiveHtml(c) + '</span>' +
+        '<span id="paMsgLive" class="pa-pane__live">' + msgLiveHtml(c) + '</span>' + (window.FDCall ? FDCall.buttons({ type: 'client', clientId: c.id }) : '') +
         '<button class="pa-iconbtn" type="button" data-act="open" data-id="' + esc(c.id) + '" title="Open project" aria-label="Open project">' + IC_MORE + '</button></header>' : '') +
       '<div id="paInsight"></div>' +
       '<div class="pa-thread" id="paThread"><p class="muted" style="margin:auto">Loading…</p></div>' +
@@ -1030,6 +1031,7 @@
       var h = '';
       var dk = dayKey(m.at);
       if (dk !== lastDay) { h += '<div class="pa-day"><span>' + esc(dayLabel(m.at)) + '</span></div>'; lastDay = dk; prevM = null; }
+      if (m.chatCall && window.FDCall) { prevM = null; return h + FDCall.note(m, { type: 'client', clientId: currentId }); }
       if (m.from === 'system') {
         prevM = null;
         if (m.kind === 'recording' && m.link) return h + '<div class="pa-sys">' + esc(m.text) + ' · ' + esc(clock(m.at)) + '<a href="' + esc(m.link) + '" target="_blank" rel="noopener">Watch</a></div>';

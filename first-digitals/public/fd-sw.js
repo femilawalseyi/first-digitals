@@ -67,6 +67,16 @@ self.addEventListener('push', function (e) {
   var d = {};
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data ? e.data.text() : '' }; }
   var title = d.title || (APP === 'admin' ? 'FD Studio' : APP === 'team' ? 'FD Team' : 'First Digitals');
+  // a call: an app that is open on screen rings by itself, so no notification is needed there
+  if (d.call) {
+    e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+      var seen = false;
+      list.forEach(function (w) { try { w.postMessage({ type: 'fd-ring', call: d.call }); } catch (_) {} if (w.visibilityState === 'visible') seen = true; });
+      if (seen) return;
+      return self.registration.showNotification(title, { body: d.body || '', icon: '/app/' + APP + '-192.png', badge: '/app/badge.png', tag: d.tag || 'fd-call', renotify: true, requireInteraction: true, vibrate: [400, 200, 400, 200, 400], data: { url: d.url || SHELL } });
+    }));
+    return;
+  }
   e.waitUntil(self.registration.showNotification(title, {
     body: d.body || '',
     icon: '/app/' + APP + '-192.png',

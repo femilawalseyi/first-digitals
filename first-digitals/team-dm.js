@@ -42,7 +42,7 @@ module.exports = function mountDm(app, d, I) {
   function msgView(dir, m, me) {
     const p = dir[m.from] || {};
     return { id: m.id, from: m.from, who: m.from === me ? 'You' : (p.name || 'Former member'), avatar: p.avatar || '', mine: m.from === me, admin: m.from === 'admin', hr: !!p.hr,
-      text: m.text || '', file: m.file || null, voiceUrl: m.voiceUrl || '', voiceSec: m.voiceSec || 0, at: m.at, auto: !!m.auto, callId: m.kind === 'call' ? m.callId || null : null };
+      text: m.text || '', file: m.file || null, voiceUrl: m.voiceUrl || '', voiceSec: m.voiceSec || 0, at: m.at, auto: !!m.auto, chatCall: m.chatCallId ? { id: m.chatCallId, link: m.link || '' } : null, callId: m.kind === 'call' ? m.callId || null : null };
   }
   // open work on either person's plate, so the AI can say which piece a chat is about
   function itemsFor(s, rows) {

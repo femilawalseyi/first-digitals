@@ -797,7 +797,7 @@
 
   // ---------- messages ----------
   function renderChat(panel) {
-    panel.innerHTML = '<div class="pt-card pt-chat"><div class="pt-chat__bar"><span>Chat with First Digitals</span><div class="pt-chat__tools">' + (window.FDLook ? '<button type="button" class="pt-lookbtn" id="ptLookBtn" title="Chat colour and pattern" aria-label="Chat colour and pattern"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7H16a5 5 0 0 0 5-5c0-4-4-7.2-9-7.2z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7.2" r="1.2"/><circle cx="15" cy="7.5" r="1.2"/></svg></button>' : '') + '<div class="pt-live" id="ptLiveChat"></div></div></div><div class="pt-chat__list" id="ptList"></div>' + aboutBar() +
+    panel.innerHTML = '<div class="pt-card pt-chat"><div class="pt-chat__bar"><span>Chat with First Digitals</span><div class="pt-chat__tools">' + (window.FDCall ? FDCall.buttons({ type: 'client' }) : '') + (window.FDLook ? '<button type="button" class="pt-lookbtn" id="ptLookBtn" title="Chat colour and pattern" aria-label="Chat colour and pattern"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7H16a5 5 0 0 0 5-5c0-4-4-7.2-9-7.2z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7.2" r="1.2"/><circle cx="15" cy="7.5" r="1.2"/></svg></button>' : '') + '<div class="pt-live" id="ptLiveChat"></div></div></div><div class="pt-chat__list" id="ptList"></div>' + aboutBar() +
       '<div class="pt-files" id="ptFiles"></div><form class="pt-compose" id="ptCompose"></form></div>';
     var lkb = $('#ptLookBtn'); if (lkb) lkb.addEventListener('click', function () { FDLook.open(); });
     var sel = $('#ptAboutSel');
@@ -874,6 +874,7 @@
     msgs.forEach(function (m) {
       var day = fmtDay(m.at);
       if (day !== lastDay) { h += '<div class="pt-day">' + esc(day) + '</div>'; lastDay = day; }
+      if (m.chatCall && window.FDCall) { h += FDCall.note(m, { type: 'client' }); return; }
       if (m.from === 'system') {
         var sys = m.kind === 'continue' ? 'You told us you would like to keep working together. We will reply here soon.' : m.kind === 'confirmed' ? 'You confirmed you received everything. Project complete.' : m.kind === 'sent' && m.ref ? m.ref.itemTitle + ' is ready for you' : m.text;
         if (m.kind === 'contract' && m.ref) { h += contractCard(m); return; }
@@ -1593,6 +1594,10 @@
       renderDashboard();
       startPolling();
       startCallPolling();
+      if (window.FDCall) {
+        FDCall.init({ as: 'client', avatar: (state.data.client && state.data.client.avatar) || '' });
+        if (!window.__fdcPortal) { window.__fdcPortal = 1; window.addEventListener('fd-call-ended', function () { setTimeout(function () { try { startPolling(); api(dashUrl()).then(function (f) { state.data.messages = f.messages; if (state.tab === 'messages' && typeof drawMessages === 'function') drawMessages(); }).catch(function () {}); } catch (_) {} }, 1800); }); }
+      }
       if (state.openContract) { var oc = state.openContract; state.openContract = null; setTimeout(function () { openContract(oc); }, 300); }
       // finished but never answered: ask once per visit
       var pj = state.data.project;

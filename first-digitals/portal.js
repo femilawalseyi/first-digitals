@@ -334,7 +334,7 @@ module.exports = function mountPortal(app, d) {
   function closeFinished(portal, clientId) {
     portal.projects.forEach((p) => { if (p.clientId === clientId && p.status === 'complete') { p.status = 'closed'; p.closedAt = p.closedAt || nowIso(); } });
   }
-  function publicMessage(m) { return { id: m.id, from: m.from, kind: m.kind || '', text: m.text || '', voiceUrl: m.voiceUrl || '', voiceSec: m.voiceSec || 0, at: m.at, seenByAdmin: !!m.seenByAdmin, seenByClient: !!m.seenByClient, ref: m.ref || null, link: m.link || '', callId: m.callId || '', file: m.file || null, via: m.via || '', emailFiles: m.emailFiles || 0 }; }
+  function publicMessage(m) { return { id: m.id, from: m.from, kind: m.kind || '', chatCall: m.chatCallId ? { id: m.chatCallId, link: m.link || '' } : null, text: m.text || '', voiceUrl: m.voiceUrl || '', voiceSec: m.voiceSec || 0, at: m.at, seenByAdmin: !!m.seenByAdmin, seenByClient: !!m.seenByClient, ref: m.ref || null, link: m.link || '', callId: m.callId || '', file: m.file || null, via: m.via || '', emailFiles: m.emailFiles || 0 }; }
   function pastProjects(portal, clientId, current) {
     const live = new Set(liveProjects(portal, clientId).map((p) => p.id));
     return portal.projects.filter((p) => p.clientId === clientId && (!current || p.id !== current.id) && !live.has(p.id)).map((p) => ({
@@ -2288,7 +2288,7 @@ module.exports = function mountPortal(app, d) {
     await pushed; return { emailed: !!r.ok };
   }
   if (typeof d.expose === 'function') d.expose({ P, nowIso, clean, cleanText, hashPw, checkPw, safeEq, cookies, originOf, ipOf, limited, publicProject, projectStats, projectOfItem, clientProject, liveProjects,
-    publicAvatars, okMediaUrl, okAdminImageUrl, cleanFile, chatUpload, chatFileDone, portalUpload, signFor, makeRef, refLabel, fileWord, msgGist, mailTo, simpleEmail, pushAdmin, pushClient, notifyDelivered, notifyChat, emailKey, presence, iceServers });
+    publicAvatars, okMediaUrl, okAdminImageUrl, cleanFile, chatUpload, chatFileDone, portalUpload, signFor, makeRef, refLabel, fileWord, msgGist, mailTo, simpleEmail, pushAdmin, pushClient, notifyDelivered, notifyChat, emailKey, presence, iceServers, currentClient });
 
   // ---------- the page itself ----------
   app.get(['/my-project/request', '/my-project/request/'], (req, res) => {
