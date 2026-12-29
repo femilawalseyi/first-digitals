@@ -78,7 +78,8 @@
       var n = badges[m.id] || 0;
       return '<button type="button" class="fs-tab' + (m.id === st.major ? ' is-on' : '') + '" data-major="' + m.id + '" aria-label="' + m.label + '">' +
         '<span class="fs-tab__ic">' + I[m.id] + (n ? '<span class="fs-dot">' + (n > 99 ? '99+' : n) + '</span>' : '') + '</span><span class="fs-tab__l">' + m.label + '</span></button>';
-    }).join('');
+    }).join('') + moreBtn();
+    if (more && !more.hidden) drawMore();
     var m = majorOf(st.major);
     if (m.subs) {
       var cur = st.subs[m.id] || m.subs[0][0];
@@ -91,6 +92,37 @@
     } else { sub.hidden = true; sub.innerHTML = ''; }
     document.body.setAttribute('data-major', st.major);
   }
+
+  // ---------- phone: 4 main tabs + "More" (Task 57: the 8 labels no longer squeeze into one bar) ----------
+  var EXTRA = ['browser', 'leads', 'website', 'settings'], more = null;
+  I.more = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>';
+  function moreBtn() {
+    var n = EXTRA.reduce(function (t, id) { return t + (badges[id] || 0); }, 0);
+    return '<button type="button" class="fs-tab fs-more' + (EXTRA.indexOf(st.major) >= 0 ? ' is-on' : '') + '" data-more aria-label="More sections" aria-haspopup="dialog">' +
+      '<span class="fs-tab__ic">' + I.more + (n ? '<span class="fs-dot">' + (n > 99 ? '99+' : n) + '</span>' : '') + '</span><span class="fs-tab__l">' + (EXTRA.indexOf(st.major) >= 0 ? majorOf(st.major).label : 'More') + '</span></button>';
+  }
+  var MORE_SUB = { browser: 'Search the web for leads and media', leads: 'Requests, spots, inquiries, found online', website: 'Portfolio, programs, logos, offers', settings: 'Your details, alerts, app and log out' };
+  function drawMore() {
+    more.innerHTML = '<div class="fs-more__bg" data-close></div><div class="fs-more__sheet" role="dialog" aria-label="More sections"><i class="fs-more__grab"></i>' +
+      EXTRA.map(function (id) {
+        var m = majorOf(id), n = badges[id] || 0;
+        return '<button type="button" class="fs-more__row' + (st.major === id ? ' is-on' : '') + '" data-go="' + id + '"><span class="fs-more__ic">' + I[id] + '</span><span class="fs-more__t"><b>' + m.label + '</b><small>' + MORE_SUB[id] + '</small></span>' + (n ? '<span class="fs-dot fs-dot--in">' + (n > 99 ? '99+' : n) + '</span>' : '') + '</button>';
+      }).join('') +
+      '<a class="fs-more__row" href="/#work" target="_blank" rel="noopener"><span class="fs-more__ic">' + I.website + '</span><span class="fs-more__t"><b>View live site</b><small>Opens in a new tab</small></span></a></div>';
+  }
+  function openMore() {
+    if (!more) {
+      more = document.createElement('div'); more.className = 'fs-more-wrap'; more.hidden = true; document.body.appendChild(more);
+      more.addEventListener('click', function (e) {
+        var g = e.target.closest('[data-go]');
+        if (g) { closeMore(); var from = idx(); go(g.getAttribute('data-go'), null, null); var to = idx(); if (to !== from) slide(to > from ? 1 : -1); return; }
+        if (e.target.closest('[data-close]') || e.target.closest('a')) closeMore();
+      });
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && more && !more.hidden) closeMore(); });
+    }
+    drawMore(); more.hidden = false; requestAnimationFrame(function () { more.classList.add('is-open'); });
+  }
+  function closeMore() { if (!more) return; more.classList.remove('is-open'); setTimeout(function () { more.hidden = true; }, 200); }
 
   function slide(dir) {
     var main = document.querySelector('.dash__main'); if (!main) return;
@@ -190,6 +222,7 @@
     sub.className = 'fs-sub'; sub.hidden = true;
     mainEl.insertBefore(sub, mainEl.firstChild);
     nav.addEventListener('click', function (e) {
+      if (e.target.closest('[data-more]')) { if (more && !more.hidden) closeMore(); else openMore(); return; }
       var b = e.target.closest('[data-major]'); if (!b) return;
       var id = b.getAttribute('data-major');
       var from = idx(); go(id, null, null);

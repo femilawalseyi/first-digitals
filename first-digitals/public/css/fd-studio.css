@@ -1,0 +1,119 @@
+/* FD Studio (admin) in the same look as the client space (Task 57).
+   Warm near-black, soft red glows, rounded glass cards, the red gradient for what is active,
+   a pill tab bar, and a floating bottom bar on phones (4 tabs + More). Loaded last on /admin. */
+body.has-fs {
+  --fs-bg: #0a0807; --fs-s1: rgba(255,255,255,.035); --fs-s2: rgba(255,255,255,.06); --fs-line: rgba(255,255,255,.09); --fs-line2: rgba(255,255,255,.14);
+  --fs-mut: #a89e90; --fs-text: #f6f0e7; --fs-red: linear-gradient(135deg, #7e1410 0%, #c81e1e 55%, #ff2d1e 100%); --fs-r: 18px;
+  background: var(--fs-bg); color: var(--fs-text); font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; -webkit-font-smoothing: antialiased;
+}
+body.has-fs::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(60% 40% at 85% -5%, rgba(200,30,30,.22), transparent 70%), radial-gradient(50% 35% at 0% 10%, rgba(126,20,16,.18), transparent 70%), var(--fs-bg); }
+body.has-fs .dash { background: transparent; }
+
+/* ---------- top bar ---------- */
+body.has-fs .dash__bar { background: linear-gradient(to bottom, rgba(10,8,7,.9), rgba(10,8,7,.62)); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid rgba(255,255,255,.05); height: 68px; }
+body.has-fs .dash__brand { display: inline-flex; align-items: center; gap: 10px; }
+body.has-fs .dash__brand img { height: 30px; width: auto; display: block; }
+.fs-pill { font: 800 11px/1 Inter, system-ui, sans-serif !important; letter-spacing: .12em; text-transform: uppercase; padding: 6px 9px; border-radius: 999px; background: rgba(232,50,42,.14); color: #ff9a90 !important; border: 1px solid rgba(232,50,42,.35); }
+
+/* desktop tabs: one pill, the active tab in red (like the client tabs) */
+@media (min-width: 761px) {
+  .fs-nav { padding: 5px; gap: 2px; border-radius: 16px; background: rgba(255,255,255,.035); border: 1px solid var(--fs-line); }
+  .fs-tab { height: 38px; padding: 0 13px; border-radius: 11px; font-weight: 700; font-size: 13.5px; }
+  .fs-tab.is-on { background: var(--fs-red); color: #fff; box-shadow: 0 6px 18px rgba(200,30,30,.28); }
+  .fs-tab.is-on .fs-tab__ic { color: #fff; }
+  .fs-more { display: none !important; }
+  .fs-sub { top: 68px; background: linear-gradient(180deg, rgba(10,8,7,.96) 70%, rgba(10,8,7,0)); }
+}
+@media (min-width: 761px) and (max-width: 1240px) { .fs-tab__l { display: none; } .fs-tab { padding: 0 12px; } .fs-tab.is-on .fs-tab__l { display: inline; } }
+.fs-subtab.is-on { background: var(--fs-red); border-color: transparent; color: #fff; }
+.fs-site { border-radius: 999px; background: var(--fs-s1); border-color: var(--fs-line); }
+
+/* ---------- cards everywhere ---------- */
+body.has-fs .card, #dash .pa-card, body.has-fs .ta-card { background: rgba(255,255,255,.035); border: 1px solid var(--fs-line); border-radius: var(--fs-r); box-shadow: none; }
+body.has-fs .card h2, #dash .pa-top h2, body.has-fs .ta-top h2 { letter-spacing: -.02em; }
+body.has-fs .btn--primary, #dash .pa-btn--p, body.has-fs .ta-btn--p { background: var(--fs-red); border-color: transparent; color: #fff; }
+body.has-fs input.in, body.has-fs .pa-in, body.has-fs .ta-in, #dash .pa-search input, body.has-fs textarea.in { border-radius: 12px; }
+
+/* ---------- chats: list and conversation in glass panels ---------- */
+#dash .pa-inbox { background: rgba(255,255,255,.03); border-color: var(--fs-line); border-radius: 22px; box-shadow: 0 30px 60px rgba(0,0,0,.25); }
+#dash .pa-inbox__list { background: rgba(255,255,255,.02); border-right-color: var(--fs-line); }
+#dash .pa-ci { transition: background .15s; }
+#dash .pa-ci:hover { background: rgba(255,255,255,.04); }
+#dash .pa-ci.is-on, #dash .pa-ci.is-active, #dash .pa-ci[aria-current="true"] { background: linear-gradient(90deg, rgba(200,30,30,.2), rgba(200,30,30,.05)); box-shadow: inset 3px 0 0 #ff3b2f; }
+#dash .pa-search { border-radius: 14px; background: rgba(255,255,255,.04); border: 1px solid var(--fs-line); }
+
+/* composer: one rounded bar — clip, text, mic, red send */
+#dash .pa-compose { background: linear-gradient(to top, rgba(10,8,7,.75), rgba(10,8,7,.35)); border-top: 1px solid var(--fs-line); --fdv-bg: #15100e; }
+#dash .pa-compose__row { align-items: center; gap: 6px; padding: 5px; border-radius: 26px; background: rgba(255,255,255,.05); border: 1px solid var(--fs-line); }
+#dash .pa-compose__in { background: transparent !important; border: 0 !important; box-shadow: none !important; padding: 10px 6px !important; min-height: 42px; }
+#dash .pa-compose__in:focus { outline: none; }
+#dash .pa-compose__row:focus-within { border-color: rgba(255,74,58,.45); box-shadow: 0 0 0 3px rgba(255,74,58,.12); }
+#dash .pa-sendbtn { width: 42px; height: 42px; border-radius: 50%; background: var(--fs-red); box-shadow: 0 6px 16px rgba(200,30,30,.35); flex: none; }
+#dash .pa-iconbtn, #dash .pa-compose .fdv-mic { width: 40px; height: 40px; border-radius: 50%; color: #d9cfc3; flex: none; }
+#dash .pa-compose .fdv-rec { border-radius: 26px; }
+#dash .pa-b .fdv { color: inherit; }
+
+/* call notes in chats: smaller, so the conversation stays readable */
+body.has-fs .fdc-note, body.tm-body .fdc-note { padding: 8px 10px; gap: 6px 10px; border-radius: 14px; background: rgba(255,255,255,.04); border-color: var(--fs-line, rgba(255,255,255,.09)); margin: 6px auto; }
+body.has-fs .fdc-note__i { width: 30px; height: 30px; }
+body.has-fs .fdc-note__t { flex: 1 1 140px; font-size: 13px; }
+body.has-fs .fdc-note__t small { font-size: 11.5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+body.has-fs .fdc-note__a a, body.has-fs .fdc-note__a button { padding: 6px 10px; font-size: 12px; border-color: rgba(255,255,255,.14); background: rgba(255,255,255,.04); }
+
+/* Team → Talk chats (admin) */
+body.has-fs .ta-cform { display: flex; align-items: center; gap: 6px; margin: 10px; padding: 5px; border: 1px solid var(--fs-line); border-radius: 26px; background: rgba(255,255,255,.05); --fdv-bg: #15100e; }
+body.has-fs .ta-cform .ta-in { background: transparent; border: 0; box-shadow: none; height: 42px; padding: 0 8px; }
+body.has-fs .ta-cform .ta-in:focus { outline: none; }
+body.has-fs .ta-cform:focus-within { border-color: rgba(255,74,58,.45); }
+body.has-fs .ta-cform [type="submit"] { border-radius: 999px; height: 40px; background: var(--fs-red); border: 0; color: #fff; padding: 0 18px; }
+body.has-fs .ta-cform .fdv-mic, body.has-fs .ta-cform [data-attach] { width: 40px; height: 40px; border-radius: 50%; color: #d9cfc3; }
+body.has-fs .ta-cform .fdv-rec { border-radius: 26px; }
+body.has-fs .ta-msg__b { border-radius: 16px; }
+body.has-fs .ta-nav button.is-on, body.has-fs .ta-subnav button.is-on { background: var(--fs-red); color: #fff; border-color: transparent; }
+
+/* ---------- phone: a floating pill bar with 4 tabs + More ---------- */
+@media (max-width: 760px) {
+  body.has-fs { --fs-nav-h: calc(84px + env(safe-area-inset-bottom)); }
+  /* no blur here: it would trap the fixed bottom bar inside the header */
+  body.has-fs .dash__bar { height: calc(58px + env(safe-area-inset-top)); background: rgba(10,8,7,.97); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  body.has-fs .dash__brand img { height: 26px; }
+  .fs-nav { left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); height: 64px; padding: 6px; gap: 4px; grid-template-columns: repeat(5, 1fr); border-radius: 22px;
+    background: rgba(18,14,12,.94); border: 1px solid rgba(255,255,255,.1); box-shadow: 0 18px 44px rgba(0,0,0,.55), 0 0 0 1px rgba(0,0,0,.4); }
+  .fs-nav .fs-tab[data-major="browser"], .fs-nav .fs-tab[data-major="leads"], .fs-nav .fs-tab[data-major="website"], .fs-nav .fs-tab[data-major="settings"] { display: none; }
+  .fs-tab { height: 52px; border-radius: 16px; font-size: 11px !important; letter-spacing: 0 !important; gap: 3px; color: var(--fs-mut); }
+  .fs-tab .fs-tab__l { font-size: 11px !important; letter-spacing: 0 !important; overflow: hidden !important; text-overflow: ellipsis !important; max-width: 100%; }
+  .fs-tab__ic { width: 22px; height: 22px; }
+  .fs-tab__ic svg { width: 21px; height: 21px; }
+  .fs-tab.is-on { background: var(--fs-red) !important; color: #fff; box-shadow: 0 8px 20px rgba(200,30,30,.35); }
+  .fs-tab.is-on .fs-tab__ic::before { display: none; }
+  .fs-tab.is-on .fs-tab__ic { color: #fff; }
+  .fs-dot { top: -6px; right: -12px; box-shadow: 0 0 0 2px #120e0c; }
+  body.has-fs .dash__main { padding-bottom: calc(var(--fs-nav-h) + 24px); }
+  #dash .pa-inbox { background: none; box-shadow: none; }
+  #dash .pa-inbox__list { background: none; }
+  #dash .pa-inbox.is-open .pa-inbox__conv { background: radial-gradient(70% 30% at 90% -5%, rgba(200,30,30,.2), transparent 70%), #0a0807; }
+  #dash .pa-ci { background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.06); margin-bottom: 6px; padding: 10px 12px; border-radius: 16px; }
+  #dash .pa-compose { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); }
+  body.has-fs .fdc-note { max-width: 96%; }
+}
+
+/* the More sheet */
+.fs-more-wrap { position: fixed; inset: 0; z-index: 2147483000; }
+.fs-more__bg { position: absolute; inset: 0; background: rgba(0,0,0,.55); opacity: 0; transition: opacity .2s; backdrop-filter: blur(2px); }
+.fs-more__sheet { position: absolute; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); padding: 8px 8px 10px; border-radius: 24px; background: #15100e; border: 1px solid rgba(255,255,255,.1);
+  box-shadow: 0 -10px 50px rgba(0,0,0,.6); transform: translateY(30px); opacity: 0; transition: transform .22s cubic-bezier(.2,.8,.2,1), opacity .2s; display: grid; gap: 4px; }
+.fs-more-wrap.is-open .fs-more__bg { opacity: 1; }
+.fs-more-wrap.is-open .fs-more__sheet { transform: none; opacity: 1; }
+.fs-more__grab { display: block; width: 40px; height: 4px; border-radius: 4px; background: rgba(255,255,255,.18); margin: 2px auto 8px; }
+.fs-more__row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px; border: 0; border-radius: 16px; background: none; color: #f6f0e7; text-align: left; text-decoration: none; font: inherit; cursor: pointer; }
+.fs-more__row:hover, .fs-more__row:active { background: rgba(255,255,255,.05); }
+.fs-more__row.is-on { background: linear-gradient(90deg, rgba(200,30,30,.22), rgba(200,30,30,.06)); }
+.fs-more__ic { width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; background: rgba(255,255,255,.06); color: #ff8e84; flex: none; }
+.fs-more__row.is-on .fs-more__ic { background: linear-gradient(135deg, #7e1410 0%, #c81e1e 55%, #ff2d1e 100%); color: #fff; }
+.fs-more__ic svg { width: 21px; height: 21px; }
+.fs-more__t { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.fs-more__t b { font-size: 15px; font-weight: 700; }
+.fs-more__t small { font-size: 12.5px; color: #a89e90; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (min-width: 761px) { .fs-more-wrap { display: none !important; } }
+@media (prefers-reduced-motion: reduce) { .fs-more__sheet, .fs-more__bg { transition: none; } }

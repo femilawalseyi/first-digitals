@@ -453,3 +453,15 @@ a { color: inherit; }
 .tm-relay__t { font-size: 14px; line-height: 1.45; white-space: pre-wrap; }
 .tm-relay__st { font-size: 12px; color: var(--dim); margin-top: 6px; }
 .tm-relay__b { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+
+/* Task 57: voice notes in the composer, and calmer call notes */
+.tm-compose { --fdv-bg: #15100e; align-items: center; }
+.tm-compose .fdv-mic { width: 44px; height: 44px; border-radius: 14px; color: #d9cfc3; }
+.tm-compose .fdv-mic:hover { background: rgba(255,255,255,.06); }
+.tm-compose .fdv-rec { padding: 0 10px; }
+.tm-msg__b--voice { padding: 8px 12px 8px 8px !important; }
+.tm-body .fdc-note, .tm-thread .fdc-note, #mlist .fdc-note { padding: 8px 10px; gap: 6px 10px; border-radius: 14px; background: rgba(255,255,255,.04); border-color: rgba(255,255,255,.09); margin: 6px auto; max-width: min(96%, 440px); }
+#mlist .fdc-note__i { width: 30px; height: 30px; }
+#mlist .fdc-note__t { flex: 1 1 140px; font-size: 13px; }
+#mlist .fdc-note__t small { font-size: 11.5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#mlist .fdc-note__a a, #mlist .fdc-note__a button { padding: 6px 10px; font-size: 12px; border-color: rgba(255,255,255,.14); background: rgba(255,255,255,.04); }

@@ -105,11 +105,17 @@
       <div class="ws-card__art ${p.template === 'same-script' ? '' : 'blank'}" aria-hidden="true">${p.template === 'same-script' ? '<b>Same <i>script</i></b><span class="paper"></span>' : ic('folder', 'ic')}</div>
       <h2>${esc(p.name)}</h2>${p.subtitle ? `<p>${esc(p.subtitle)}</p>` : ''}
       <div class="ws-card__meta"><span class="chip">${ic('file')}${p.files} files · ${kb(p.size_kb)}</span>${isAdmin() ? `<span class="chip">${ic('users')}${p.shared ? 'Shared with ' + p.shared : 'Only you'}</span>${p.linkOn ? `<span class="chip chip--warn">${ic('link')}AI link on</span>` : ''}` : `<span class="chip ${p.level === 'edit' ? 'chip--ok' : ''}">${p.level === 'edit' ? ic('edit') + 'Can add files' : ic('eye') + 'View only'}</span>`}<span class="chip">${ic('clock')}${when(p.updatedAt)}</span></div></a>`).join('');
-    main.innerHTML = `<div class="ws-hero"><div class="grow"><h1>Workspaces</h1><p>${isAdmin() ? 'Project homes with folders, versions, players and a manifest. Only you can see them, plus the workers you share each one with.' : 'Workspaces the admin shared with you.'}</p></div></div>
-      ${S.list.length || isAdmin() ? `<a class="lr-banner" href="#learn"><span class="lr-banner__ic">${ic('cap')}</span><span class="grow"><b>Training videos</b><span>${S.learnN ? S.learnN + ' video' + (S.learnN === 1 ? '' : 's') + ' your AI learns your editing style from' : 'Upload example videos so your outside AI learns how First Digitals edits'}</span></span><span class="b b--sm">${S.learnN ? 'Open' : ic('up') + 'Add videos'}</span></a>` : ''}
+    main.innerHTML = `${S.list.length || isAdmin() ? seg('ws') : ''}<div class="ws-hero"><div class="grow"><h1>Workspaces</h1><p>${isAdmin() ? 'Project homes with folders, versions, players and a manifest. Only you can see them, plus the workers you share each one with.' : 'Workspaces the admin shared with you.'}</p></div></div>
       <div class="ws-grid">${cards}${isAdmin() ? `<button class="ws-card ws-new" id="wsNew"><span class="plus">${ic('plus')}</span><b>New workspace</b><span class="small">Start from the two-video template or blank</span></button>` : ''}</div>
       ${!S.list.length && !isAdmin() ? '<div class="empty"><h3>Nothing shared with you yet</h3><p>When the admin shares a workspace with you, it shows up here.</p></div>' : ''}`;
     const nb = $('#wsNew'); if (nb) nb.onclick = newDialog;
+  }
+  // Workspaces / Training videos switch (Task 57)
+  function seg(on) {
+    const nW = S.list && S.list.length != null && S.me ? S.list.length : null; const nL = LR.items ? LR.items.length : S.learnN;
+    return `<div class="ws-seg" role="tablist" aria-label="Workspaces or training videos">
+      <a role="tab" href="#" class="${on === 'ws' ? 'is-on' : ''}" aria-selected="${on === 'ws'}">${ic('folder')}<span>Workspaces</span>${nW != null ? `<em>${nW}</em>` : ''}</a>
+      <a role="tab" href="#learn" class="${on === 'learn' ? 'is-on' : ''}" aria-selected="${on === 'learn'}">${ic('cap')}<span>Training videos</span>${nL ? `<em>${nL}</em>` : ''}</a><i class="ws-seg__pill" aria-hidden="true"></i></div>`;
   }
   function newDialog() {
     const hasSS = S.list.some((p) => p.template === 'same-script');
@@ -144,7 +150,7 @@
     const list = all.filter((it) => (LR.filter === 'all' || (LR.filter === 'new' ? !(it.ai || []).length : it.kind === LR.filter)) && (!q || [it.title, it.notes, (it.tags || []).join(' '), it.by].join(' ').toLowerCase().includes(q)));
     const studied = all.filter((it) => (it.ai || []).length).length;
     const n = (k) => all.filter((it) => it.kind === k).length;
-    main.innerHTML = `<nav class="crumbs" aria-label="Breadcrumb"><a href="#">Workspaces</a><span aria-hidden="true">/</span><b>Training videos</b></nav>
+    main.innerHTML = `${seg('learn')}
       <div class="lr-hero"><span class="lr-hero__ic">${ic('cap')}</span><div class="grow"><h1>Training videos</h1>
         <p>Your outside AI watches these to learn how First Digitals edits. Every workspace's AI link can see this library. After it studies a video, it writes what it learnt under it.</p>
         <div class="row" style="gap:6px;margin-top:10px"><span class="chip">${ic('film')}${all.length} item${all.length === 1 ? '' : 's'}</span><span class="chip ${studied ? 'chip--ok' : ''}">${ic('check')}${studied} studied by the AI</span>${all.length - studied ? `<span class="chip chip--warn">${ic('clock')}${all.length - studied} waiting</span>` : ''}</div></div>

@@ -270,9 +270,24 @@
     if (sc) window.scrollTo(0, sc);
     if (view === 'workspaces') drawWs($('#taWs', panel));
     if (view === 'chat' && window.FDCall) FDCall.refresh();
-    if (view === 'chat') { var l = $('#taChatList', panel); if (l) l.scrollTop = l.scrollHeight; var dl = $('#taDmList', panel); if (dl) dl.scrollTop = dl.scrollHeight; }
+    if (view === 'chat') { var l = $('#taChatList', panel); if (l) l.scrollTop = l.scrollHeight; var dl = $('#taDmList', panel); if (dl) dl.scrollTop = dl.scrollHeight; voiceForms(); }
     if (view !== 'chat' && dmTimer) { clearInterval(dmTimer); dmTimer = 0; }
     if ((view === 'hr' || view === 'meet' || view === 'lab') && window.FDTeamAdminHR) FDTeamAdminHR.render(view, $('#taHr', panel), { api: api, toast: toast, modal: modal, data: data, reload: function () { api('/api/team-admin').then(function (d) { data = d; }).catch(function () {}); } });
+  }
+  // voice notes from the admin in Team chats (Task 57)
+  function voiceForms() {
+    if (!window.FDVoice) return;
+    var up = async function (f) { return (await FDFiles.upload(f, { signUrl: '/api/portal-admin/upload-sign', localUrl: '/api/portal-admin/files' })).url; };
+    var tf = panel.querySelector('form[data-form="chat"]');
+    if (tf) FDVoice.attach(tf, { micClass: 'ta-mic', toast: function (m) { toast(m, true); }, upload: up, send: async function (url, sec) {
+      var r = await api('/api/team-admin/thread/team', { method: 'POST', body: { voiceUrl: url, voiceSec: sec } }); toast('Voice note sent'); if (r && r.workers) { data = r; draw(); } else await load();
+    } });
+    var df = panel.querySelector('form[data-form="dm"]');
+    if (df && dmData) FDVoice.attach(df, { micClass: 'ta-mic', toast: function (m) { toast(m, true); }, upload: up, send: async function (url, sec) {
+      var r = await api('/api/team-admin/dm/' + encodeURIComponent(dmData.person.id), { method: 'POST', body: { voiceUrl: url, voiceSec: sec } });
+      dmData.messages.push(r.message); dmData.needs = r.needs; var pp = ((data.dm && data.dm.people) || []).find(function (p) { return p.id === dmData.person.id; }); if (pp) { pp.last = { mine: true, text: 'Voice note' }; pp.lastAt = r.message.at; }
+      draw(); toast('Voice note sent');
+    } });
   }
   function skillName(id) { var s = data.skills.find(function (k) { return k.id === id; }); return s ? s.name : id; }
   function roleName(id) { var s = data.skills.find(function (k) { return k.id === id; }); return s ? s.role : id; }
@@ -436,7 +451,7 @@
       if (m.chatCall && window.FDCall) return FDCall.note(m, { type: 'team' });
       if (!m.who) return '<div class="ta-msg ta-msg--sys">' + esc(m.text) + ' · ' + ago(m.at) + '</div>';
       var w = worker(m.from);
-      return '<div class="ta-msg">' + (m.from === 'admin' ? '<span class="ta-av ta-av--sm">FD</span>' : av(m.who, w.avatar, 'ta-av--sm')) + '<div class="ta-msg__b"><b>' + esc(m.from === 'admin' ? 'You (admin)' : m.who) + '</b> <span class="ta-m">' + ago(m.at) + '</span><br />' + linkify(m.text) + (m.file && window.FDFiles ? '<div style="margin-top:6px">' + FDFiles.bubble(m.file) + '</div>' : '') + '</div></div>';
+      return '<div class="ta-msg">' + (m.from === 'admin' ? '<span class="ta-av ta-av--sm">FD</span>' : av(m.who, w.avatar, 'ta-av--sm')) + '<div class="ta-msg__b"><b>' + esc(m.from === 'admin' ? 'You (admin)' : m.who) + '</b> <span class="ta-m">' + ago(m.at) + '</span><br />' + linkify(m.text) + (m.file && window.FDFiles ? '<div style="margin-top:6px">' + FDFiles.bubble(m.file) + '</div>' : '') + (m.voiceUrl ? '<div style="margin-top:6px">' + (window.FDVoice ? FDVoice.bubble(m.voiceUrl, m.voiceSec) : '<audio controls preload="none" src="' + esc(m.voiceUrl) + '" style="height:34px;max-width:100%"></audio>') + '</div>' : '') + '</div></div>';
     }).join('') : '<div class="ta-empty">No messages yet.</div>') + '</div><div class="ta-chip" id="taChip">' + chipHtml() + '</div><form data-form="chat" class="ta-row ta-cform">' + ATT + '<input class="ta-in" name="text" placeholder="Message the whole team" autocomplete="off" /><button class="btn btn--primary btn--sm ta-sendbtn" type="submit">Send</button></form>';
   }
   function needBlock(nd) {
@@ -452,7 +467,7 @@
       '<div class="ta-cnote">Only you and ' + esc(P.name.split(' ')[0]) + ' see this chat. The FD AI reads it to help the work along and keep things respectful.</div>' + needBlock(dmData.needs) +
       '<div id="taDmList" class="ta-cmsgs">' + (dmData.messages.length ? dmData.messages.map(function (m) {
         if (m.chatCall && window.FDCall) return FDCall.note(m, { type: 'dm', with: P.id });
-        return '<div class="ta-msg' + (m.mine ? ' ta-msg--me' : '') + '">' + (m.mine ? '' : pAv({ admin: m.admin, name: m.who, avatar: m.avatar }, 'ta-av--sm')) + '<div class="ta-msg__b"><b>' + esc(m.mine ? 'You' : m.who) + '</b> <span class="ta-m">' + ago(m.at) + '</span><br />' + linkify(m.text) + (m.file && window.FDFiles ? '<div style="margin-top:6px">' + FDFiles.bubble(m.file) + '</div>' : '') + (m.voiceUrl ? '<div style="margin-top:6px"><audio controls preload="none" src="' + esc(m.voiceUrl) + '" style="height:34px;max-width:100%"></audio></div>' : '') + '</div></div>';
+        return '<div class="ta-msg' + (m.mine ? ' ta-msg--me' : '') + '">' + (m.mine ? '' : pAv({ admin: m.admin, name: m.who, avatar: m.avatar }, 'ta-av--sm')) + '<div class="ta-msg__b"><b>' + esc(m.mine ? 'You' : m.who) + '</b> <span class="ta-m">' + ago(m.at) + '</span><br />' + linkify(m.text) + (m.file && window.FDFiles ? '<div style="margin-top:6px">' + FDFiles.bubble(m.file) + '</div>' : '') + (m.voiceUrl ? '<div style="margin-top:6px">' + (window.FDVoice ? FDVoice.bubble(m.voiceUrl, m.voiceSec) : '<audio controls preload="none" src="' + esc(m.voiceUrl) + '" style="height:34px;max-width:100%"></audio>') + '</div>' : '') + '</div></div>';
       }).join('') : '<div class="ta-empty">No messages yet. Say hello to ' + esc(P.name.split(' ')[0]) + '.</div>') + '</div>' +
       (P.active ? '<div class="ta-chip" id="taChip">' + chipHtml() + '</div><form data-form="dm" class="ta-row ta-cform">' + ATT + '<input class="ta-in" name="text" placeholder="Message ' + esc(P.name.split(' ')[0]) + '" autocomplete="off" /><button class="btn btn--primary btn--sm" type="submit">Send</button></form>' : '<div class="ta-cform ta-m">' + esc(P.name.split(' ')[0]) + ' is no longer on the team.</div>');
   }

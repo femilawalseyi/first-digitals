@@ -1016,8 +1016,26 @@
       '<div class="pa-insbar__b"' + (insOpen ? '' : ' hidden') + '><p>' + esc(ins.summary) + '</p>' +
       (ins.openAsks.length ? '<ul class="pa-asks">' + ins.openAsks.map(function (a) { return '<li>' + esc(a.text) + (a.urgent ? ' <span class="pa-chip pa-chip--urgent" style="padding:1px 7px;font-size:10.5px">urgent</span>' : '') + '<small>' + esc(when(a.at)) + (a.deadline ? ' · mentions ' + esc(a.deadline) : '') + '</small></li>'; }).join('') + '</ul>' : '') + '</div></div>';
   }
+  // voice notes from the admin (Task 57): a microphone in the message box
+  function voiceBox() {
+    var row = document.querySelector('.pa-compose__row'); if (!row || row._fdv || !window.FDVoice) return;
+    var f = row.closest('form');
+    FDVoice.attach(row, {
+      micClass: 'pa-iconbtn',
+      toast: function (m) { flash('paReplyMsg', m); },
+      upload: async function (file) { return (await FDFiles.upload(file, { signUrl: '/api/portal-admin/upload-sign', localUrl: '/api/portal-admin/files' })).url; },
+      send: async function (url, sec) {
+        var ab = f && f.about ? f.about.value : ''; var refB = ab === 'project' ? { project: true } : ab ? { itemId: ab } : null;
+        var m = await api('/api/portal-admin/clients/' + currentId + '/messages', { method: 'POST', body: { voiceUrl: url, voiceSec: sec, notify: !!(f && f.notify && f.notify.checked), ref: refB } });
+        thread.push(m.message); var tEl = document.getElementById('paThread'); if (tEl) tEl._drawn = false; drawThread();
+        var me = client(); if (me) { me.lastMessage = { from: 'admin', text: '', kind: 'voice', at: m.message.at }; me.lastMessageAt = m.message.at; drawChatList(); }
+        flash('paReplyMsg', m.emailed ? 'Voice note sent and emailed.' : 'Voice note sent.');
+      }
+    });
+  }
   function drawThread() {
     var el = document.getElementById('paThread'); if (!el) return;
+    voiceBox();
     if (!thread.length) { el.innerHTML = '<p class="pa-thread__empty">No messages yet. Say hello.</p>'; return; }
     var list = [];
     thread.forEach(function (m) {
@@ -1042,7 +1060,7 @@
       var ai = m.ai && m.ai.rephrase && m.text && m.text.length > 140 ? '<span class="pa-ai"><b>In short:</b> ' + esc(m.ai.rephrase) + '</span>' : '';
       var tags = m.ai && m.ai.tags && m.ai.tags.length ? m.ai.tags.filter(function (x) { return x !== 'thanks' && x !== 'greeting'; }).slice(0, 2) : [];
       return h + '<div class="pa-m pa-m--' + m.from + (grouped ? ' is-grouped' : '') + '"><div class="pa-b pa-b--' + m.from + '">' + refChip(m.ref) +
-        (m.voiceUrl ? '<audio controls preload="metadata" src="' + esc(m.voiceUrl) + '"></audio>' : '') + (m.file && window.FDFiles ? FDFiles.bubble(m.file) : '') + (m.kind === 'enquiry' ? '<span class="pa-b__kind">Website contact form</span>' : m.kind === 'request' ? '<span class="pa-b__kind">Request form</span>' : '') +
+        (m.voiceUrl ? (window.FDVoice ? FDVoice.bubble(m.voiceUrl, m.voiceSec) : '<audio controls preload="metadata" src="' + esc(m.voiceUrl) + '"></audio>') : '') + (m.file && window.FDFiles ? FDFiles.bubble(m.file) : '') + (m.kind === 'enquiry' ? '<span class="pa-b__kind">Website contact form</span>' : m.kind === 'request' ? '<span class="pa-b__kind">Request form</span>' : '') +
         (m.text ? '<span class="pa-b__txt">' + esc(m.text) + '</span>' : '') +
         (m.emailFiles ? '<span class="pa-b__att">' + (m.emailFiles === 1 ? '1 attachment' : m.emailFiles + ' attachments') + ' in Gmail</span>' : '') +
         '<span class="pa-b__meta">' + (m.via === 'email' ? '<i class="pa-b__via" title="Came in through Gmail">by email</i>' : '') + (m.from === 'admin' && m.byName ? '<i class="pa-b__via" title="Sent from the team app. The client sees it as First Digitals.">' + esc(m.byName) + '</i>' : '') + tags.map(function (x) { return '<i>' + esc(x) + '</i>'; }).join('') + esc(clock(m.at)) + (m.from === 'admin' ? (m.seenByClient ? '<span class="pa-seen is-seen" title="Seen">' + IC_CHECK2 + '</span>' : '<span class="pa-seen" title="Sent">' + IC_CHECK2 + '</span>') : '') + '</span></div>' + ai + '</div>';

@@ -316,3 +316,16 @@ dialog.rs-dlg{width:min(1100px,calc(100vw - 24px));max-width:min(1100px,calc(100
 @media (max-width:640px){.lr-hero{flex-wrap:wrap}.lr-hero h1{font-size:22px}.lr-hero>.b{width:100%}.lr-search{margin-left:0;width:100%}.lr-grid{grid-template-columns:1fr 1fr;gap:10px}.lr-b{padding:10px}.lr-t{font-size:14px}.lr-notes{display:none}.lr-banner .b{display:none}}
 @media (max-width:380px){.lr-grid{grid-template-columns:1fr}}
 @media (max-width:640px){.lr-seg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;max-width:100%}.lr-seg::-webkit-scrollbar{display:none}.lr-seg button{white-space:nowrap;flex:none}.lr-drop{display:none}.lr-hero p{font-size:14px}}
+
+/* Workspaces / Training videos switch (Task 57) */
+.ws-seg{position:relative;display:inline-grid;grid-template-columns:1fr 1fr;gap:0;padding:5px;margin:0 0 20px;border-radius:16px;background:rgba(255,255,255,.04);border:1px solid var(--line);isolation:isolate;max-width:100%}
+.ws-seg a{position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:0;padding:10px 18px;border-radius:11px;text-decoration:none;color:var(--mut);font-weight:700;font-size:14px;white-space:nowrap;transition:color .2s}
+.ws-seg a:hover{color:var(--tx)}
+.ws-seg a .ic{width:17px;height:17px;flex:none}
+.ws-seg a span{overflow:hidden;text-overflow:ellipsis}
+.ws-seg a em{font-style:normal;font-size:11.5px;font-weight:800;min-width:20px;height:20px;padding:0 6px;border-radius:10px;display:inline-grid;place-items:center;background:rgba(255,255,255,.08);color:var(--mut)}
+.ws-seg a.is-on{color:#fff}
+.ws-seg a.is-on em{background:rgba(255,255,255,.22);color:#fff}
+.ws-seg__pill{position:absolute;z-index:0;top:5px;bottom:5px;left:5px;width:calc(50% - 5px);border-radius:11px;background:linear-gradient(135deg,#7e1410 0%,#c81e1e 55%,#ff2d1e 100%);box-shadow:0 8px 22px -8px rgba(255,45,30,.6);transition:transform .28s cubic-bezier(.2,.8,.2,1)}
+.ws-seg a:nth-child(2).is-on ~ .ws-seg__pill{transform:translateX(100%)}
+@media (max-width:640px){.ws-seg{display:grid;width:100%}.ws-seg a{padding:10px 8px;font-size:13.5px}}

@@ -1007,9 +1007,10 @@ module.exports = function mountTeam(app, d) {
   app.post('/api/team-admin/reviews/:id/send', requireAuth, wrap(async (req, res) => sendReview(req, res, 'admin')));
   app.post('/api/team-admin/thread/team', requireAuth, wrap(async (req, res) => {
     const text = cleanText((req.body || {}).text, 3000); const file = X().cleanFile((req.body || {}).file); // Task 54: the admin can send documents and photos too
-    if (!text && !file) return res.status(400).json({ error: 'Write a message.' });
-    let ids = []; await mutateStore((s) => { const team = ensure(s); addThread(team, 'team', 'admin', text, file ? { file } : null); ids = team.workers.filter((w) => w.status === 'active').map((w) => w.id); });
-    pushWorkers(ids, { title: 'Admin · Team chat', body: text ? text.slice(0, 140) : 'Sent ' + (file.kind === 'image' ? 'a photo' : file.kind === 'video' ? 'a video' : 'a document: ' + file.name), url: '/team/#chats', tag: 'fd-team-chat' }).catch(() => {});
+    const voiceUrl = X().okMediaUrl((req.body || {}).voiceUrl); const voiceSec = Math.min(600, Math.max(0, Math.round(Number((req.body || {}).voiceSec) || 0))); // Task 57: and voice notes
+    if (!text && !file && !voiceUrl) return res.status(400).json({ error: 'Write a message.' });
+    let ids = []; await mutateStore((s) => { const team = ensure(s); addThread(team, 'team', 'admin', text, { ...(file ? { file } : {}), ...(voiceUrl ? { voiceUrl, voiceSec } : {}) }); ids = team.workers.filter((w) => w.status === 'active').map((w) => w.id); });
+    pushWorkers(ids, { title: 'Admin · Team chat', body: text ? text.slice(0, 140) : voiceUrl && !file ? 'Sent a voice note' : 'Sent ' + (file.kind === 'image' ? 'a photo' : file.kind === 'video' ? 'a video' : 'a document: ' + file.name), url: '/team/#chats', tag: 'fd-team-chat' }).catch(() => {});
     return adminDone(req, res);
   }));
 

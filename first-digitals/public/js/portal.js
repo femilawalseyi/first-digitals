@@ -780,7 +780,7 @@
     if (!l.length) return '<p class="pt-muted" style="margin:0;font-size:13px">No messages about this yet. Ask a question or share a thought, our team replies here.</p>';
     return l.slice(-6).map(function (m) {
       var me = m.from === 'client';
-      return '<div class="pt-msg ' + (me ? 'pt-msg--me' : 'pt-msg--them') + '">' + (m.voiceUrl ? '<div class="pt-msg__b"><audio controls preload="metadata" src="' + esc(m.voiceUrl) + '"></audio></div>' : '') +
+      return '<div class="pt-msg ' + (me ? 'pt-msg--me' : 'pt-msg--them') + '">' + (m.voiceUrl ? '<div class="pt-msg__b pt-msg__b--voice">' + (window.FDVoice ? FDVoice.bubble(m.voiceUrl, m.voiceSec) : '<audio controls preload="metadata" src="' + esc(m.voiceUrl) + '"></audio>') + '</div>' : '') +
         (m.text ? '<div class="pt-msg__b">' + esc(m.text) + '</div>' : '') + '<span class="pt-msg__meta">' + (me ? 'You' : 'First Digitals') + ' · ' + fmtDay(m.at) + ', ' + fmtTime(m.at) + '</span></div>';
     }).join('');
   }
@@ -891,7 +891,7 @@
       }
       var me = m.from === 'client';
       h += '<div class="pt-msg ' + (me ? 'pt-msg--me' : 'pt-msg--them') + '">' + refTag(m.ref) +
-        (m.voiceUrl ? '<div class="pt-msg__b"><audio controls preload="metadata" src="' + esc(m.voiceUrl) + '"></audio></div>' : '') +
+        (m.voiceUrl ? '<div class="pt-msg__b pt-msg__b--voice">' + (window.FDVoice ? FDVoice.bubble(m.voiceUrl, m.voiceSec) : '<audio controls preload="metadata" src="' + esc(m.voiceUrl) + '"></audio>') + '</div>' : '') +
         (m.file ? '<div class="pt-msg__b pt-msg__b--file">' + FDFiles.bubble(m.file) + '</div>' : '') +
         (m.kind === 'enquiry' ? '<span class="pt-msg__tag">From the website contact form</span>' : '') +
         (m.text ? '<div class="pt-msg__b' + (m.kind === 'request' ? ' pt-msg__b--req' : '') + '">' + esc(m.text) + '</div>' : '') +

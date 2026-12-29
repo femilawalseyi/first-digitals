@@ -1730,11 +1730,12 @@ module.exports = function mountPortal(app, d) {
     const notify = (req.body || {}).notify !== false;
     const file = cleanFile((req.body || {}).file);
     if ((req.body || {}).file && !file) return res.status(400).json({ error: 'That file could not be attached. Please upload it again.' });
-    if (!text && !file) return res.status(400).json({ error: 'Write a message first.' });
+    const voiceUrl = okMediaUrl((req.body || {}).voiceUrl); const voiceSec = Math.min(Math.max(Math.round(Number((req.body || {}).voiceSec) || 0), 0), 600); // Task 57: voice notes from the admin
+    if (!text && !file && !voiceUrl) return res.status(400).json({ error: 'Write a message first.' });
     let msg = null; let c = null; let store = null;
     await mutateStore((s) => {
       c = P(s).clients.find((x) => x.id === req.params.id); if (!c) return;
-      msg = { id: newId(), clientId: c.id, from: 'admin', text, voiceUrl: '', voiceSec: 0, at: nowIso(), seenByAdmin: true, seenByClient: false, ref: makeRef(P(s), c.id, (req.body || {}).ref), ...(file ? { file } : {}) };
+      msg = { id: newId(), clientId: c.id, from: 'admin', text, voiceUrl, voiceSec, at: nowIso(), seenByAdmin: true, seenByClient: false, ref: makeRef(P(s), c.id, (req.body || {}).ref), ...(file ? { file } : {}) };
       P(s).messages.push(msg);
       P(s).messages.forEach((m) => { if (m.clientId === c.id && m.from !== 'admin') m.seenByAdmin = true; });
       c = { ...c }; store = s;

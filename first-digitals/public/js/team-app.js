@@ -456,7 +456,7 @@
   // CHATS
   // ============================================================
   // Task 54: the admin can set a group picture for the team chat
-  function groupAvHtml(cls) { var g = state.data && state.data.groupAvatar; return g ? '<span class="tm-av ' + cls + '"><img src="' + esc(g) + '" alt="Team chat picture" loading="lazy" /></span>' : '<span class="tm-av ' + cls + '" style="background:var(--red-grad)">' + ic('team', 18) + '</span>'; }
+  function groupAvHtml(cls) { var g = state.data && state.data.groupAvatar; return g ? '<span class="tm-av ' + cls + '" style="background:var(--red-grad)"><img src="' + esc(g) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'" /></span>' : '<span class="tm-av ' + cls + '" style="background:var(--red-grad)">' + ic('team', 18) + '</span>'; }
   function renderChats(opt) {
     opt = opt || {};
     var d = state.data;
@@ -536,7 +536,7 @@
     var day = !prev || new Date(prev.at).toDateString() !== new Date(m.at).toDateString() ? '<div class="tm-day">' + dayLabel(m.at) + '</div>' : '';
     if (m.chatCall && window.FDCall) return day + FDCall.note(m, callThread());
     if (m.from === 'system' || m.auto || m.kind === 'sent' && !isTeam) return day + '<div class="tm-msg tm-msg--sys"><div class="tm-msg__b">' + esc(m.text) + (m.callId && Date.now() - Date.parse(m.at) < 3 * 3600000 ? ' <button type="button" class="tm-btn tm-btn--red tm-btn--sm" style="margin-left:6px" data-join-call="' + esc(m.callId) + '">Join</button>' : '') + '</div></div>';
-    var body = (m.text ? '<div class="tm-msg__b">' + linkify(m.text) + '</div>' : '') + (m.file ? FDFiles.bubble(m.file) : '') + (m.voiceUrl ? '<audio controls preload="none" src="' + esc(m.voiceUrl) + '" style="width:240px;max-width:100%;height:36px"></audio>' : '');
+    var body = (m.text ? '<div class="tm-msg__b">' + linkify(m.text) + '</div>' : '') + (m.file ? FDFiles.bubble(m.file) : '') + (m.voiceUrl ? (window.FDVoice ? '<div class="tm-msg__b tm-msg__b--voice">' + FDVoice.bubble(m.voiceUrl, m.voiceSec) + '</div>' : '<audio controls preload="none" src="' + esc(m.voiceUrl) + '" style="width:240px;max-width:100%;height:36px"></audio>') : '');
     if (isTeam) {
       if (m.mine) return day + '<div class="tm-msg tm-msg--me">' + body + '<div class="tm-msg__m">' + clock(m.at) + '</div></div>';
       var adm = m.from === 'admin';
@@ -594,6 +594,18 @@
         drawMessages(true);
       } catch (err) { toast(err.message, true); }
       busy(btn, false); ta.focus();
+    });
+    // voice notes (Task 57)
+    if (window.FDVoice && !(isDm && !P.active)) FDVoice.attach($('#cmp'), {
+      toast: function (m) { toast(m, true); },
+      upload: async function (f) { return (await FDFiles.upload(f, { signUrl: '/api/team/upload-sign', localUrl: '/api/team/files' })).url; },
+      send: async function (url, sec) {
+        var r = await api(isDm ? '/api/team/dm/' + key.slice(2) : isTeam ? '/api/team/thread/team' : '/api/team/chat/' + key, { method: 'POST', body: { voiceUrl: url, voiceSec: sec } });
+        if (!state.chat || state.chat.key !== key) return;
+        state.chat.data.messages.push(r.message); if (r.auto) state.chat.data.messages.push(r.auto);
+        if (isDm) { var pp = dmPerson(key); if (pp) { pp.last = { mine: true, text: 'Voice note' }; pp.lastAt = r.message.at; } }
+        drawMessages('force'); toast('Voice note sent');
+      }
     });
   }
   function drawMessages(stick) {
