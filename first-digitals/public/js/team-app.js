@@ -4,7 +4,8 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var main = $('#tmMain');
-  var TABS = ['today', 'work', 'chats', 'reviews', 'ai'];
+  var BASE_TABS = ['today', 'work', 'chats', 'reviews', 'ai'];
+  var TABS = BASE_TABS.slice(); // + 'leads' when the admin gave this worker the Leads System (Task 59)
   var Q = new URLSearchParams(location.search);
   var state = { me: null, data: null, tab: 'today', chat: null, ai: null, team: null, policy: null, workFilter: 'mine', rvFilter: 'todo', pending: null };
   var timers = { home: 0, chat: 0 };
@@ -51,7 +52,7 @@
   var toastT = 0;
   function toast(msg, bad) { var t = $('#tmToast'); t.textContent = msg; t.className = 'tm-toast' + (bad ? ' is-bad' : ''); t.hidden = false; clearTimeout(toastT); toastT = setTimeout(function () { t.hidden = true; }, 3200); }
   function busy(btn, on, label) { if (!btn) return; if (on) { btn.dataset.l = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="tm-spin tm-spin--sm"></span>' + (label ? ' ' + esc(label) : ''); } else { btn.disabled = false; if (btn.dataset.l) btn.innerHTML = btn.dataset.l; } }
-  function stopPolls() { clearInterval(timers.home); clearInterval(timers.chat); timers.home = timers.chat = 0; }
+  function stopPolls() { clearInterval(timers.home); clearInterval(timers.chat); clearInterval(timers.leads); timers.home = timers.chat = timers.leads = 0; }
 
   var I = {
     video: '<rect x="2" y="6" width="14" height="12" rx="3"/><path d="m16 10 6-3v10l-6-3"/>',
@@ -62,6 +63,7 @@
     reviews: '<path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>',
     ai: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
     send: '<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>',
+    leads: '<rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="M22 6l-10 7L2 6"/>',
     clip: '<path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/>',
     check: '<path d="M20 6 9 17l-5-5"/>', back: '<path d="M15 18l-6-6 6-6"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
@@ -172,7 +174,20 @@
   // ============================================================
   // SHELL
   // ============================================================
-  var TAB_LABEL = { today: 'Today', work: 'Work', chats: 'Chats', reviews: 'Reviews', ai: 'AI' };
+  var TAB_LABEL = { today: 'Today', work: 'Work', chats: 'Chats', reviews: 'Reviews', ai: 'AI', leads: 'Leads' };
+  // Task 59: the Leads System tab, only for workers the admin switched on (no code needed)
+  async function checkLeads() {
+    var on = false;
+    try { var r = await fetch('/api/fdl/me', { credentials: 'same-origin' }); var j = await r.json(); on = j.kind === 'worker' && !j.denied; } catch (_) { return; }
+    var had = TABS.indexOf('leads') >= 0;
+    if (on === had) return;
+    TABS = on ? BASE_TABS.concat('leads') : BASE_TABS.slice();
+    if (!on && state.tab === 'leads') setTab('today'); else if (state.data) renderNav();
+  }
+  function renderLeadsSys() {
+    if ($('#tmLeadsFrame')) return;
+    main.innerHTML = '<div class="tm-leadsys"><iframe id="tmLeadsFrame" title="Leads System" src="/leads-system?embed=1" allow="clipboard-write"></iframe></div>';
+  }
   function badges() {
     var d = state.data || {}; var b = {};
     b.today = (d.inbox || []).length;
@@ -216,6 +231,7 @@
     var changed = state.tab !== t; state.tab = t;
     if (location.hash !== '#' + t) history.replaceState(null, '', '#' + t);
     if (t !== 'chats') { clearInterval(timers.chat); timers.chat = 0; }
+    document.body.classList.toggle('tm-on-leads', t === 'leads');
     renderNav(); renderPanel(opt);
     if (changed) window.scrollTo(0, 0);
   }
@@ -227,6 +243,7 @@
     else if (t === 'chats') renderChats(opt);
     else if (t === 'reviews') renderReviews();
     else if (t === 'ai') renderAI(opt);
+    else if (t === 'leads') renderLeadsSys();
   }
   async function refresh(silent) {
     try {
@@ -948,11 +965,13 @@
     if (me.status === 'off') return renderOff();
     if (Q.get('join') || Q.get('invite')) history.replaceState(null, '', '/team/' + location.hash);
     renderTop();
+    await checkLeads();
     var h = (location.hash || '').replace('#', '');
     state.tab = TABS.indexOf(h) >= 0 ? h : 'today';
     try { state.data = await api('/api/team/home'); state.me = state.data.me; await loadHr(); } catch (err) { if (!state.data) main.innerHTML = '<div class="tm-empty">' + esc(err.message) + '</div>'; return; }
     renderTop(); setTab(state.tab);
     timers.home = setInterval(function () { if (!document.hidden) refresh(true); }, 25000);
+    timers.leads = setInterval(function () { if (!document.hidden) checkLeads(); }, 60000);
     if (window.FDCall && state.me && state.me.status !== 'pending') FDCall.init({ as: 'worker', avatar: state.me.avatar || '' });
     if (!window.__fdcTeam) { window.__fdcTeam = 1; window.addEventListener('fd-call-ended', function () { setTimeout(function () { if (state.chat) pollThread(); }, 1800); }); }
     if (window.FDApp) {

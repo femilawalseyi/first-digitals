@@ -467,3 +467,12 @@ a { color: inherit; }
 #mlist .fdc-note__a a, #mlist .fdc-note__a button { padding: 6px 10px; font-size: 12px; border-color: rgba(255,255,255,.14); background: rgba(255,255,255,.04); }
 #mlist .fdc-note__a a, #mlist .fdc-note__a button { display: inline-flex; align-items: center; justify-content: center; height: 30px; padding-top: 0; padding-bottom: 0; line-height: 1; font-family: inherit; font-weight: 600; }
 @media (max-width: 760px) { #mlist .fdc-note { flex-wrap: nowrap; } #mlist .fdc-note__t { flex: 1 1 auto; min-width: 0; } #mlist .fdc-note__t b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #mlist .fdc-note__t small { -webkit-line-clamp: 1; } #mlist .fdc-note__a { flex: none; gap: 4px; } }
+
+/* Task 59: Leads System tab (for workers the admin allowed) */
+.tm-leadsys { margin: -6px -4px 0; }
+.tm-leadsys iframe { display: block; width: 100%; height: calc(100dvh - 120px); min-height: 520px; border: 1px solid rgba(255, 255, 255, .08); border-radius: 18px; background: #0c0606; }
+body.tm-on-leads .tm-main { max-width: none; }
+@media (max-width: 959px) {
+  .tm-leadsys { margin: -18px calc(-1 * clamp(12px, 3.5vw, 32px)) 0; }
+  .tm-leadsys iframe { height: calc(100dvh - 62px - var(--bar) - 12px - env(safe-area-inset-bottom)); min-height: 0; border: 0; border-radius: 0; }
+}

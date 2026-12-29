@@ -15,11 +15,13 @@ const USE_TLS = process.env.MAIL_IMAP_TLS !== '0';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 // ---------- a tiny IMAP client: one command at a time ----------
-function connect(deadline) {
+function connect(deadline, o) {
+  // o (optional, Leads System inboxes): { host, port, tls } for a mailbox other than the studio Gmail
   return new Promise((resolve, reject) => {
     const left = Math.max(1000, deadline - Date.now());
-    const opts = { host: HOST, port: PORT, servername: HOST };
-    const sock = USE_TLS ? tls.connect(opts) : net.connect(opts);
+    const host = (o && o.host) || HOST; const port = (o && o.port) || PORT; const useTls = o && o.tls != null ? !!o.tls : USE_TLS;
+    const opts = { host, port, servername: net.isIP(host) ? undefined : host };
+    const sock = useTls ? tls.connect(opts) : net.connect(opts);
     const conn = { sock, buf: '', tag: 0, pending: null, records: [], greeted: false, onGreet: null, closed: false, error: null };
     const fail = (e) => { if (conn.closed) return; conn.closed = true; conn.error = e; try { sock.destroy(); } catch (_) {} if (conn.pending) { const p = conn.pending; conn.pending = null; p.reject(e); } if (conn.onGreet) { const g = conn.onGreet; conn.onGreet = null; g.reject(e); } };
     sock.setTimeout(left, () => fail(new Error('Gmail took too long to answer.')));
@@ -250,4 +252,4 @@ async function sync(o) {
   return out;
 }
 
-module.exports = { sync, _t: { readMessage, cleanReply, htmlToText, headersOf, addrs, words } };
+module.exports = { sync, _t: { readMessage, cleanReply, htmlToText, headersOf, addrs, words }, _imap: { connect, cmd, folderNew, bodyOf, q } };

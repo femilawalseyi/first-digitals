@@ -115,6 +115,7 @@ function normalizeStore(raw) {
     seo: raw.seo && typeof raw.seo === 'object' ? raw.seo : undefined,
     webtools: raw.webtools && typeof raw.webtools === 'object' ? raw.webtools : undefined,
     chatCalls: raw.chatCalls && typeof raw.chatCalls === 'object' ? raw.chatCalls : undefined, // Task 56: calls from the chats
+    fdLeads: raw.fdLeads && typeof raw.fdLeads === 'object' ? raw.fdLeads : undefined, // Task 59: First Digitals Leads System
     alerts: { ...base.alerts, ...(raw.alerts || {}) }
   };
 }
@@ -385,6 +386,8 @@ const upload = multer({
 const app = express();
 app.use(express.json({ limit: '4mb' }));
 app.use(express.urlencoded({ extended: true }));
+// Task 59: any visit can move the Leads System's sending engine forward (at most once a minute)
+app.use((req, res, next) => { try { if (app.locals.fdLeadsKick) app.locals.fdLeadsKick(req); } catch (_) {} next(); });
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch((err) => {
   console.error(err);
@@ -1677,6 +1680,7 @@ require('./insight.js')(app, { readStore, mutateStore, wrap, isAdmin: (req) => !
 require('./seo.js')(app, { readStore, mutateStore, wrap, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session) });
 require('./chat-calls.js')(app, { readStore, mutateStore, wrap, newId, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session), portal: () => portalApi, HAS_CLOUDINARY, CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET, UPLOADS }); // Task 56: WhatsApp-style calls
 require('./web-tools.js')(app, { readStore, mutateStore, wrap, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session), PUBLIC }); // Task 53: Browser + free resources
+require('./fd-leads.js')(app, { readStore, mutateStore, wrap, newId, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session), push, SESSION_SECRET, PUBLIC }); // Task 59: First Digitals Leads System
 require('./workspaces.js')(app, { readStore, mutateStore, wrap, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session), push: (o) => app.locals.fdPushWorkers && app.locals.fdPushWorkers([o.workerId], { title: o.title, body: o.body, url: o.url, tag: 'ws' }), IS_VERCEL, HAS_CLOUDINARY, CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET, UPLOADS, multer });
 app.get(['/insight', '/insight/'], (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.sendFile(path.join(PUBLIC, 'insight', 'index.html')); });
 app.get(['/seo-desk', '/seo-desk/', '/admin/seo'], (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Robots-Tag', 'noindex, nofollow'); res.sendFile(path.join(PUBLIC, 'seo-desk', 'index.html')); });

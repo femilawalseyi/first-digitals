@@ -149,6 +149,14 @@
       "destination": "/browser/index.html"
     },
     {
+      "source": "/leads-system",
+      "destination": "/leads-system/index.html"
+    },
+    {
+      "source": "/leads-system/",
+      "destination": "/leads-system/index.html"
+    },
+    {
       "source": "/insight",
       "destination": "/insight/index.html"
     },

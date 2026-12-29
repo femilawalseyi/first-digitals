@@ -25,12 +25,13 @@
     if (!document.getElementById('br-admin-css')) {
       var css = document.createElement('style'); css.id = 'br-admin-css';
       css.textContent = '.br-tabpanel{margin:-6px -4px 0}.br-tabpanel iframe{display:block;width:100%;height:calc(100vh - 150px);min-height:520px;border:1px solid rgba(255,255,255,.08);border-radius:18px;background:#0c0606}' +
-        'body.has-fs[data-major="browser"] .dash__main{max-width:1440px}' +
-        '@media(max-width:760px){.br-tabpanel{margin:-10px -12px 0}.br-tabpanel iframe{height:calc(100dvh - var(--fs-nav-h,64px) - 64px - env(safe-area-inset-top));min-height:0;border:0;border-radius:0}body.has-fs[data-major="browser"] .dash__main{padding-bottom:var(--fs-nav-h,64px)}}';
+        'body.has-fs[data-major="browser"] .dash__main,body.has-fs[data-major="leadsys"] .dash__main{max-width:1480px}' +
+        '@media(max-width:760px){.br-tabpanel{margin:-10px -12px 0}.br-tabpanel iframe{height:calc(100dvh - var(--fs-nav-h,64px) - 64px - env(safe-area-inset-top));min-height:0;border:0;border-radius:0}body.has-fs[data-major="browser"] .dash__main,body.has-fs[data-major="leadsys"] .dash__main{padding-bottom:var(--fs-nav-h,64px)}}';
       document.head.appendChild(css);
     }
     panelFor('browser', '/browser/?embed=1#search', 'Browser');
     panelFor('foundleads', '/browser/?embed=1#saved', 'Found online');
+    panelFor('leadsys', '/leads-system?embed=1', 'Leads System'); // Task 59
     return true;
   }
   if (!build()) { var n = 0; var t = setInterval(function () { if (build() || ++n > 80) clearInterval(t); }, 150); }
