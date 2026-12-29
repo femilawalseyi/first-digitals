@@ -11,12 +11,12 @@
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   var MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   var CAN_CALL = !!(window.RTCPeerConnection && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
-  var S = { as: '', avatar: '', started: false, me: null, ringing: [], joinable: [], mine: [], dismissed: {}, cur: null, ringEl: null, ringId: '', pollT: 0, backoff: 0, pending: '' };
+  var S = { as: '', avatar: '', started: false, me: null, ringing: [], joinable: [], mine: [], dismissed: {}, sysRing: {}, cur: null, ringEl: null, ringId: '', pollT: 0, backoff: 0, pending: '' };
 
   // a notification tap opens the app at ?call=<id>: remember it and tidy the address bar
   try {
     var q0 = new URLSearchParams(location.search);
-    if (q0.get('call')) { S.pending = q0.get('call'); q0.delete('call'); var qs = q0.toString(); history.replaceState(history.state, '', location.pathname + (qs ? '?' + qs : '') + location.hash); }
+    if (q0.get('call')) { S.pending = q0.get('call'); S.pendingAnswer = q0.get('answer') === '1'; q0.delete('call'); q0.delete('answer'); var qs = q0.toString(); history.replaceState(history.state, '', location.pathname + (qs ? '?' + qs : '') + location.hash); }
   } catch (_) {}
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -154,7 +154,9 @@
       if (S.pending) {
         var id = S.pending; S.pending = '';
         var jc = S.joinable.find(function (c) { return c.id === id; });
-        if (jc && !S.cur) offerJoin(jc);
+        var rc = S.pendingAnswer && S.ringing.find(function (c) { return c.id === id; }); S.pendingAnswer = false;
+        if (rc) { answer(rc); } // "Answer" on the phone's notification
+        else if (jc && !S.cur) offerJoin(jc);
         else if (!S.ringing.some(function (c) { return c.id === id; }) && !S.mine.some(function (c) { return c.id === id; })) toast('That call has already ended.');
       }
     } catch (e) {
@@ -165,7 +167,26 @@
   }
   document.addEventListener('visibilitychange', function () { if (!document.hidden && S.started) poll(); });
   window.addEventListener('focus', function () { if (S.started) { clearTimeout(S.focusT); S.focusT = setTimeout(poll, 150); } });
-  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', function (e) { var d = e.data || {}; if (d.type === 'fd-ring' && S.started) poll(); });
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', function (e) {
+    var d = e.data || {};
+    if (d.type === 'fd-ring' && S.started) poll();
+    // the phone itself is ringing (Task 58): it follows silent / vibrate / normal, so the page stays quiet
+    if (d.type === 'fd-ring-shown' && d.call) { S.sysRing[d.call] = Date.now(); if (S.ringId === d.call) quietPage(); }
+  });
+  // phones ring through the system notification; the page only rings itself if that does not come
+  var IS_PHONE = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  function phoneRings() { try { return IS_PHONE && 'serviceWorker' in navigator && !!navigator.serviceWorker.controller && window.Notification && Notification.permission === 'granted'; } catch (_) { return false; } }
+  function swStop(id) { try { if (id && navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({ type: 'fd-ring-stop', call: id }); } catch (_) {} }
+  function quietPage() { if (stopRing) { stopRing(); stopRing = null; } clearInterval(S.vibT); clearTimeout(S.ringWaitT); try { if (navigator.vibrate) navigator.vibrate(0); } catch (_) {} }
+  function pageRing() {
+    stopRing = tone([440, 480, 1600, 2400]);
+    try { if (navigator.vibrate) { navigator.vibrate([500, 300, 500, 300, 500]); S.vibT = setInterval(function () { navigator.vibrate([500, 300, 500]); }, 4000); } } catch (_) {}
+  }
+  function answer(c) {
+    S.dismissed[c.id] = 1; closeRing(); swStop(c.id);
+    var title = c.mode === 'group' ? 'Team call' : c.fromName;
+    (S.cur ? S.cur.hangup(true) : Promise.resolve()).then(function () { openCall({ join: c.id, kind: c.kind, title: title, avatar: c.fromAvatar, mode: c.mode }); });
+  }
 
   var stopRing = null;
   function drawRing() {
@@ -184,18 +205,15 @@
       '<button type="button" class="fdc-rb fdc-rb--yes" data-r="yes" aria-label="Answer" title="Answer">' + (c.kind === 'video' ? I.video : I.answer) + '</button>';
     el.onclick = async function (e) {
       var b = e.target.closest('[data-r]'); if (!b) return;
-      S.dismissed[c.id] = 1; closeRing();
-      if (b.dataset.r === 'no') { api('/api/calls/' + c.id + '/decline', { method: 'POST', body: {} }).catch(function () {}); return; }
-      if (S.cur) await S.cur.hangup(true);
-      openCall({ join: c.id, kind: c.kind, title: title, avatar: c.fromAvatar, mode: c.mode });
+      if (b.dataset.r === 'no') { S.dismissed[c.id] = 1; closeRing(); swStop(c.id); api('/api/calls/' + c.id + '/decline', { method: 'POST', body: {} }).catch(function () {}); return; }
+      answer(c);
     };
     document.body.appendChild(el); S.ringEl = el;
-    stopRing = tone([440, 480, 1600, 2400]);
-    try { if (navigator.vibrate) { navigator.vibrate([500, 300, 500, 300, 500]); S.vibT = setInterval(function () { navigator.vibrate([500, 300, 500]); }, 4000); } } catch (_) {}
+    if (!phoneRings()) pageRing();
+    else if (!S.sysRing[c.id]) S.ringWaitT = setTimeout(function () { if (S.ringId === c.id && !S.sysRing[c.id] && !stopRing) pageRing(); }, 4500); // no system ring came: ring here
   }
   function closeRing() {
-    if (stopRing) { stopRing(); stopRing = null; }
-    clearInterval(S.vibT); try { if (navigator.vibrate) navigator.vibrate(0); } catch (_) {}
+    quietPage();
     if (S.ringEl) { S.ringEl.remove(); S.ringEl = null; } S.ringId = '';
   }
   function offerJoin(c) {
@@ -648,7 +666,7 @@
   }
   function stop() { S.started = false; clearTimeout(S.pollT); closeRing(); }
   function openUrl(u) {
-    try { var id = new URL(u, location.href).searchParams.get('call'); if (!id) return false; S.pending = id; if (S.started) poll(); return true; } catch (_) { return false; }
+    try { var q = new URL(u, location.href).searchParams, id = q.get('call'); if (!id) return false; S.pending = id; S.pendingAnswer = q.get('answer') === '1'; if (S.started) poll(); return true; } catch (_) { return false; }
   }
   window.FDCall = { init: init, stop: stop, buttons: buttons, note: note, openUrl: openUrl, refresh: function () { drawJoins(); }, supported: CAN_CALL, get active() { return !!S.cur; } };
 })();

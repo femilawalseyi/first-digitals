@@ -129,6 +129,8 @@ module.exports = function makePush({ readStore, mutateStore, subject, secret }) 
     const subj = typeof subject === 'function' ? subject(s) : subject;
     const clip = (v, n) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n);
     const p = { title: clip(payload.title, 80), body: clip(payload.body, 180), url: String(payload.url || '').slice(0, 300), tag: clip(payload.tag, 60), urgent: !!payload.urgent, ttl: payload.ttl };
+    if (payload.call) { p.call = clip(payload.call, 40); p.kind = payload.kind === 'video' ? 'video' : 'voice'; } // calls ring on the phone (Task 58)
+    if (payload.missed) p.missed = true;
     const codes = await Promise.all(subs.map((x) => sendOne(x, p, k, subj)));
     // 404 and 410: the address is gone. 401 and 403: it was made for another key, so it can never work again.
     // The app notices on its next open and subscribes again by itself.

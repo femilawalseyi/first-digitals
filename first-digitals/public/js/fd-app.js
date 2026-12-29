@@ -37,6 +37,7 @@
     bell: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg>',
     share: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5v10h14V11h-1"/></svg>',
     plus: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8M8 12h8"/></svg>',
+    phone: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>',
     x: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
     lock: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>'
   };
@@ -327,6 +328,8 @@
         '<div class="fa-row"><span class="fa-row__ic">' + IC.bell + '</span><span class="fa-row__t"><strong>Notifications</strong><small>' + esc(pushSub) + '</small></span>' +
         '<button class="fa-sw" type="button" role="switch" aria-label="Notifications" aria-checked="' + (ps === 'on') + '"' + (ps === 'on' || ps === 'off' ? '' : ' disabled') + ' data-fa-push></button></div>' +
         (ps === 'on' ? '<div class="fa-row" style="border-top:0;padding-top:0"><span class="fa-row__ic" style="visibility:hidden"></span><span class="fa-row__t"><small>Not getting them? Send one to this device now.</small></span><button class="fa-btn fa-btn--ghost" type="button" data-fa-test>Send a test</button></div>' : '') +
+        (ps === 'on' ? '<div class="fa-row"><span class="fa-row__ic">' + IC.phone + '</span><span class="fa-row__t"><strong>Calls ring on this phone</strong><small>A call keeps ringing until you answer, decline or it stops. It follows your phone: silent stays silent, vibrate vibrates, normal rings.' +
+          (/Android/.test(ua) ? ' To hear your ringtone instead of the notification sound: press and hold the ' + esc(CFG.name) + ' icon, tap App info, Notifications, tap the notification type, then Sound, and pick your ringtone.' : '') + '</small></span><button class="fa-btn fa-btn--ghost" type="button" data-fa-ring>Test ring</button></div>' : '') +
         '<div class="fa-row"><span class="fa-row__ic">' + IC.up + '</span><span class="fa-row__t"><strong>Updates</strong><small>' + (pillEl ? 'A new version is ready.' : 'Updates arrive by themselves. When one is ready, an Update button appears.') + ' <span style="opacity:.6">Version ' + esc(st.info ? st.info.version.slice(0, 7) : '') + '</span></small></span>' +
         '<button class="fa-btn ' + (pillEl ? '' : 'fa-btn--ghost') + '" type="button" data-fa-check>' + (pillEl ? 'Update' : 'Check') + '</button></div>' +
         '<div class="fa-msg" data-fa-msg>' + esc(msg || '') + '</div>' +
@@ -336,6 +339,17 @@
       if (tb) tb.addEventListener('click', async function () {
         tb.disabled = true; tb.innerHTML = '<span class="fa-spin"></span>Sending';
         try { await draw(await testPush()); } catch (err) { await draw(err.message); }
+      });
+      var rb = body.querySelector('[data-fa-ring]');
+      if (rb) rb.addEventListener('click', async function () {
+        rb.disabled = true; rb.innerHTML = '<span class="fa-spin"></span>';
+        var msg;
+        try {
+          var r = await fetch('/api/calls/test-ring', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ as: APP === 'team' ? 'worker' : APP }) });
+          var j = await r.json().catch(function () { return {}; });
+          msg = r.ok ? 'Ringing now. It rings 3 times, the same way a real call rings.' : (j.error || 'Could not ring. Try again.');
+        } catch (_) { msg = 'Could not ring. Check your connection.'; }
+        await draw(msg);
       });
       var sw = body.querySelector('[data-fa-push]');
       sw.addEventListener('click', async function () {

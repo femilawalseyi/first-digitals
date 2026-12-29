@@ -62,21 +62,66 @@ self.addEventListener('fetch', function (e) {
   }));
 });
 
+// ---------- calls ring like a phone call (Task 58) ----------
+var RING = { handled: {}, active: {} };
+var AS = APP === 'admin' ? 'admin' : APP === 'team' ? 'worker' : 'client';
+var IS_PHONE = /Android|iPhone|iPad|iPod|Mobile/i.test((self.navigator && self.navigator.userAgent) || '');
+var RING_GAP = 3000, RING_MAX = 45000;
+function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+function tellPages(msg) { return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) { list.forEach(function (w) { try { w.postMessage(msg); } catch (_) {} }); return list; }); }
+function closeTag(tag) { return self.registration.getNotifications({ tag: tag }).then(function (ns) { ns.forEach(function (n) { n.close(); }); }).catch(function () {}); }
+// true = still ringing for me, false = answered, declined, hung up or over, null = cannot tell (offline): keep ringing
+function stillRinging(id) {
+  return fetch('/api/calls/incoming?as=' + AS, { credentials: 'include', cache: 'no-store' }).then(function (r) {
+    if (r.status === 401) return false; if (!r.ok) return null;
+    return r.json().then(function (j) { return (j.ringing || []).some(function (c) { return c.id === id; }); });
+  }).catch(function () { return null; });
+}
+async function ringCall(d) {
+  var id = String(d.call), tag = d.tag || 'fd-call-' + id;
+  if (RING.active[id]) return; // already ringing from an earlier push
+  if (id === 'test') delete RING.handled.test;
+  if (RING.handled[id]) return;
+  RING.active[id] = 1;
+  try {
+    var list = await tellPages({ type: 'fd-ring', call: id });
+    // on a computer an open app rings by itself; on a phone the phone rings
+    if (!IS_PHONE && list.some(function (w) { return w.visibilityState === 'visible'; })) return;
+    var t0 = Date.now(), max = id === 'test' ? 3 * RING_GAP : RING_MAX;
+    while (!RING.handled[id] && Date.now() - t0 < max) {
+      await self.registration.showNotification(d.title, {
+        body: d.body || '', icon: '/app/' + APP + '-192.png', badge: '/app/badge.png', tag: tag,
+        renotify: true, requireInteraction: true, silent: false, vibrate: [800, 400, 800, 400, 800],
+        actions: [{ action: 'decline', title: 'Decline' }, { action: 'answer', title: d.kind === 'video' ? 'Answer video' : 'Answer' }],
+        data: { url: d.url || SHELL, call: id, kind: d.kind || 'voice' }
+      });
+      tellPages({ type: 'fd-ring-shown', call: id });
+      await sleep(RING_GAP);
+      if (RING.handled[id]) break;
+      if (id !== 'test' && (await stillRinging(id)) === false) { RING.handled[id] = 'over'; break; }
+    }
+    // the missed-call notice uses the same tag: never close that one
+    if (RING.handled[id] !== 'missed' && RING.handled[id] !== 'answered') await closeTag(tag);
+    if (!RING.handled[id] && id !== 'test') RING.handled[id] = 'timeout';
+  } finally { delete RING.active[id]; }
+}
+// swiping the ringing notification away stops the ringing on this phone (it does not decline)
+self.addEventListener('notificationclose', function (e) { var nd = e.notification.data || {}; if (nd.call && !RING.handled[nd.call]) RING.handled[nd.call] = 'dismissed'; });
+// the open app answered, declined or closed the call card
+self.addEventListener('message', function (e) {
+  var m = e.data || {};
+  if (m.type === 'fd-ring-stop' && m.call) { RING.handled[m.call] = RING.handled[m.call] || 'page'; e.waitUntil(closeTag('fd-call-' + m.call)); }
+});
+
 // ---------- push notifications ----------
 self.addEventListener('push', function (e) {
   var d = {};
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data ? e.data.text() : '' }; }
   var title = d.title || (APP === 'admin' ? 'FD Studio' : APP === 'team' ? 'FD Team' : 'First Digitals');
-  // a call: an app that is open on screen rings by itself, so no notification is needed there
-  if (d.call) {
-    e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
-      var seen = false;
-      list.forEach(function (w) { try { w.postMessage({ type: 'fd-ring', call: d.call }); } catch (_) {} if (w.visibilityState === 'visible') seen = true; });
-      if (seen) return;
-      return self.registration.showNotification(title, { body: d.body || '', icon: '/app/' + APP + '-192.png', badge: '/app/badge.png', tag: d.tag || 'fd-call', renotify: true, requireInteraction: true, vibrate: [400, 200, 400, 200, 400], data: { url: d.url || SHELL } });
-    }));
-    return;
-  }
+  // a call: the PHONE rings (Task 58), again and again until it is answered, declined or over.
+  // Each ring is a system notification, so the phone's own mode decides: silent stays silent, vibrate vibrates, normal plays the sound.
+  if (d.call && !d.missed) { d.title = title; e.waitUntil(ringCall(d)); return; }
+  if (d.missed && d.call) RING.handled[d.call] = 'missed';
   e.waitUntil(self.registration.showNotification(title, {
     body: d.body || '',
     icon: '/app/' + APP + '-192.png',
@@ -89,6 +134,17 @@ self.addEventListener('push', function (e) {
 });
 
 self.addEventListener('notificationclick', function (e) {
+  var nd = e.notification.data || {};
+  if (nd.call) {
+    RING.handled[nd.call] = e.action === 'decline' ? 'declined' : 'answered';
+    e.notification.close();
+    if (nd.call === 'test') return;
+    if (e.action === 'decline') {
+      e.waitUntil(fetch('/api/calls/' + encodeURIComponent(nd.call) + '/decline', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ as: AS }) }).catch(function () {}));
+      return;
+    }
+    if (e.action === 'answer') { var au = new URL(nd.url || SHELL, self.location.origin); au.searchParams.set('answer', '1'); nd.url = au.pathname + au.search + au.hash; e.notification.data.url = nd.url; }
+  }
   e.notification.close();
   var target = new URL((e.notification.data && e.notification.data.url) || SHELL, self.location.origin).href;
   var scope = self.registration.scope;

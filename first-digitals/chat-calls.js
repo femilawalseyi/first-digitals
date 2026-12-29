@@ -231,7 +231,7 @@ module.exports = function (app, d) {
   async function ringPush(c) {
     const word = c.kind === 'video' ? 'Video call' : 'Voice call';
     const groups = {}; c.invited.forEach((p) => { const label = callerLabelFor(c, p); (groups[label] = groups[label] || []).push(p); });
-    await Promise.all(Object.entries(groups).map(([label, pids]) => pushTo(pids, { title: c.mode === 'group' ? `${first(label)} started a team call` : `${label} is calling you`, body: `${word} · tap to answer`, q: '?call=' + c.id, tag: 'fd-call-' + c.id, urgent: true, call: c.id, kind: c.kind })));
+    await Promise.all(Object.entries(groups).map(([label, pids]) => pushTo(pids, { title: c.mode === 'group' ? `${first(label)} started a team call` : `${label} is calling you`, body: `${word} · tap to answer`, q: '?call=' + c.id, tag: 'fd-call-' + c.id, urgent: true, call: c.id, kind: c.kind, ttl: 60 })));
   }
   async function missedPush(list) {
     for (const x of list || []) {
@@ -239,7 +239,7 @@ module.exports = function (app, d) {
       const word = c.kind === 'video' ? 'video call' : 'voice call';
       const to = c.invited.filter((p) => !(c.declined || []).includes(p));
       const groups = {}; to.forEach((p) => { const label = callerLabelFor(c, p); (groups[label] = groups[label] || []).push(p); });
-      await Promise.all(Object.entries(groups).map(([label, pids]) => pushTo(pids, { title: `Missed ${word}`, body: `From ${label}. Open the chat to call back.`, q: '', tag: 'fd-call-' + c.id, missed: true })));
+      await Promise.all(Object.entries(groups).map(([label, pids]) => pushTo(pids, { title: `Missed ${word}`, body: `From ${label}. Open the chat to call back.`, q: '', tag: 'fd-call-' + c.id, missed: true, call: c.id })));
     }
   }
   async function sweepNow() {
@@ -273,6 +273,15 @@ module.exports = function (app, d) {
       else if (c.mode === 'group' && c.status === 'live') joinable.push(view(c, me, s));
     });
     res.json({ me: { pid: me.pid, role: me.role, name: me.role === 'admin' ? 'Admin' : me.name }, ringing, joinable, mine, ringMs: RING_MS });
+  }));
+
+  // hear how a call rings on this phone (Task 58): rings 3 times, follows silent / vibrate / normal
+  const testAt = {};
+  app.post('/api/calls/test-ring', needMe(async (req, res) => {
+    const me = req.me; if (Date.now() - (testAt[me.pid] || 0) < 10000) return res.status(429).json({ error: 'Wait a few seconds, then try again.' });
+    testAt[me.pid] = Date.now();
+    await pushTo([me.pid], { title: 'Test call', body: 'This is how calls ring on this phone', q: '', tag: 'fd-call-test', urgent: true, call: 'test', kind: 'voice', ttl: 60 });
+    res.json({ ok: true });
   }));
 
   // start a call from a chat
