@@ -1496,7 +1496,7 @@ module.exports = function fdLeads(app, d) {
   app.post(B + '/tick', gate(async (req, res) => { res.json(Object.assign({ ok: true }, await tick({ budgetMs: 20000 }))); }));
 
   // the app page
-  app.get(['/leads-system', '/leads-system/'], (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.sendFile(require('path').join(d.PUBLIC, 'leads-system', 'index.html')); });
+  // the page itself (/leads-system) is served by fd-security.js: only to the admin or a signed-in team member
 
   const api = { tick, render, categorize, parseCsv, verifyEmail, inWindow, tzParts, qp, buildMail };
   app.locals.fdLeads = api;

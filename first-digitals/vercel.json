@@ -101,10 +101,6 @@
       "destination": "/digital-marketing-services/index.html"
     },
     {
-      "source": "/admin",
-      "destination": "/admin.html"
-    },
-    {
       "source": "/my-project",
       "destination": "/my-project/index.html"
     },
@@ -131,50 +127,6 @@
     {
       "source": "/w/:token/:path*",
       "destination": "/api/ws-site/:token/:path*"
-    },
-    {
-      "source": "/workspaces",
-      "destination": "/workspaces/index.html"
-    },
-    {
-      "source": "/workspaces/",
-      "destination": "/workspaces/index.html"
-    },
-    {
-      "source": "/browser",
-      "destination": "/browser/index.html"
-    },
-    {
-      "source": "/browser/",
-      "destination": "/browser/index.html"
-    },
-    {
-      "source": "/leads-system",
-      "destination": "/leads-system/index.html"
-    },
-    {
-      "source": "/leads-system/",
-      "destination": "/leads-system/index.html"
-    },
-    {
-      "source": "/insight",
-      "destination": "/insight/index.html"
-    },
-    {
-      "source": "/insight/",
-      "destination": "/insight/index.html"
-    },
-    {
-      "source": "/admin/seo",
-      "destination": "/seo-desk/index.html"
-    },
-    {
-      "source": "/seo-desk",
-      "destination": "/seo-desk/index.html"
-    },
-    {
-      "source": "/seo-desk/",
-      "destination": "/seo-desk/index.html"
     }
   ],
   "redirects": [
@@ -277,6 +229,33 @@
       "source": "/digital-marketing-services-nigeria/",
       "destination": "/digital-marketing-services/",
       "permanent": true
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "SAMEORIGIN"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=()"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; form-action 'self'"
+        }
+      ]
     }
   ],
   "crons": [

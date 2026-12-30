@@ -13,7 +13,7 @@ const A = require('./team-ai.js');
 const POLICY = require('./team-policy.js');
 
 const H = 3600000; const DAY = 24 * H;
-const TEAM_TTL = 180 * DAY;
+const TEAM_TTL = 400 * DAY; // Task 60: stays logged in until they log out (renewed while used)
 const INVITE_TTL = 14 * DAY;
 const RESET_TTL = 2 * H;
 const CAP = { threads: 9000, routed: 3000, routedIds: 4000, reviews: 1500 };
@@ -62,7 +62,7 @@ module.exports = function mountTeam(app, d) {
     const p = t.split('.'); if (p.length !== 4) return null;
     if (!X().safeEq(p[3], hm('s.' + p.slice(0, 3).join('.')))) return null;
     if (!Number(p[2]) || Date.now() > Number(p[2])) return null;
-    return { id: p[0], ver: Number(p[1]) };
+    return { id: p[0], ver: Number(p[1]), issued: Number(p[2]) - TEAM_TTL };
   }
   async function currentWorker(req) {
     const ss = readSession(req); if (!ss) return { s: null, w: null };
@@ -524,10 +524,18 @@ module.exports = function mountTeam(app, d) {
   app.post('/api/team/login', wrap(async (req, res) => {
     const email = clean((req.body || {}).email, 160).toLowerCase(); const pw = String((req.body || {}).password || '');
     if (limited('tlog:' + X().ipOf(req), 12, 15 * 60000) || limited('tloge:' + email, 8, 15 * 60000)) return res.status(429).json({ error: 'Too many tries. Please wait 15 minutes.' });
+    // Task 60: wrong tries are also counted across every server
+    const lim = app.locals.fdLimiter;
+    if (lim) { const wait = await lim.blocked('team-email', email).catch(() => 0); if (wait) return res.status(429).json({ error: `Too many tries. Please wait ${wait} minute${wait === 1 ? '' : 's'}, or reset your password.` }); }
     const s = await readStore();
     const w = T(s).workers.filter((x) => X().emailKey(x.email) === X().emailKey(email)).sort((a, b) => (a.status === 'gone') - (b.status === 'gone'))[0];
-    if (!w || !X().checkPw(w, pw)) return res.status(400).json({ error: 'Wrong email or password.' });
+    if (!w || !X().checkPw(w, pw)) {
+      const r = lim ? await lim.fail('team-email', email).catch(() => null) : null;
+      if (r && r.wait) return res.status(429).json({ error: `Too many tries. Please wait ${r.wait} minutes, or reset your password.` });
+      return res.status(400).json({ error: 'Wrong email or password.' });
+    }
     if (w.status === 'gone') return res.status(403).json({ error: 'This account is closed.', gone: true, exit: w.exit || null });
+    if (lim) await lim.clear('team-email', email).catch(() => {});
     setSession(res, w); res.json({ ok: true, status: w.status });
   }));
   app.post('/api/team/look', requireWorker(async (req, res) => {
@@ -561,6 +569,8 @@ module.exports = function mountTeam(app, d) {
     res.setHeader('Cache-Control', 'no-store');
     const { s, w } = await currentWorker(req);
     if (!w) return res.json({ worker: null });
+    // Task 60: stay logged in while the app is used: renew the login once a day
+    const ss = readSession(req); if (ss && ss.issued && Date.now() - ss.issued > DAY) setSession(res, w);
     res.json({ worker: publicWorker(w, true), status: w.status, exit: w.status === 'gone' ? (w.exit || null) : null, skillsList: A.SKILLS.map((k) => ({ id: k.id, name: k.name, role: k.role })), avatars: X().publicAvatars(X().P(s)) });
   }));
   app.get('/api/team/home', requireWorker(async (req, res) => {

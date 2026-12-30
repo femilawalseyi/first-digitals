@@ -9,7 +9,7 @@ const path = require('path');
 const fs = require('fs');
 
 const GOLDEN_TEMPLATE = { videos: 8, designs: 20, weeks: 4, days: 30, videosPerWeek: 2, designsPerWeek: 5 };
-const CLIENT_TTL_MS = 365 * 24 * 60 * 60 * 1000;   // stay logged in for a year on that device
+const CLIENT_TTL_MS = 400 * 24 * 60 * 60 * 1000;   // Task 60: stays logged in until they log out (renewed while used; 400 days is a browser's longest)
 const LINK_TTL_MS = 7 * 24 * 60 * 60 * 1000;       // login links work for 7 days
 const ITEM_STATUSES = ['planned', 'working', 'delivered', 'changes', 'approved'];
 const ITEM_TYPES = ['video', 'design', 'data', 'other'];
@@ -507,6 +507,8 @@ module.exports = function mountPortal(app, d) {
     res.setHeader('Cache-Control', 'no-store');
     const { s, c } = await currentClient(req);
     if (!c) return res.json({ client: null });
+    // Task 60: stay logged in while the app is used: renew the login once a day
+    const ss = readSession(req); if (ss && ss.issued && Date.now() - ss.issued > 24 * 3600 * 1000) setSession(res, c);
     const p = clientProject(P(s), c.id);
     res.json({ client: publicClient(c), project: p ? { id: p.id, title: p.title, percent: projectStats(p).percent, status: p.status } : null });
   }));
@@ -541,6 +543,9 @@ module.exports = function mountPortal(app, d) {
       if (!isEmail(email)) return res.status(400).json({ error: 'Please enter your email and password.' });
       if (limited('pe:' + email, 8, 15 * 60 * 1000)) return res.status(429).json({ error: 'Too many tries. Please wait 15 minutes or email yourself a login link.' });
     } else if (!isEmail(email) || code.replace(/[^A-Za-z0-9]/g, '').length < 6) return res.status(400).json({ error: 'Please enter your email and access code.' });
+    // Task 60: wrong tries are also counted across every server (5 wrong -> 15 min, 10 -> 1 hour, 20 -> 1 day)
+    const lim = app.locals.fdLimiter;
+    if (lim) { const wait = await lim.blocked('client-email', email).catch(() => 0); if (wait) return res.status(429).json({ error: `Too many tries. Please wait ${wait} minute${wait === 1 ? '' : 's'} or email yourself a login link.` }); }
     let client = null;
     // look the client up and check the password outside the store lock (scrypt is slow on purpose)
     const st = await readStore();
@@ -553,7 +558,12 @@ module.exports = function mountPortal(app, d) {
         client = c;
       });
     }
-    if (!client) return res.status(401).json({ error: byPw ? 'That email and password do not match. No password yet, or forgot it? Email yourself a login link instead.' : 'That email and code do not match.' });
+    if (!client) {
+      const r = lim ? await lim.fail('client-email', email).catch(() => null) : null;
+      if (r && r.wait) return res.status(429).json({ error: `Too many tries. Please wait ${r.wait} minutes or email yourself a login link.` });
+      return res.status(401).json({ error: byPw ? 'That email and password do not match. No password yet, or forgot it? Email yourself a login link instead.' : 'That email and code do not match.' });
+    }
+    if (lim) await lim.clear('client-email', email).catch(() => {});
     setSession(res, client);
     res.json({ ok: true, client: publicClient(client) });
   }));

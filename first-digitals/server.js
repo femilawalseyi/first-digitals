@@ -116,6 +116,7 @@ function normalizeStore(raw) {
     webtools: raw.webtools && typeof raw.webtools === 'object' ? raw.webtools : undefined,
     chatCalls: raw.chatCalls && typeof raw.chatCalls === 'object' ? raw.chatCalls : undefined, // Task 56: calls from the chats
     fdLeads: raw.fdLeads && typeof raw.fdLeads === 'object' ? raw.fdLeads : undefined, // Task 59: First Digitals Leads System
+    security: raw.security && typeof raw.security === 'object' ? raw.security : undefined, // Task 60: admin sessions, devices, wrong tries
     alerts: { ...base.alerts, ...(raw.alerts || {}) }
   };
 }
@@ -304,29 +305,8 @@ async function mutateStore(mutator) {
 // ============================================================
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'change-me';
 const SESSION_SECRET = process.env.SESSION_SECRET || `${ADMIN_PASSWORD}::first-digitals-hmac-v1`;
-const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
-
-function signPayload(payload) {
-  return crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('hex');
-}
-function makeToken() {
-  const exp = Date.now() + SESSION_TTL_MS;
-  const nonce = crypto.randomBytes(12).toString('hex');
-  const payload = `${exp}.${nonce}`;
-  return `${payload}.${signPayload(payload)}`;
-}
-function verifyToken(tok) {
-  if (!tok || typeof tok !== 'string') return false;
-  const parts = tok.split('.');
-  if (parts.length !== 3) return false;
-  const [expStr, nonce, sig] = parts;
-  const exp = Number(expStr);
-  if (!Number.isFinite(exp) || Date.now() > exp) return false;
-  const expected = signPayload(`${expStr}.${nonce}`);
-  const a = Buffer.from(sig, 'utf8');
-  const b = Buffer.from(expected, 'utf8');
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
+// Task 60: admin sessions live on the server (fd-security.js): signed in until you log out, and log out really ends it.
+function verifyToken(tok) { return SEC ? SEC.verify(tok) : false; }
 
 function parseCookies(req) {
   const out = {};
@@ -393,6 +373,20 @@ const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).cat
   console.error(err);
   res.status(err && (err.ghLimit || err.status === 503) ? 503 : 500).json({ error: err.message || 'Server error' });
 });
+
+// ---- Task 60: security (admin sign in with emailed code, server sessions, locked admin pages, safe headers) ----
+app.disable('x-powered-by');
+const SEC = require('./fd-security.js')({
+  readStore, readStoreFresh, mutateStore, wrap, SESSION_SECRET, ADMIN_PASSWORD, IS_VERCEL,
+  mailCreds, ownerInbox, smtpSend, emailShell, escHtml, get EM_FONT() { return EM_FONT; },
+  currentWorker: () => app.locals.fdCurrentWorker
+});
+app.locals.fdLimiter = SEC.limiter;
+app.use(SEC.headers);
+app.use(SEC.sameSite);
+app.use(SEC.middleware);
+SEC.mount(app);
+SEC.mountPages(app);
 
 // ---- public API ----
 app.get('/api/health', (req, res) => res.json({
@@ -1434,30 +1428,7 @@ app.post('/api/mail/test', requireAuth, wrap(async (req, res) => {
   res.json({ ok: true, to });
 }));
 
-// ---- auth API ----
-app.post('/api/login', (req, res) => {
-  const { password } = req.body || {};
-  if (password !== ADMIN_PASSWORD) return res.status(401).json({ error: 'wrong password' });
-  const tok = makeToken();
-  const maxAge = Math.floor(SESSION_TTL_MS / 1000);
-  res.setHeader('Set-Cookie', `fd_session=${tok}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${maxAge}`);
-  res.json({ ok: true });
-});
-
-app.post('/api/logout', (req, res) => {
-  res.setHeader('Set-Cookie', 'fd_session=; HttpOnly; Path=/; Max-Age=0');
-  res.json({ ok: true });
-});
-
-app.get('/api/me', (req, res) => {
-  const tok = parseCookies(req).fd_session;
-  const ok = verifyToken(tok);
-  // keep the admin (and the FD Studio app) signed in while it is used: renew once the session is a day old
-  if (ok && Number(String(tok).split('.')[0]) - Date.now() < SESSION_TTL_MS - 24 * 3600 * 1000) {
-    res.setHeader('Set-Cookie', `fd_session=${makeToken()}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`);
-  }
-  res.json({ admin: ok });
-});
+// ---- auth API: see fd-security.js (/api/login, /api/login/code, /api/logout, /api/me, /api/security) ----
 
 app.get('/api/cloud-status', requireAuth, (req, res) => {
   res.json({
@@ -1650,6 +1621,7 @@ function appVersion() {
       if (st.isDirectory()) walk(f, rel + n + '/'); else h.update(`${rel}${n}:${st.size}:${Math.floor(st.mtimeMs)}\n`);
     }
   })(PUBLIC, '');
+  (function walkP(dir, rel) { let names = []; try { names = fs.readdirSync(dir).sort(); } catch (_) { return; } for (const n of names) { const f = path.join(dir, n); let st; try { st = fs.statSync(f); } catch (_) { continue; } if (st.isDirectory()) walkP(f, rel + n + '/'); else h.update(`private/${rel}${n}:${st.size}:${Math.floor(st.mtimeMs)}\n`); } })(path.join(__dirname, 'private'), '');
   appVer = { at: Date.now(), v: h.digest('hex').slice(0, 12) };
   return appVer.v;
 }
@@ -1682,9 +1654,6 @@ require('./chat-calls.js')(app, { readStore, mutateStore, wrap, newId, isAdmin: 
 require('./web-tools.js')(app, { readStore, mutateStore, wrap, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session), PUBLIC }); // Task 53: Browser + free resources
 require('./fd-leads.js')(app, { readStore, mutateStore, wrap, newId, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session), push, SESSION_SECRET, PUBLIC }); // Task 59: First Digitals Leads System
 require('./workspaces.js')(app, { readStore, mutateStore, wrap, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session), push: (o) => app.locals.fdPushWorkers && app.locals.fdPushWorkers([o.workerId], { title: o.title, body: o.body, url: o.url, tag: 'ws' }), IS_VERCEL, HAS_CLOUDINARY, CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET, UPLOADS, multer });
-app.get(['/insight', '/insight/'], (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.sendFile(path.join(PUBLIC, 'insight', 'index.html')); });
-app.get(['/seo-desk', '/seo-desk/', '/admin/seo'], (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Robots-Tag', 'noindex, nofollow'); res.sendFile(path.join(PUBLIC, 'seo-desk', 'index.html')); });
-app.get(['/workspaces', '/workspaces/'], (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.sendFile(path.join(PUBLIC, 'workspaces', 'index.html')); });
 
 // ---- Assistant learning (Task 25): separate storage, allow-listed reading, safety test before use ----
 require('./assistant-learn.js')(app, { requireAuth, wrap, SESSION_SECRET, IS_VERCEL });
@@ -1693,11 +1662,6 @@ require('./team-learn.js')(app, { requireAuth, wrap, SESSION_SECRET, IS_VERCEL }
 // ---- static & pages ----
 app.use('/uploads', express.static(UPLOADS));
 app.use('/assets', express.static(path.join(PUBLIC, 'assets')));
-app.get('/admin', (req, res) => {
-  const f = path.join(PUBLIC, 'admin.html');
-  if (fs.existsSync(f)) return res.sendFile(f);
-  return res.redirect('/admin.html');
-});
 app.get(['/video-editing-for-coaches', '/video-editing-for-coaches/'], (req, res) => {
   const f = path.join(PUBLIC, 'video-editing-for-coaches', 'index.html');
   if (fs.existsSync(f)) return res.sendFile(f);

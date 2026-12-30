@@ -98,7 +98,7 @@ module.exports = function mountInsight(app, d) {
   }));
   app.get('/api/cron/insight', wrap(async (req, res) => {
     const secret = (process.env.CRON_SECRET || '').trim();
-    if (secret && String(req.headers.authorization || '') !== `Bearer ${secret}`) return res.status(401).json({ error: 'no' });
+    if (secret ? String(req.headers.authorization || '') !== `Bearer ${secret}` : !(req.headers['x-vercel-cron'] || /vercel-cron/i.test(req.headers['user-agent'] || ''))) return res.status(401).json({ error: 'no' });
     let out = null; await mutateStore((x) => { out = run(x); }); res.json(out || {});
   }));
 };

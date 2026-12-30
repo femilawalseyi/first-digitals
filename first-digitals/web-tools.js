@@ -596,7 +596,7 @@ module.exports = function mountWebTools(app, d) {
     res.setHeader('Content-Type', 'text/csv; charset=utf-8'); res.setHeader('Content-Disposition', 'attachment; filename="first-digitals-leads.csv"');
     res.send('\ufeff' + rows.map((r) => r.map(q).join(',')).join('\r\n'));
   }));
-  app.get(['/browser', '/browser/'], (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.sendFile(require('path').join(d.PUBLIC, 'browser', 'index.html')); });
+  // the page itself (/browser) is served by fd-security.js: only to the admin or a signed-in team member
 
   // ============================================================
   // Task 54b: a key for your own AI (ChatGPT, Claude, Gemini, an agent...) to surf with the Browser:

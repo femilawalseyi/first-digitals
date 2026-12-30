@@ -24,18 +24,12 @@
   <link rel="stylesheet" href="/css/admin-ui.css?v=8" />
   <link rel="stylesheet" href="/css/growth.css?v=3" />
 </head>
-<body class="admin-login">
-  <!-- Login -->
-  <div class="login-card" id="loginCard">
+<body class="admin-login" data-sec="2">
+  <!-- Signed out: the server sends the sign-in page instead of this one (Task 60). This only shows for a moment
+       if an old copy of the page was saved by the app. -->
+  <div class="login-card" id="loginCard" hidden>
     <h1>First Digitals</h1>
-    <p class="muted">Admin Studio sign in</p>
-    <form id="loginForm">
-      <input type="password" id="pw" placeholder="Password" autocomplete="current-password" />
-      <button class="btn btn--primary" type="submit">Sign in</button>
-      <p class="err" id="err"></p>
-    </form>
-    <p class="hint">Default password is <code>change-me</code>. Set <code>ADMIN_PASSWORD</code> before going live.</p>
-    <a class="back-link" href="/">← Back to website</a>
+    <p class="muted">Taking you to the sign-in page&hellip;</p>
   </div>
 
   <!-- Dashboard -->
@@ -408,5 +402,6 @@
   <script src="/js/fd-shell.js?v=7"></script>
   <script src="/js/fd-learn.js?v=2"></script>
   <script src="/js/fd-learn-team.js?v=2" defer></script>
+  <script src="/js/security-admin.js?v=1" defer></script>
 </body>
 </html>

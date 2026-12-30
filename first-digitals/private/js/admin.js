@@ -1573,36 +1573,36 @@
     } catch (_) {}
   }
 
-  function showLogin() {
+  // Task 60: signing in happens on the server's sign-in page. If this page shows while signed out (an old copy saved by
+  // the app, or the session was ended from another device), drop the saved copy and load the address again.
+  async function dropSavedCopy() {
+    try { if (window.caches) { const keys = await caches.keys(); await Promise.all(keys.filter((k) => k.indexOf('fd-admin-') === 0).map((k) => caches.delete(k))); } } catch (_) {}
+  }
+  async function showLogin() {
     $('#dash').hidden = true;
     $('#loginCard').hidden = false;
     document.body.classList.add('admin-login');
+    let n = 0; try { const t = JSON.parse(sessionStorage.getItem('fdSignout') || '[]').filter((x) => Date.now() - x < 20000); n = t.length; t.push(Date.now()); sessionStorage.setItem('fdSignout', JSON.stringify(t)); } catch (_) {}
+    await dropSavedCopy();
+    if (n < 3) location.reload();
+    else $('#loginCard').innerHTML = '<h1>First Digitals</h1><p class="muted">You are signed out. <a href="/admin">Sign in again</a></p>';
   }
 
   try {
     const me = await api('/api/me');
     if (me.admin) await loadDashboard();
-    else showLogin();
+    else await showLogin();
   } catch (e) {
-    showLogin();
+    await showLogin();
   }
 
-  $('#loginForm')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    $('#err').textContent = '';
-    try {
-      await api('/api/login', { method: 'POST', body: JSON.stringify({ password: $('#pw').value }) });
-      $('#pw').value = '';
-      if (window.FDCall) FDCall.init({ as: 'admin' }); // Task 56: calls from the chats
-      await loadDashboard();
-    } catch (err) {
-      $('#err').textContent = 'Wrong password.';
-    }
-  });
-
   $('#logout')?.addEventListener('click', async () => {
+    if (!confirm('Log out of the admin on this device? You will need your password to come back in.')) return;
+    // stop notifications on this device too: a signed-out phone should not show client messages
+    try { const reg = await navigator.serviceWorker.getRegistration('/admin'); const sub = reg && await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (_) {}
     await api('/api/logout', { method: 'POST' }).catch(() => {});
-    showLogin();
+    await dropSavedCopy();
+    location.replace('/admin');
   });
 
   function wireUpload(inputId, fieldKey, labelId, labelName) {

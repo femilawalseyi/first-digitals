@@ -12,8 +12,20 @@ var ASSET = /^\/(js|css|assets|app)\//;
 self.addEventListener('install', function (e) {
   e.waitUntil((async function () {
     var c = await caches.open(CACHE);
+    // Task 60: an admin page saved before the secure sign-in (no data-sec="2") is replaced at once, and its open
+    // windows reload, so nobody is left on the old sign-in box
+    if (APP === 'admin') {
+      var old = await caches.keys();
+      for (var i = 0; i < old.length; i++) {
+        if (old[i].indexOf('fd-admin-') !== 0 || old[i] === CACHE) continue;
+        var hit = await (await caches.open(old[i])).match(SHELL);
+        if (hit && (await hit.text()).indexOf('data-sec="2"') < 0) self.__fdLegacy = true;
+      }
+    }
     var res = await fetch(SHELL, { cache: 'reload', credentials: 'same-origin' });
     if (!res.ok) throw new Error('shell ' + res.status);
+    // signed out: the server sent the sign-in page. Save nothing (pages then come fresh from the server).
+    if (res.headers.get('X-FD-Signin')) { if (!self.registration.active || self.__fdLegacy) self.skipWaiting(); return; }
     var html = await res.clone().text();
     await c.put(SHELL, res);
     var urls = {};
@@ -23,7 +35,7 @@ self.addEventListener('install', function (e) {
       return fetch(u, { cache: 'reload' }).then(function (r) { if (r.ok) return c.put(u, r); }).catch(function () {});
     }));
     // the very first install has nothing to replace, so it can start at once; later ones wait for Update
-    if (!self.registration.active) self.skipWaiting();
+    if (!self.registration.active || self.__fdLegacy) self.skipWaiting();
   })());
 });
 
@@ -32,6 +44,7 @@ self.addEventListener('activate', function (e) {
     var keys = await caches.keys();
     await Promise.all(keys.filter(function (k) { return k.indexOf('fd-' + APP + '-') === 0 && k !== CACHE; }).map(function (k) { return caches.delete(k); }));
     await self.clients.claim();
+    if (self.__fdLegacy) { self.__fdLegacy = false; var wins = await self.clients.matchAll({ type: 'window' }); wins.forEach(function (w) { try { w.navigate(w.url); } catch (_) {} }); }
   })());
 });
 
