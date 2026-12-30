@@ -69,7 +69,7 @@ const sha = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
 function safeEq(a, b) { const x = Buffer.from(String(a || '')); const y = Buffer.from(String(b || '')); return x.length === y.length && x.length > 0 && crypto.timingSafeEqual(x, y); }
 function kdf(secret, salt) { return crypto.scryptSync(String(secret), salt, 32); }
 
-function emptyL() { return { v: 1, leads: [], lists: [], inboxes: [], campaigns: [], enrollments: [], sent: [], replies: [], actions: [], jobs: [], activity: [], access: {}, aiKey: null, lock: { fails: 0, until: 0 }, engine: {}, origin: '', brand: {}, scout: { runs: [], keys: {} } }; }
+function emptyL() { return { v: 1, leads: [], lists: [], inboxes: [], campaigns: [], enrollments: [], sent: [], replies: [], actions: [], jobs: [], activity: [], access: {}, aiKey: null, lock: { fails: 0, until: 0 }, engine: {}, origin: '', brand: {}, scout: { runs: [], keys: {} }, audience: { icp: {}, fields: [], segments: [] }, myLock: null }; }
 function normL(x) {
   x = x && typeof x === 'object' && !Array.isArray(x) ? x : {};
   const e = emptyL();
@@ -81,6 +81,7 @@ function normL(x) {
   if (!x.scout || typeof x.scout !== 'object') x.scout = { runs: [], keys: {} };
   if (!Array.isArray(x.scout.runs)) x.scout.runs = [];
   if (!x.scout.keys || typeof x.scout.keys !== 'object') x.scout.keys = {};
+  if (!x.audience || typeof x.audience !== 'object' || Array.isArray(x.audience)) x.audience = { icp: {}, fields: [], segments: [] };
   return x;
 }
 const EMPTY = Object.freeze(emptyL());
@@ -153,6 +154,7 @@ function mergeValue(key, ctx) {
     if (jm[3] === 'sent_day') return weekdayName(e.sent_at);
     return e.sent_at ? new Date(e.sent_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' }) : '';
   }
+  const fx = ctx.fields; if (fx && Object.prototype.hasOwnProperty.call(fx, k)) { const v = (lead.custom || {})[k]; return v != null && String(v).trim() ? String(v) : String(fx[k] || ''); }
   return null; // unknown field
 }
 function render(tpl, ctx) {
@@ -330,28 +332,13 @@ function buildMail({ ib, to, toName, subject, text, html, inReplyTo, references,
   return { raw: head.join('\r\n') + '\r\n\r\n' + body, messageId };
 }
 
-// ---------- email check (free: syntax, domain, mail server, throwaway and role addresses) ----------
+// ---------- email check (Task 62): our own Leadash-style checker, see fd-verify.js ----------
 async function withTimeout(p, ms) { let t; try { return await Promise.race([p, new Promise((_, j) => { t = setTimeout(() => j(new Error('timeout')), ms); })]); } finally { clearTimeout(t); } }
-async function verifyEmail(email, cache) {
-  const e = lc(email);
-  if (!isEmail(e)) return { status: 'failed', score: 0, reason: 'Not a valid email address' };
-  const domain = e.split('@')[1];
-  if (DISPOSABLE.has(domain)) return { status: 'failed', score: 10, reason: 'Throwaway email service' };
-  let mx = cache && cache.get(domain);
-  if (mx === undefined) {
-    mx = 'none';
-    try { const r = await withTimeout(dns.resolveMx(domain), 6000); if (r && r.length) mx = 'mx'; } catch (err) {
-      if (/timeout|ETIMEOUT|ECONNREFUSED|ESERVFAIL/i.test(String(err.code || err.message))) mx = 'unknown';
-      else { try { const a = await withTimeout(dns.resolve4(domain), 4000); if (a && a.length) mx = 'a'; } catch (_) {} }
-    }
-    if (cache) cache.set(domain, mx);
-  }
-  if (mx === 'none') return { status: 'failed', score: 5, reason: 'This domain cannot receive email' };
-  if (mx === 'unknown') return { status: 'unknown', score: 50, reason: 'The domain could not be checked right now' };
-  if (mx === 'a') return { status: 'unknown', score: 40, reason: 'No mail server listed for this domain' };
-  if (ROLE.test(e)) return { status: 'unknown', score: 60, reason: 'Shared role address (info@, sales@...)' };
-  return { status: 'verified', score: 90, reason: 'Domain accepts email' };
-}
+const VER = require('./fd-verify.js');
+// verdicts: safe 95, catch_all 55, risky 40, invalid 5, dangerous / disposable / unknown 0
+async function verifyEmail(email, cache, opts) { return VER.verify(email, Object.assign({ cache: cache || new Map() }, opts || {})); }
+const vStatus = (l) => { const v = l && l.verification; return v ? VER.normalize(v).status : 'unchecked'; };
+const VEXP = { verified: ['safe'], valid: ['safe'], failed: ['invalid', 'dangerous', 'disposable'], bad: ['invalid', 'dangerous', 'disposable'], good: ['safe', 'catch_all'], ok: ['safe', 'catch_all'], sendable: ['safe', 'catch_all', 'risky'], checked: ['safe', 'catch_all', 'risky', 'invalid', 'dangerous', 'disposable', 'unknown'] };
 
 module.exports = function fdLeads(app, d) {
   const { readStore, mutateStore, wrap, isAdmin, push, SESSION_SECRET } = d;
@@ -391,9 +378,13 @@ module.exports = function fdLeads(app, d) {
     }
     if (isAdmin(req)) return { kind: 'admin', id: 'admin', name: 'Admin', locked: !unlocked(req), space: 'admin', owner: 'admin', view: viewOf(req) };
     const cw = app.locals.fdCurrentWorker;
-    if (cw) { const { s, w } = await cw(req); if (w && w.status === 'active') return { kind: 'worker', id: w.id, name: w.name, denied: !GA(s).access[w.id], space: w.id, owner: w.id }; }
+    if (cw) { const { s, w } = await cw(req); if (w && w.status === 'active') { const L = (rawSpace(s, w.id) || {}).myLock; return { kind: 'worker', id: w.id, name: w.name, denied: !GA(s).access[w.id], space: w.id, owner: w.id, locked: !!(L && L.hash) && !wUnlocked(req, w.id, L.hash) }; } }
     return null;
   }
+  const wSig = (wid, exp, hash) => hm('fdlw:' + wid + ':' + exp + ':' + String(hash).slice(0, 16));
+  const wUnlocked = (req, wid, hash) => { const [id, exp, sig] = String(cookies(req).fd_fdlw || '').split('.'); return id === wid && !!exp && Number(exp) > Date.now() && safeEq(sig, wSig(wid, exp, hash)); };
+  const wLockHash = (wid, code) => kdf(String(code), 'fd-wlock-v1:' + wid).toString('hex');
+  const wCookie = (req, wid, hash) => { const exp = Date.now() + UNLOCK_MS; return `fd_fdlw=${wid}.${exp}.${wSig(wid, exp, hash)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${UNLOCK_MS / 1000}${req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`; };
   // the admin (or the admin's AI) looking at a worker's own Leads System
   function viewOf(req) { const v = String(req.headers['x-fdl-space'] || (req.query && req.query.space) || '').trim(); return v && v !== 'admin' ? v.slice(0, 80) : ''; }
   // opt: admin (admin only), human (not the AI)
@@ -403,7 +394,7 @@ module.exports = function fdLeads(app, d) {
       let u = await who(req);
       if (!u) return res.status(401).json({ error: 'Please sign in.' });
       if (u.bad) return res.status(u.code).json({ error: u.bad });
-      if (u.kind === 'admin' && u.locked) return res.status(423).json({ error: 'Type your 6-digit code to open the Leads System.', locked: true });
+      if ((u.kind === 'admin' || u.kind === 'worker') && u.locked) return res.status(423).json({ error: 'Type your 6-digit code to open the Leads System.', locked: true });
       if (u.kind === 'worker' && u.denied) return res.status(403).json({ error: 'The admin has not given you access to the Leads System.', denied: true });
       if (opt.admin && u.kind !== 'admin') return res.status(403).json({ error: 'Only the admin can do this.' });
       if (opt.human && u.kind === 'ai') return res.status(403).json({ error: 'Your AI cannot do this. Ask the owner to do it in the Leads System.' });
@@ -433,7 +424,7 @@ module.exports = function fdLeads(app, d) {
       id: l.id, first_name: l.first_name, last_name: l.last_name, email: l.email, company: l.company, title: l.title, status: l.status, current_step: l.current_step || 0,
       last_email_sent_at: l.last_email_sent_at || null, stopped_reason: l.stopped_reason || null, created_at: l.created_at, updated_at: l.updated_at,
       assigned_campaign_id: en ? en.campaign_id : null, assigned_campaign: c ? c.name : '', assigned_inbox_id: en ? en.inbox_id : null, assigned_inbox: ib ? ib.email_address : '',
-      list_ids: l.list_ids || [], verification: l.verification || null, custom_fields: Object.assign({}, l.custom || {})
+      list_ids: l.list_ids || [], verification: l.verification ? VER.normalize(l.verification) : null, verification_status: vStatus(l), verification_score: l.verification ? VER.normalize(l.verification).score : null, verified_at: l.verification ? l.verification.checked_at || null : null, verification_detail: l.verification ? VER.normalize(l.verification).reason || '' : '', custom_fields: Object.assign({}, l.custom || {})
     };
     if (full) {
       v.enrollments = F.enrollments.filter((e) => e.lead_id === l.id).map((e) => ({ id: e.id, campaign_id: e.campaign_id, campaign: (F.campaigns.find((x) => x.id === e.campaign_id) || {}).name || '(deleted)', inbox: (F.inboxes.find((x) => x.id === e.inbox_id) || {}).email_address || '', status: e.status, current_step: e.current_step || 0, enrolled_at: e.enrolled_at, last_step_sent_at: e.last_step_sent_at, next_send_at: e.next_send_at, stopped_reason: e.stopped_reason || null, history: e.history || [] }));
@@ -501,6 +492,7 @@ module.exports = function fdLeads(app, d) {
     return { id: uid(), first_name: str(b.first_name, 80), last_name: str(b.last_name, 80), email: lc(b.email).slice(0, 200), company: str(b.company, 160), title: str(b.title || b.role, 160), status: 'new', current_step: 0, last_email_sent_at: null, stopped_reason: null, list_ids: [], custom: cleanCustom(b.custom_fields || b.custom, {}), verification: null, created_at: t, updated_at: t, created_by: u ? u.name : '' };
   }
   function filterLeads(F, q) {
+    if (q.segment) { const sg = ((F.audience || {}).segments || []).find((x) => x.id === q.segment); if (!sg) return []; const inSeg = new Set(filterLeads(F, sg.filters || {}).map((l) => l.id)); return filterLeads(F, Object.assign({}, q, { segment: '' })).filter((l) => inSeg.has(l.id)); }
     let L = F.leads;
     const term = lc(q.q || q.search || '');
     if (term) L = L.filter((l) => [l.first_name, l.last_name, l.email, l.company, l.title].some((v) => lc(v).includes(term)) || lc([l.first_name, l.last_name].join(' ')).includes(term));
@@ -508,7 +500,10 @@ module.exports = function fdLeads(app, d) {
     if (q.list || q.list_id) { const id = q.list || q.list_id; L = id === 'none' ? L.filter((l) => !(l.list_ids || []).length) : L.filter((l) => (l.list_ids || []).includes(id)); }
     if (q.campaign || q.campaign_id) { const id = q.campaign || q.campaign_id; const set = new Set(F.enrollments.filter((e) => e.campaign_id === id).map((e) => e.lead_id)); L = L.filter((l) => set.has(l.id)); }
     if (q.inbox || q.inbox_id) { const id = q.inbox || q.inbox_id; const set = new Set(F.enrollments.filter((e) => e.inbox_id === id).map((e) => e.lead_id)); L = L.filter((l) => set.has(l.id)); }
-    if (q.verify) L = L.filter((l) => (l.verification ? l.verification.status : 'unchecked') === q.verify);
+    if (q.verify || q.verification_status) { const want = new Set(); String(q.verify || q.verification_status).split(',').forEach((x) => { x = x.trim(); (VEXP[x] || [x]).forEach((y) => want.add(y)); }); L = L.filter((l) => want.has(vStatus(l))); }
+    if (q.location) { const t = lc(q.location); L = L.filter((l) => { const c = l.custom || {}; return lc([c.location, c.city, c.country, c.state].join(' ')).includes(t); }); }
+    if (q.field) { const k = slug(q.field); const v = lc(q.value == null ? '*' : q.value); L = L.filter((l) => { const x = lc((l.custom || {})[k]); return v === '*' || v === '' ? !!x : x.includes(v); }); }
+    if (q.personalized === 'yes' || q.personalized === 'no') { const y = q.personalized === 'yes'; L = L.filter((l) => !!String((l.custom || {}).first_line || '').trim() === y); }
     return L;
   }
   app.get([B + '/leads', B + '/leads/search'], gate(async (req, res) => {
@@ -654,51 +649,105 @@ module.exports = function fdLeads(app, d) {
   app.post(B + '/leads/:id/verify', gate(async (req, res, u) => {
     const s = await readStore(); const l = G(s).leads.find((x) => x.id === req.params.id);
     if (!l) return bad(res, 'Lead not found.', 404);
-    const v = Object.assign(await verifyEmail(l.email, new Map()), { checked_at: iso(), source: 'manual' });
+    const v = stamp(await withTimeout(verifyEmail(l.email, new Map(), verifyOpts(G(s))), 45000).catch(() => timeoutResult()), 'manual');
     await mutateStore((st) => { const x = W(st).leads.find((y) => y.id === l.id); if (x) x.verification = v; });
     res.json({ ok: true, verification: v });
   }));
   app.post(B + '/leads/verify', gate(async (req, res, u) => { // many leads: becomes a job
-    const ids = Array.isArray((req.body || {}).lead_ids) ? req.body.lead_ids : [];
-    const job = await newJob(ids, u, 'selected leads'); keepAlive(runJobs(Date.now() + 9000).catch(() => 0));
-    res.json({ ok: true, job_id: job.id, job });
+    const b = req.body || {}; let ids = Array.isArray(b.lead_ids) ? b.lead_ids : [];
+    if (!ids.length && (b.all || b.filter || b.segment_id || b.list_id)) { const s = await readStore(); const F = G(s); const q = Object.assign({}, b.filter && typeof b.filter === 'object' ? b.filter : {}); if (b.segment_id) q.segment = String(b.segment_id); if (b.list_id) q.list = String(b.list_id); ids = filterLeads(F, q).map((l) => l.id); }
+    if (!ids.length) return bad(res, 'Pick some leads to check first.');
+    const job = await newJob(ids, u, str(b.label, 80) || (b.all ? 'all leads' : 'selected leads'), !!b.reverify); kickJobs();
+    res.json({ ok: true, job_id: job.id, job: jobView(job) });
   }));
 
   // ---------- verification jobs ----------
-  async function newJob(ids, u, label) {
+  const ZERO = () => ({ safe: 0, catch_all: 0, risky: 0, invalid: 0, dangerous: 0, disposable: 0, unknown: 0 });
+  const stamp = (r, source) => Object.assign({}, r, { checked_at: iso(), source: source || 'check' });
+  const timeoutResult = () => ({ status: 'unknown', verdict: 'unknown', score: 0, reason: 'Their mail server took too long to answer', detail: 'Their mail server took too long to answer', method: 'smtp' });
+  // the checker's sender: this Leads System's own inbox (some mail servers refuse made-up senders), and the site's name
+  function verifyOpts(F) {
+    const ib = (F.inboxes || []).find((x) => x.can_send_campaigns && isEmail(x.email_address)) || (F.inboxes || []).find((x) => isEmail(x.email_address));
+    let host = ''; try { host = new URL(baseUrl(F)).hostname; } catch (_) {}
+    const hk = F.scout && F.scout.keys && F.scout.keys.hunter ? dec(F.scout.keys.hunter) : (curSpace() === 'admin' ? (process.env.HUNTER_API_KEY || '').trim() : '');
+    return { from: ib ? ib.email_address : '', helo: host && /\./.test(host) ? host : 'first-digitals.vercel.app', hunterKey: hk };
+  }
+  function jobView(j) { const o = Object.assign({}, j); delete o.lead_ids; o.processed = j.done || 0; o.counts = Object.assign(ZERO(), j.results || {}); o.completed_at = j.finished_at || null; o.error = j.error || null; o.percent = j.total ? Math.round(100 * (j.done || 0) / j.total) : 100; return o; }
+  // a lead checked in the last 30 days (with a real answer) is not checked again unless reverify
+  const freshCheck = (l) => { const v = l && l.verification; if (!v || !VER.VERDICTS.includes(v.status) || v.status === 'unknown') return false; return Date.now() - Date.parse(v.checked_at || 0) < 30 * DAY; };
+  async function newJob(ids, u, label, reverify) {
     let job = null;
     await mutateStore((st) => {
-      const F = W(st); const set = new Set(F.leads.map((l) => l.id)); const list = [...new Set(ids)].filter((id) => set.has(id));
-      job = { id: uid(), label: str(label, 80), lead_ids: list, done: 0, total: list.length, status: list.length ? 'running' : 'done', results: { verified: 0, failed: 0, unknown: 0 }, created_at: iso(), finished_at: list.length ? null : iso(), by: u ? u.name : '' };
+      const F = W(st); const byId = new Map(F.leads.map((l) => [l.id, l]));
+      let list = [...new Set(ids)].filter((id) => byId.has(id)); const asked = list.length;
+      if (!reverify) list = list.filter((id) => !freshCheck(byId.get(id)));
+      job = { id: uid(), label: str(label, 80), lead_ids: list, done: 0, total: list.length, skipped_recent: asked - list.length, reverify: !!reverify, status: list.length ? 'running' : 'done', results: ZERO(), created_at: iso(), finished_at: list.length ? null : iso(), by: u ? u.name : '' };
       F.jobs.push(job); if (F.jobs.length > CAP.jobs) F.jobs = F.jobs.slice(-CAP.jobs);
+      act(F, u, `started an email check of ${list.length} lead${list.length === 1 ? '' : 's'}${asked - list.length ? ` (${asked - list.length} checked recently, skipped)` : ''}`);
     });
     return job;
   }
-  let jobBusy = false;
+  const jobBusy = new Map(); // space -> started (one runner per space; a stale one is ignored after 90 s)
+  const kickJobs = () => keepAlive(runJobs(Date.now() + 25000).catch(() => 0));
   async function runJobs(deadline) {
-    if (jobBusy) return; jobBusy = true;
+    const sp = curSpace(); const me = Date.now();
+    if ((jobBusy.get(sp) || 0) > Date.now() - 90000) return; jobBusy.set(sp, me);
     try {
-      const cache = new Map();
+      const cache = new Map(); let opts = null;
       for (;;) {
-        if (Date.now() > deadline - 1500) return;
+        if (Date.now() > deadline - 4000) return;
         const s = await readStore(); const F = G(s); const job = F.jobs.find((j) => j.status === 'running'); if (!job) return;
-        const chunk = job.lead_ids.slice(job.done, job.done + 15);
+        if (!opts) opts = verifyOpts(F);
+        const chunk = job.lead_ids.slice(job.done, job.done + 5); // about 5 at a time
         const leads = chunk.map((id) => F.leads.find((l) => l.id === id));
-        const res = await Promise.all(leads.map((l) => (l ? verifyEmail(l.email, cache).catch(() => ({ status: 'unknown', score: 50, reason: 'Could not check' })) : null)));
+        const left = Math.max(6000, Math.min(30000, deadline - Date.now()));
+        const res = await Promise.all(leads.map((l) => (l ? withTimeout(verifyEmail(l.email, cache, opts), left).catch(() => timeoutResult()) : null)));
         await mutateStore((st) => {
-          const X = W(st); const j = X.jobs.find((y) => y.id === job.id); if (!j || j.status !== 'running') return;
-          chunk.forEach((id, i) => { const r = res[i]; if (!r) return; const l = X.leads.find((y) => y.id === id); if (l) l.verification = Object.assign({}, r, { checked_at: iso(), source: 'api_verify' }); j.results[r.status] = (j.results[r.status] || 0) + 1; });
+          const X = W(st); const j = X.jobs.find((y) => y.id === job.id); if (!j || j.status !== 'running' || j.done !== job.done) return; // stopped, or another runner moved it
+          if (!j.results || j.results.verified != null) j.results = Object.assign(ZERO(), {});
+          chunk.forEach((id, i) => { const r = res[i]; if (!r) return; const l = X.leads.find((y) => y.id === id); if (l) l.verification = stamp(r, 'job'); j.results[r.status] = (j.results[r.status] || 0) + 1; });
           j.done = Math.min(j.total, j.done + chunk.length);
-          if (j.done >= j.total) { j.status = 'done'; j.finished_at = iso(); }
+          if (j.done >= j.total) { j.status = 'done'; j.finished_at = iso(); const c = j.results; act(X, null, `email check done: ${c.safe} safe, ${c.catch_all} catch-all, ${c.risky} risky, ${c.invalid} invalid, ${c.unknown} unknown`); }
         });
       }
-    } finally { jobBusy = false; }
+    } finally { if (jobBusy.get(sp) === me) jobBusy.delete(sp); }
   }
   app.get(B + '/verifications/:job_id', gate(async (req, res) => {
     const s = await readStore(); const j = G(s).jobs.find((x) => x.id === req.params.job_id);
     if (!j) return bad(res, 'Job not found.', 404);
-    if (j.status === 'running') keepAlive(runJobs(Date.now() + 8000).catch(() => 0));
-    const o = Object.assign({}, j); delete o.lead_ids; res.json({ job: o });
+    if (j.status === 'running') kickJobs();
+    res.json({ job: jobView(j) });
+  }));
+  app.get(B + '/verifications', gate(async (req, res) => { const s = await readStore(); const F = G(s); if (F.jobs.some((j) => j.status === 'running')) kickJobs(); res.json({ jobs: F.jobs.slice().reverse().slice(0, 20).map(jobView) }); }));
+  app.post(B + '/verifications/:job_id/stop', gate(async (req, res, u) => {
+    let out = null; await mutateStore((st) => { const F = W(st); const j = F.jobs.find((x) => x.id === req.params.job_id); if (!j) return; if (j.status === 'running') { j.status = 'stopped'; j.finished_at = iso(); act(F, u, `stopped an email check at ${j.done} of ${j.total}`); } out = jobView(j); });
+    if (!out) return bad(res, 'Job not found.', 404); res.json({ ok: true, job: out });
+  }));
+  // check one address (saved on the lead if it is one of yours)
+  app.post(B + '/verify/email', gate(async (req, res) => {
+    const b = req.body || {}; const e = lc(b.email); if (!e) return bad(res, 'Type an email address.');
+    const s = await readStore(); const F = G(s);
+    const v = stamp(await withTimeout(verifyEmail(e, new Map(), verifyOpts(F)), 45000).catch(() => timeoutResult()), 'single');
+    const l = F.leads.find((x) => x.email === e); const save = !!l && b.save !== false;
+    if (save) await mutateStore((st) => { const x = W(st).leads.find((y) => y.id === l.id); if (x) x.verification = v; });
+    res.json({ ok: true, email: e, verdict: v.status, score: v.score, detail: v.detail, result: v, lead_id: l ? l.id : null, saved: save });
+  }));
+  // check a few pasted addresses straight away (up to 20; more: import them and check the list)
+  app.post(B + '/verify/emails', gate(async (req, res) => {
+    const b = req.body || {}; const raw = Array.isArray(b.emails) ? b.emails.join('\n') : String(b.emails || b.text || '');
+    const list = [...new Set((raw.match(/[^\s,;<>"']+@[^\s,;<>"']+/g) || []).map(lc))];
+    if (!list.length) return bad(res, 'Paste some email addresses.');
+    if (list.length > 20) return bad(res, `That is ${list.length} addresses. Up to 20 are checked here; import more as leads and check them as a list.`);
+    const s = await readStore(); const F = G(s); const opts = verifyOpts(F); const cache = new Map(); const out = [];
+    for (let i = 0; i < list.length; i += 5) { const part = await Promise.all(list.slice(i, i + 5).map((e) => withTimeout(verifyEmail(e, cache, opts), 40000).catch(() => timeoutResult()).then((r) => ({ email: e, verdict: r.status, score: r.score, detail: r.detail || r.reason })))); out.push(...part); }
+    const byEmail = new Map(out.map((x) => [x.email, x]));
+    await mutateStore((st) => { W(st).leads.forEach((l) => { const r = byEmail.get(l.email); if (r) l.verification = stamp({ status: r.verdict, verdict: r.verdict, score: r.score, reason: r.detail, detail: r.detail }, 'single'); }); });
+    res.json({ ok: true, results: out });
+  }));
+  app.get(B + '/verify/status', gate(async (req, res) => {
+    const s = await readStore(); const F = G(s); const o = verifyOpts(F); const smtp = await VER.canSmtp();
+    res.json({ smtp, method: smtp ? 'mailbox' : o.hunterKey ? 'hunter' : 'domain', sender: o.from || '', helo: o.helo, hunter: !!o.hunterKey, scores: VER.SCORES,
+      note: smtp ? 'Full mailbox check: we ask each mail server if the address exists, without sending an email.' : o.hunterKey ? 'This server cannot reach mail servers directly, so mailbox checks go through your Hunter.io key.' : 'This server cannot reach mail servers directly (port 25 is closed here), so only the domain is checked and most results show as unknown. Add a Hunter.io key in Settings for full mailbox checks.' });
   }));
 
   // which fields exist (for the merge-field helper)
@@ -738,8 +787,8 @@ module.exports = function fdLeads(app, d) {
   app.post(B + '/lists/:id/verify', gate(async (req, res, u) => {
     const s = await readStore(); const F = G(s); const l = F.lists.find((x) => x.id === req.params.id); if (!l) return bad(res, 'List not found.', 404);
     const ids = F.leads.filter((x) => (x.list_ids || []).includes(l.id)).map((x) => x.id);
-    const job = await newJob(ids, u, l.name); keepAlive(runJobs(Date.now() + 9000).catch(() => 0));
-    const o = Object.assign({}, job); delete o.lead_ids; res.json({ ok: true, job_id: job.id, job: o });
+    const job = await newJob(ids, u, l.name, !!(req.body || {}).reverify); kickJobs();
+    res.json({ ok: true, job_id: job.id, job: jobView(job) });
   }));
 
   // ---------- inboxes ----------
@@ -859,6 +908,8 @@ module.exports = function fdLeads(app, d) {
     if (b.channel != null) c.channel = 'email';
     if (b.sequence_mode != null) c.sequence_mode = b.sequence_mode === 'flow' ? 'flow' : 'linear';
     if (Array.isArray(b.list_ids)) c.list_ids = b.list_ids.filter((id) => F.lists.some((x) => x.id === id));
+    if (b.segment_id != null) c.segment_id = ((F.audience || {}).segments || []).some((x) => x.id === b.segment_id) ? String(b.segment_id) : '';
+    if (b.verify_rule != null) c.verify_rule = ['any', 'not_bad', 'safe_catch', 'safe'].includes(b.verify_rule) ? b.verify_rule : 'not_bad';
     if (Array.isArray(b.inbox_ids)) c.inbox_ids = [...new Set(b.inbox_ids)].filter((id) => F.inboxes.some((x) => x.id === id));
     if (b.timezone != null && validTz(b.timezone)) c.timezone = String(b.timezone);
     if (b.daily_cap != null) c.daily_cap = clamp(b.daily_cap, 1, 5000, 30);
@@ -910,17 +961,17 @@ module.exports = function fdLeads(app, d) {
     const leads = new Map(F.leads.map((l) => [l.id, l]));
     emails.forEach((st, i) => {
       const used = fieldsUsed(st.subject + ' ' + st.body + ' ' + (st.subject_b || '') + ' ' + (st.body_b || '')).filter((f) => !f.fallback);
-      const unknown = [...new Set(used.filter((f) => mergeValue(f.key, { lead: {}, inbox: {} }) == null).map((f) => f.key))];
+      const fm = AUD.fieldMap(F); const unknown = [...new Set(used.filter((f) => mergeValue(f.key, { lead: {}, inbox: {}, fields: fm }) == null).map((f) => f.key))];
       if (unknown.length) w.push({ level: 'error', code: 'unknown_field', step: st.step_number, text: `Email ${i + 1} uses ${unknown.map((k) => '{{' + k + '}}').join(', ')}, which is not a field. Custom fields are written {{custom:name}}.` });
       const left = badLeftover(String(st.subject || '').replace(/\{\{[^}]*\}\}/g, '') + '\n' + String(st.body || '').replace(/\{\{[^}]*\}\}/g, ''));
       if (left) w.push({ level: 'error', code: 'placeholder', step: st.step_number, text: `Email ${i + 1}: ${left}. Replace it with real words or a {{field}}.` });
-      const keys = [...new Set(used.map((f) => f.key).filter((k) => /^custom:|^(first_name|last_name|company|title)$/.test(k)))];
+      const keys = [...new Set(used.map((f) => f.key).filter((k) => /^custom:|^(first_name|last_name|company|title)$/.test(k) || (Object.prototype.hasOwnProperty.call(fm, k) && !fm[k])))];
       if (!keys.length) return;
-      const miss = en.filter((e) => { const l = leads.get(e.lead_id); return l && keys.some((k) => !String(mergeValue(k, { lead: l, inbox: {} }) || '').trim()); }).length;
+      const miss = en.filter((e) => { const l = leads.get(e.lead_id); return l && keys.some((k) => !String(mergeValue(k, { lead: l, inbox: {}, fields: fm }) || '').trim()); }).length;
       if (miss) w.push({ level: 'warn', code: 'missing_fields', step: st.step_number, count: miss, text: `${miss} lead${miss === 1 ? ' is' : 's are'} missing ${keys.map((k) => '{{' + k + '}}').join(' or ')} for email ${i + 1}. ${st.if_missing === 'send' ? 'They get it with those parts blank.' : st.if_missing === 'stop' ? 'Their sequence stops there.' : 'That email is skipped for them.'}` });
       if (i > 0 && !str(st.subject)) w.push({ level: 'info', code: 'thread', step: st.step_number, text: `Email ${i + 1} has no subject, so it goes as a reply in the same thread ("Re: ...").` });
     });
-    const unv = en.filter((e) => { const l = leads.get(e.lead_id); return l && l.verification && l.verification.status === 'failed'; }).length;
+    const unv = en.filter((e) => { const l = leads.get(e.lead_id); return l && VER.BAD.has(vStatus(l)); }).length;
     if (unv) w.push({ level: 'warn', code: 'failed_verify', count: unv, text: `${unv} enrolled lead${unv === 1 ? ' has an email that' : 's have emails that'} failed the check and may bounce.` });
     if (c.track_opens && c.text_only) w.push({ level: 'info', code: 'opens', text: 'Opens cannot be counted on plain-text emails. Turn off "plain text only" to count opens.' });
     return w;
@@ -933,12 +984,17 @@ module.exports = function fdLeads(app, d) {
       const ibs = (c.inbox_ids || []).filter((id) => F.inboxes.some((x) => x.id === id));
       if (!ibs.length) { err = 'Pick an inbox for this campaign first.'; return; }
       let ids;
-      if (Array.isArray(b.lead_ids) && b.lead_ids.length) ids = b.lead_ids;
+      const segId = b.segment_id || (!(Array.isArray(b.lead_ids) && b.lead_ids.length) && !(Array.isArray(b.list_ids) && b.list_ids.length) ? c.segment_id || '' : '');
+      if (segId) { if (!((F.audience || {}).segments || []).some((x) => x.id === segId)) { err = 'That saved audience was not found.'; return; } ids = filterLeads(F, { segment: segId }).map((l) => l.id); }
+      else if (Array.isArray(b.lead_ids) && b.lead_ids.length) ids = b.lead_ids;
       else { const lists = Array.isArray(b.list_ids) && b.list_ids.length ? b.list_ids : c.list_ids || []; if (!lists.length) { err = 'Pick a list or some leads to enroll.'; return; } ids = F.leads.filter((l) => (l.list_ids || []).some((x) => lists.includes(x))).map((l) => l.id); }
-      const r = { enrolled: 0, skipped: { already_in_campaign: 0, active_in_other_campaign: 0, bounced: 0, unsubscribed: 0, failed_check: 0, not_found: 0, paused: 0 } };
+      const r = { enrolled: 0, skipped: { already_in_campaign: 0, active_in_other_campaign: 0, bounced: 0, unsubscribed: 0, failed_check: 0, not_verified: 0, not_found: 0, paused: 0 } };
       const load = {}; ibs.forEach((id) => { load[id] = F.enrollments.filter((e) => e.campaign_id === c.id && e.inbox_id === id).length; });
       const byId = new Map(F.leads.map((l) => [l.id, l]));
-      const skipFailed = b.skip_failed_verification !== false;
+      const RULES = ['any', 'not_bad', 'safe_catch', 'safe'];
+      const rule = RULES.includes(b.verify_rule) ? b.verify_rule : RULES.includes(c.verify_rule) && b.skip_failed_verification == null ? c.verify_rule : (b.skip_failed_verification === false ? 'any' : 'not_bad');
+      const okV = (l) => { const v = vStatus(l); if (rule === 'any') return true; if (rule === 'not_bad') return !VER.BAD.has(v); if (rule === 'safe') return v === 'safe'; return v === 'safe' || v === 'catch_all'; };
+      r.verify_rule = rule;
       const mode = b.inbox_assignment === 'random' ? 'random' : 'round_robin';
       [...new Set(ids)].forEach((id) => {
         const l = byId.get(id); if (!l) { r.skipped.not_found++; return; }
@@ -947,7 +1003,7 @@ module.exports = function fdLeads(app, d) {
         if (l.status === 'bounced') { r.skipped.bounced++; return; }
         if (l.status === 'unsubscribed') { r.skipped.unsubscribed++; return; }
         if (l.status === 'paused') { r.skipped.paused++; return; }
-        if (skipFailed && l.verification && l.verification.status === 'failed') { r.skipped.failed_check++; return; }
+        if (!okV(l)) { if (VER.BAD.has(vStatus(l))) r.skipped.failed_check++; else r.skipped.not_verified++; return; }
         // one lead = one inbox, for every step of this campaign
         const ib = mode === 'random' ? pick(ibs) : ibs.slice().sort((a, b2) => load[a] - load[b2])[0];
         load[ib]++;
@@ -1036,7 +1092,7 @@ module.exports = function fdLeads(app, d) {
     const ib = F.inboxes.find((x) => x.id === ((c && c.inbox_ids[0]) || b.inbox_id)) || F.inboxes[0] || { display_name: 'You', email_address: 'you@example.com' };
     let firstSubj = ''; const hist = [];
     const out = steps.filter((x) => x.type === 'email').map((x, i) => {
-      const subj = render(x.subject, { lead, inbox: ib, history: hist, unsub: baseUrl(F) + '/fdl/u/preview' }); const body = render(x.body, { lead, inbox: ib, history: hist, unsub: baseUrl(F) + '/fdl/u/preview' });
+      const fm = AUD.fieldMap(F); const subj = render(x.subject, { lead, inbox: ib, history: hist, unsub: baseUrl(F) + '/fdl/u/preview', fields: fm }); const body = render(x.body, { lead, inbox: ib, history: hist, unsub: baseUrl(F) + '/fdl/u/preview', fields: fm });
       let subject = subj.text; if (!subject && i > 0 && firstSubj) subject = 'Re: ' + firstSubj.replace(/^re:\s*/i, ''); if (i === 0) firstSubj = subject;
       hist.push({ subject, body: body.text, sent_at: iso() });
       const look = composeLook(F, Object.assign({}, c || {}, b.design != null ? { design: b.design } : {}), ib, previewOwn, body.text);
@@ -1159,11 +1215,23 @@ module.exports = function fdLeads(app, d) {
     let view = null;
     if (u.view && u.owner === 'admin') { const w = ((s.team && s.team.workers) || []).find((x) => x.id === u.view); if (w) view = { id: w.id, name: w.name, avatar: w.avatar || '' }; }
     const acc = u.kind === 'worker' ? F.access[u.id] || {} : {};
-    res.json({ kind: u.kind, name: u.name, locked: !!u.locked, denied: !!u.denied, lock_wait: F.lock.until > Date.now() ? Math.ceil((F.lock.until - Date.now()) / 60000) : 0, settings: u.kind === 'admin' || u.kind === 'worker', admin: u.kind === 'admin', space: u.space || 'admin', owner_name: u.ownerName || u.name, view, own_image: u.kind === 'worker' ? !!acc.own_image : true });
+    res.json({ kind: u.kind, name: u.name, locked: !!u.locked, denied: !!u.denied, lock_wait: (() => { const lk = u.kind === 'worker' ? ((rawSpace(s, u.id) || {}).myLock || {}) : F.lock; return (lk.until || 0) > Date.now() ? Math.ceil((lk.until - Date.now()) / 60000) : 0; })(), own_lock: u.kind === 'worker' ? !!((rawSpace(s, u.id) || {}).myLock || {}).hash : undefined, settings: u.kind === 'admin' || u.kind === 'worker', admin: u.kind === 'admin', space: u.space || 'admin', owner_name: u.ownerName || u.name, view, own_image: u.kind === 'worker' ? !!acc.own_image : true });
   }));
   app.post(B + '/unlock', wrap(async (req, res) => {
     noStore(res);
-    if (!isAdmin(req)) return res.status(401).json({ error: 'Sign in to the admin first.' });
+    if (!isAdmin(req)) { // a worker opening their own Leads System with their own code
+      const cw = app.locals.fdCurrentWorker; const r = cw ? await cw(req) : {}; const w = r && r.w;
+      if (!w || w.status !== 'active') return res.status(401).json({ error: 'Sign in first.' });
+      const s0 = await readStore(); const L0 = (rawSpace(s0, w.id) || {}).myLock;
+      if (!L0 || !L0.hash) return res.json({ ok: true, no_lock: true });
+      if ((L0.until || 0) > Date.now()) return res.status(429).json({ error: `Too many wrong tries. Try again in ${Math.ceil((L0.until - Date.now()) / 60000)} min.` });
+      const c = String((req.body || {}).code || '').trim(); const good = /^\d{6}$/.test(c) && safeEq(wLockHash(w.id, c), L0.hash);
+      let msg2 = '';
+      await SPACE.run(w.id, () => mutateStore((st) => { const L = W(st).myLock; if (!L) return; if (good) { L.fails = 0; L.until = 0; return; } L.fails = (L.fails || 0) + 1; if (L.fails >= 4) { L.fails = 0; L.until = Date.now() + 15 * 60000; msg2 = 'Wrong code. Locked for 15 minutes.'; } else msg2 = `Wrong code. ${4 - L.fails} ${4 - L.fails === 1 ? 'try' : 'tries'} left.`; }));
+      if (!good) return res.status(403).json({ error: msg2 });
+      res.setHeader('Set-Cookie', wCookie(req, w.id, L0.hash));
+      return res.json({ ok: true });
+    }
     const s = await readStore(); const F = G(s);
     if (F.lock.until > Date.now()) return res.status(429).json({ error: `Too many wrong tries. Try again in ${Math.ceil((F.lock.until - Date.now()) / 60000)} min.` });
     const ok = codeOk((req.body || {}).code);
@@ -1174,11 +1242,26 @@ module.exports = function fdLeads(app, d) {
     res.setHeader('Set-Cookie', `fd_fdl=${exp}.${unlockSig(exp)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${UNLOCK_MS / 1000}${req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`);
     res.json({ ok: true, until: iso(exp) });
   }));
-  app.post(B + '/lock', wrap(async (req, res) => { res.setHeader('Set-Cookie', 'fd_fdl=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0'); res.json({ ok: true }); }));
+  app.post(B + '/lock', wrap(async (req, res) => { res.setHeader('Set-Cookie', ['fd_fdl=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0', 'fd_fdlw=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0']); res.json({ ok: true }); }));
+  // a worker's own optional 6-digit code for their Leads System (the admin's code is separate)
+  app.put(B + '/my-lock', gate(async (req, res, u) => {
+    if (u.kind !== 'worker') return bad(res, 'The admin uses the main Leads System code.', 403);
+    const c = String((req.body || {}).code || '').trim(); if (!/^\d{6}$/.test(c)) return bad(res, 'The code must be 6 digits.');
+    if (/^(\d)\1{5}$/.test(c) || c === '123456' || c === '654321') return bad(res, 'Pick a code that is harder to guess.');
+    const hash = wLockHash(u.id, c);
+    await mutateStore((st) => { const F = W(st); F.myLock = { hash, set_at: iso(), fails: 0, until: 0 }; act(F, u, 'set their own 6-digit code'); });
+    res.setHeader('Set-Cookie', wCookie(req, u.id, hash));
+    res.json({ ok: true, own_lock: true });
+  }, { human: true, mine: true }));
+  app.delete(B + '/my-lock', gate(async (req, res, u) => {
+    if (u.kind !== 'worker') return bad(res, 'Only for workers.', 403);
+    await mutateStore((st) => { const F = W(st); F.myLock = null; act(F, u, 'removed their own code'); });
+    res.json({ ok: true, own_lock: false });
+  }, { human: true, mine: true }));
   const tickKey = () => hm('fdl-tick-v1').slice(0, 32);
   app.get(B + '/settings', gate(async (req, res, u) => {
     const s = await readStore(); const F = G(s); const A = GA(s);
-    const out = { kind: u.kind, ai: F.aiKey ? { has_key: true, last4: F.aiKey.last4, created_at: F.aiKey.created_at, name: F.aiKey.name || 'AI assistant' } : { has_key: false }, api_base: baseUrl(A) + B, mcp_url: baseUrl(A) + B + '/mcp', brand: brandView(F), own_image: canOwnImage(s, u), designs: DESIGNS.list(), research_keys: { apify: !!F.scout.keys.apify, hunter: !!F.scout.keys.hunter }, limits: { leads: maxLeads() } };
+    const out = { kind: u.kind, ai: F.aiKey ? { has_key: true, last4: F.aiKey.last4, created_at: F.aiKey.created_at, name: F.aiKey.name || 'AI assistant' } : { has_key: false }, api_base: baseUrl(A) + B, mcp_url: baseUrl(A) + B + '/mcp', brand: brandView(F), own_image: canOwnImage(s, u), designs: DESIGNS.list(), research_keys: { apify: !!F.scout.keys.apify, hunter: !!F.scout.keys.hunter }, limits: { leads: maxLeads() }, own_lock: u.kind === 'worker' ? !!(F.myLock && F.myLock.hash) : undefined, unlock_hours: UNLOCK_MS / 3600000 };
     if (u.kind === 'admin') {
       out.workers = ((s.team && s.team.workers) || []).filter((w) => w && w.status !== 'gone').map((w) => { const X = view(rawSpace(s, w.id)); const acc = A.access[w.id]; return { id: w.id, name: w.name, email: w.email || '', status: w.status, skills: w.skills || [], avatar: w.avatar || '', allowed: !!acc, own_image: !!(acc && acc.own_image), since: acc ? acc.at : null, stats: spaceStats(X) }; });
       out.engine = { last_run_at: A.engine.lastDoneAt || null, last_send_at: A.engine.lastSendAt || null, last_error: A.engine.lastError || '', cron_url: baseUrl(A) + B + '/tick?key=' + tickKey() };
@@ -1314,7 +1397,7 @@ module.exports = function fdLeads(app, d) {
       research: ['POST /scout/runs {keywords, location, source:"instagram"|"websites", limit, min_followers, min_posts, require_website, require_email, verify_linkedin, skip_known} -> works ~15 s, returns the run', 'POST /scout/runs/:id/continue -> ~20 s more work; repeat until status "done"', 'GET /scout/runs/:id?only=qualified|rejected|with_email', 'POST /scout/runs/:id/add {result_ids?, list_name | list_id, include_without_email} -> leads', 'GET /scout/runs/:id/export?format=csv|json', 'POST /scout/profile {handle | website}', 'POST /scout/email {website, name?}', 'POST /scout/linkedin {name, location, keywords}', 'POST /scout/search {query, page}'],
       email_look: ['GET /designs: 15 designs + "none" (an ordinary email) and the current look', 'Campaign field design: "" = my default, "none" = ordinary email, "1".."15" = a design'],
       rules: ['Creating a campaign, enrolling leads and starting a campaign return 202 with pending_approval: the admin approves them in the Leads System.', 'Custom fields are written {{custom:key}} in templates. Standard: {{first_name}} {{last_name}} {{company}} {{title}} {{sender_name}} {{unsubscribe_link}}. Journey: {{email_1.subject}} {{last_email.sent_day}}. Fallback: {{first_name|there}}.', 'Updating custom_fields keeps keys you leave out (no wipes). Send a key as null to remove it. You may still send the full dict.', 'A later email with an empty subject goes as "Re: <first subject>" in the same thread.', 'Deleting and Settings are not available to the AI.'],
-      endpoints: ['GET /leads?q=&status=&list=&campaign=&inbox=&page=&per=', 'POST /leads', 'GET|PUT /leads/:id', 'POST /leads/import {csv | leads:[...], list_id | new_list_name, update_existing, dry_run}', 'GET /leads/export?format=csv|json', 'POST /leads/personalize {leads:[{lead_id|email, custom_fields}]}', 'POST /leads/:id/verify', 'POST /leads/verify {lead_ids}', 'GET /verifications/:job_id', 'GET|POST /lists', 'GET|PUT /lists/:id', 'POST|DELETE /lists/:id/leads {lead_ids}', 'POST /lists/:id/verify', 'GET /inboxes', 'GET /inboxes/:id', 'POST /inboxes/:id/health', 'GET /campaigns', 'POST /campaigns (approval)', 'GET|PUT /campaigns/:id', 'GET /campaigns/:id/stats', 'GET /campaigns/:id/leads', 'POST /campaigns/:id/preview', 'POST /campaigns/:id/enroll {lead_ids | list_ids} (approval)', 'POST /campaigns/:id/start {acknowledge_warnings} (approval)', 'POST /campaigns/:id/pause', 'POST /campaigns/:id/resume', 'GET /actions', 'GET /actions/:id', 'GET /replies?campaign=&inbox=&lead=&category=', 'GET /replies/:id', 'PUT /replies/:id/category', 'GET /threads/:id', 'GET /dashboard'],
+      endpoints: ['GET /leads?q=&status=&list=&campaign=&inbox=&verify=safe,catch_all|unchecked|bad&segment=&location=&field=&value=&page=&per=', 'POST /verify/email {email}', 'POST /verify/emails {emails:[...]} (up to 20)', 'POST /leads/verify {lead_ids | all:true | list_id | segment_id, reverify}', 'POST /lists/:id/verify {reverify}', 'GET /verifications/:job_id', 'GET /verifications', 'GET /verify/status', 'GET /audience', 'PUT /audience/icp {niche, location, offer, tone, notes}', 'PUT /audience/fields {fields:[{key,label,default}]}', 'GET|POST /segments {name, filters:{verify, list, q, location, field, value, personalized}}', 'PUT|DELETE /segments/:id', 'POST /segments/preview {filters}', 'GET /personalize/verified?verdicts=safe&include_catch_all=&limit= (for your AI)', 'POST /personalize/verified {verdicts, include_catch_all, segment_id, overwrite, mode:"builtin"|"ai"}', 'POST /leads', 'GET|PUT /leads/:id', 'POST /leads/import {csv | leads:[...], list_id | new_list_name, update_existing, dry_run}', 'GET /leads/export?format=csv|json', 'POST /leads/personalize {leads:[{lead_id|email, custom_fields}]}', 'POST /leads/:id/verify', 'POST /leads/verify {lead_ids}', 'GET /verifications/:job_id', 'GET|POST /lists', 'GET|PUT /lists/:id', 'POST|DELETE /lists/:id/leads {lead_ids}', 'POST /lists/:id/verify', 'GET /inboxes', 'GET /inboxes/:id', 'POST /inboxes/:id/health', 'GET /campaigns', 'POST /campaigns (approval)', 'GET|PUT /campaigns/:id', 'GET /campaigns/:id/stats', 'GET /campaigns/:id/leads', 'POST /campaigns/:id/preview', 'POST /campaigns/:id/enroll {lead_ids | list_ids} (approval)', 'POST /campaigns/:id/start {acknowledge_warnings} (approval)', 'POST /campaigns/:id/pause', 'POST /campaigns/:id/resume', 'GET /actions', 'GET /actions/:id', 'GET /replies?campaign=&inbox=&lead=&category=', 'GET /replies/:id', 'PUT /replies/:id/category', 'GET /threads/:id', 'GET /dashboard'],
       step_types: { email: '{type:"email", subject, body, subject_b?, body_b?, if_missing:"skip"|"send"|"stop"}', wait: '{type:"wait", wait_days}', if: '{type:"if", condition:{type:"replied"|"opened"|"clicked"|"field"|"verified", field?, negate?}, then_steps:{action:"next"|"end"|"goto", step?}, else_steps:{...}}', end: '{type:"end"}' }
     };
   }
@@ -1382,7 +1465,7 @@ module.exports = function fdLeads(app, d) {
     else if (c.type === 'opened') r = sent.some((x) => x.opened_at);
     else if (c.type === 'clicked') r = sent.some((x) => x.clicked_at);
     else if (c.type === 'field') r = !!String((lead.custom || {})[c.field] || '').trim();
-    else if (c.type === 'verified') r = !!(lead.verification && lead.verification.status === 'verified');
+    else if (c.type === 'verified') r = c.verdict ? String(c.verdict).split(',').includes(vStatus(lead)) : vStatus(lead) === 'safe';
     return c.negate ? !r : r;
   }
   function finish(F, e, status, reason) {
@@ -1529,7 +1612,7 @@ module.exports = function fdLeads(app, d) {
     const history = (e.history || []).filter((h) => h.type === 'sent').map((h) => F.sent.find((x) => x.id === h.sent_id)).filter(Boolean);
     const brand = F.brand || {}; const noLinks = !!brand.no_site_links; // "keep the site's links out of my emails"
     const unsub = noLinks ? `mailto:${ib.email_address}?subject=Unsubscribe` : baseUrl(F) + '/fdl/u/' + tok('u', l.id);
-    const ctx = { lead: l, inbox: ib, history, unsub };
+    const ctx = { lead: l, inbox: ib, history, unsub, fields: AUD.fieldMap(F) };
     const subj = render(subjT, ctx); const body = render(bodyT, ctx);
     const missing = [...new Set(subj.missing.concat(body.missing))];
     if (missing.length && st.if_missing !== 'send') return { skip: 'missing ' + missing.map((k) => '{{' + k + '}}').join(', '), stop: st.if_missing === 'stop' };
@@ -1715,6 +1798,7 @@ module.exports = function fdLeads(app, d) {
   // ============================================================
   // RESEARCH (Task 61): find coaches, their website, email and LinkedIn (fd-scout.js)
   // ============================================================
+  const AUD = require('./fd-audience.js')({ app, gate, readStore, mutateStore, G, W, uid, iso, str, slug, bad, act, filterLeads, leadView, vStatus, B });
   const scout = require('./fd-scout.js')({ app, readStore, mutateStore, G, W, uid, iso, keysOf: (F) => ({ apify: F.scout.keys.apify ? dec(F.scout.keys.apify) : (curSpace() === 'admin' ? (process.env.APIFY_TOKEN || '').trim() : ''), hunter: F.scout.keys.hunter ? dec(F.scout.keys.hunter) : (curSpace() === 'admin' ? (process.env.HUNTER_API_KEY || '').trim() : '') }) });
   const findRun = (F, id) => F.scout.runs.find((r) => r.id === id);
   const scoutErr = (res, e) => bad(res, e && e.status ? e.message : 'Research failed. Please try again.', (e && e.status) || 500);
