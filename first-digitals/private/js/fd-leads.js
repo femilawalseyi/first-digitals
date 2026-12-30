@@ -34,7 +34,8 @@
   // ---------- helpers ----------
   async function api(path, opt) {
     opt = opt || {};
-    var r = await fetch('/api/fdl' + path, { method: opt.method || 'GET', credentials: 'same-origin', headers: opt.body ? { 'Content-Type': 'application/json' } : {}, body: opt.body ? JSON.stringify(opt.body) : undefined });
+    var hd = opt.body ? { 'Content-Type': 'application/json' } : {}; if (S.viewSpace) hd['X-FDL-Space'] = S.viewSpace;
+    var r = await fetch('/api/fdl' + path, { method: opt.method || 'GET', credentials: 'same-origin', headers: hd, body: opt.body ? JSON.stringify(opt.body) : undefined });
     var j = {}; try { j = await r.json(); } catch (_) {}
     if (r.status === 423 && !opt.quiet) { S.me = Object.assign(S.me || {}, { locked: true }); renderGate(); }
     if (!r.ok) { var e = new Error(j.error || 'Something went wrong (' + r.status + ').'); e.status = r.status; e.data = j; throw e; }
@@ -82,11 +83,12 @@
   }
 
   // ---------- shell ----------
-  var NAV = [['dashboard', 'Dashboard', 'dash'], ['leads', 'Leads', 'users'], ['lists', 'Lists', 'list'], ['campaigns', 'Campaigns', 'send'], ['replies', 'Replies', 'reply'], ['inboxes', 'Inboxes', 'inbox'], ['approvals', 'Approvals', 'shield'], ['settings', 'Settings', 'gear']];
+  var NAV = [['dashboard', 'Dashboard', 'dash'], ['leads', 'Leads', 'users'], ['research', 'Research', 'search'], ['lists', 'Lists', 'list'], ['campaigns', 'Campaigns', 'send'], ['replies', 'Replies', 'reply'], ['inboxes', 'Inboxes', 'inbox'], ['approvals', 'Approvals', 'shield'], ['team', 'Team', 'eye'], ['settings', 'Settings', 'gear']];
   function route() { var h = (location.hash || '#dashboard').slice(1).split('/'); return { page: h[0] || 'dashboard', id: h[1] || '', sub: h[2] || '' }; }
   function drawNav() {
     var r = route(); var top = r.page === 'campaign' || r.page === 'new-campaign' ? 'campaigns' : r.page;
-    $('#nav').innerHTML = NAV.filter(function (x) { return x[0] !== 'settings' || (S.me && S.me.settings); }).map(function (x) {
+    drawViewBar();
+    $('#nav').innerHTML = NAV.filter(function (x) { if (x[0] === 'settings') return S.me && S.me.settings && !S.viewSpace; if (x[0] === 'team') return S.me && S.me.admin && !S.viewSpace; return true; }).map(function (x) {
       var c = x[0] === 'approvals' ? S.counts.approvals : x[0] === 'replies' ? S.counts.unread : 0;
       return '<a href="#' + x[0] + '" class="' + (top === x[0] ? 'on' : '') + '"' + (top === x[0] ? ' aria-current="page"' : '') + '>' + ic(x[2]) + '<span>' + x[1] + '</span>' + (c ? '<span class="n">' + (c > 99 ? '99+' : c) + '</span>' : '') + '</a>';
     }).join('');
@@ -99,8 +101,9 @@
     if (!S.me || S.me.locked || S.me.denied || S.me.kind === 'none') return renderGate();
     drawNav();
     var r = route();
-    var f = { dashboard: pDash, leads: pLeads, lists: pLists, campaigns: pCampaigns, campaign: pCampaign, 'new-campaign': pWizard, replies: pReplies, inboxes: pInboxes, approvals: pApprovals, settings: pSettings }[r.page] || pDash;
-    if (r.page === 'settings' && !S.me.settings) return pDash(r);
+    var f = { dashboard: pDash, leads: pLeads, lists: pLists, campaigns: pCampaigns, campaign: pCampaign, 'new-campaign': pWizard, replies: pReplies, inboxes: pInboxes, approvals: pApprovals, settings: pSettings, research: pResearch, team: pTeam }[r.page] || pDash;
+    if (r.page === 'settings' && (!S.me.settings || S.viewSpace)) return pDash(r);
+    if (r.page === 'team' && (!S.me.admin || S.viewSpace)) return pDash(r);
     f(r);
   }
   window.addEventListener('hashchange', function () { $$('.ov').forEach(function (o) { o.remove(); }); document.body.style.overflow = ''; render(); window.scrollTo(0, 0); });
@@ -430,11 +433,11 @@
       '<div><div class="small" style="font-weight:650;color:var(--mut);margin-bottom:6px">Send on</div><div class="days">' + DAYS.map(function (d) { return '<label><input type="checkbox" name="send_days" value="' + d[0] + '"' + ((c.send_days || []).indexOf(d[0]) >= 0 ? ' checked' : '') + ' /><span>' + d[1] + '</span></label>'; }).join('') + '</div></div>' +
       '<div class="fgrid"><label class="f"><span>From</span><input class="in" name="send_start_time" type="time" value="' + esc(c.send_start_time) + '" /></label><label class="f"><span>Until</span><input class="in" name="send_end_time" type="time" value="' + esc(c.send_end_time) + '" /></label><label class="f"><span>Gap between emails, at least (seconds)</span><input class="in" name="min_delay_seconds" type="number" min="10" value="' + esc(c.min_delay_seconds) + '" /></label><label class="f"><span>At most (seconds)</span><input class="in" name="max_delay_seconds" type="number" min="10" value="' + esc(c.max_delay_seconds) + '" /></label></div>' +
       '<p class="hint" style="margin:-4px 0 0">Each inbox waits a random time in this range between two emails, so sending never comes in bursts.</p>' +
-      '<div class="stack" style="gap:10px"><label class="sw"><input type="checkbox" name="stop_on_reply"' + (c.stop_on_reply ? ' checked' : '') + ' /><i></i>Stop emailing a lead as soon as they reply</label><label class="sw"><input type="checkbox" name="text_only"' + (c.text_only ? ' checked' : '') + ' /><i></i>Plain text only (best for landing in the inbox)</label><label class="sw"><input type="checkbox" name="track_opens"' + (c.track_opens ? ' checked' : '') + ' /><i></i>Count opens (needs plain text off)</label><label class="sw"><input type="checkbox" name="track_clicks"' + (c.track_clicks ? ' checked' : '') + ' /><i></i>Count link clicks (needs plain text off)</label><label class="sw"><input type="checkbox" name="flow"' + (c.sequence_mode === 'flow' ? ' checked' : '') + ' /><i></i>Allow conditions (if / then) in the sequence</label></div></div>';
+      '<div class="stack" style="gap:10px"><label class="sw"><input type="checkbox" name="stop_on_reply"' + (c.stop_on_reply ? ' checked' : '') + ' /><i></i>Stop emailing a lead as soon as they reply</label><label class="sw"><input type="checkbox" name="text_only"' + (c.text_only ? ' checked' : '') + ' /><i></i>Plain text only (best for landing in the inbox)</label><label class="f" style="max-width:360px"><span>Email look</span><select class="in" name="design"><option value=""' + (!c.design ? ' selected' : '') + '>My default look (Settings)</option><option value="none"' + (c.design === 'none' ? ' selected' : '') + '>None: an ordinary email</option>' + DNAMES.map(function (nm, i) { var id = String(i + 1); return '<option value="' + id + '"' + (c.design === id ? ' selected' : '') + '>Design ' + id + ': ' + esc(nm) + '</option>'; }).join('') + '</select><span class="hint">Not used when "Plain text only" is on.</span></label><label class="sw"><input type="checkbox" name="track_opens"' + (c.track_opens ? ' checked' : '') + ' /><i></i>Count opens (needs plain text off)</label><label class="sw"><input type="checkbox" name="track_clicks"' + (c.track_clicks ? ' checked' : '') + ' /><i></i>Count link clicks (needs plain text off)</label><label class="sw"><input type="checkbox" name="flow"' + (c.sequence_mode === 'flow' ? ' checked' : '') + ' /><i></i>Allow conditions (if / then) in the sequence</label></div></div>';
   }
   function readSettings(root) {
     var f = function (k) { return root.querySelector('[name="' + k + '"]'); };
-    return { name: f('name').value.trim(), timezone: f('timezone').value, daily_cap: Number(f('daily_cap').value), send_days: $$('[name=send_days]:checked', root).map(function (x) { return x.value; }), send_start_time: f('send_start_time').value, send_end_time: f('send_end_time').value, min_delay_seconds: Number(f('min_delay_seconds').value), max_delay_seconds: Number(f('max_delay_seconds').value), stop_on_reply: f('stop_on_reply').checked, text_only: f('text_only').checked, track_opens: f('track_opens').checked, track_clicks: f('track_clicks').checked, sequence_mode: f('flow').checked ? 'flow' : 'linear' };
+    return { name: f('name').value.trim(), timezone: f('timezone').value, daily_cap: Number(f('daily_cap').value), send_days: $$('[name=send_days]:checked', root).map(function (x) { return x.value; }), send_start_time: f('send_start_time').value, send_end_time: f('send_end_time').value, min_delay_seconds: Number(f('min_delay_seconds').value), max_delay_seconds: Number(f('max_delay_seconds').value), stop_on_reply: f('stop_on_reply').checked, text_only: f('text_only').checked, design: f('design') ? f('design').value : undefined, track_opens: f('track_opens').checked, track_clicks: f('track_clicks').checked, sequence_mode: f('flow').checked ? 'flow' : 'linear' };
   }
   function inboxPick(selected) {
     if (!S.inboxes.length) return '<div class="empty" style="padding:24px"><h3>No inboxes yet</h3><p>Add at least one inbox first.</p><a class="b b--p" href="#inboxes">Add an inbox</a></div>';
@@ -534,12 +537,14 @@
         try {
           var r = await api('/campaigns/' + (campaignId || 'new') + '/preview', { method: 'POST', body: { steps: clean(), lead_id: leadId || undefined, inbox_id: (c.inbox_ids || [])[0] } });
           var sl = $('#pvLead', root); if (sl && sl.options.length < 2 && r.lead && r.lead.id) { sl.innerHTML = '<option value="">' + esc(r.lead.name || r.lead.email) + '</option>'; loadPvLeads(sl); }
-          box.innerHTML = r.emails.length ? '<p class="tiny mut" style="margin:0 0 10px">To ' + esc(r.lead.name ? r.lead.name + ' <' + r.lead.email + '>' : r.lead.email) + '</p>' + r.emails.map(function (e, i) { return '<div class="mail"><div class="mail__h">Email ' + (i + 1) + '<b>' + esc(e.subject || '(no subject)') + '</b></div><div class="mail__b">' + esc(e.body) + '</div>' + (e.unknown.length ? '<div class="mail__w">Not a field: ' + e.unknown.map(function (k) { return '{{' + esc(k) + '}}'; }).join(', ') + '. Custom fields need custom: in front.</div>' : '') + (e.missing.length ? '<div class="mail__w">This lead has no ' + e.missing.map(function (k) { return '{{' + esc(k) + '}}'; }).join(', ') + '. ' + ({ send: 'It would be sent with that part blank.', stop: 'Their sequence would stop here.' }[(steps.filter(function (x) { return x.type === 'email'; })[i] || {}).if_missing] || 'This email would be skipped for them.') + '</div>' : '') + (e.problem ? '<div class="mail__w">Blocked: ' + esc(e.problem) + '.</div>' : '') + '</div>'; }).join('') : '<p class="mut small">Add an email to see it here.</p>';
+          S.pvHtml = r.emails.map(function (e) { return e.html || ''; });
+          box.innerHTML = r.emails.length ? (r.emails[0] && r.emails[0].design && r.emails[0].design !== 'none' ? '<button type="button" class="b b--sm" data-look="0" style="margin-bottom:10px">' + ic('eye') + 'See it with the design</button>' : '') + '<p class="tiny mut" style="margin:0 0 10px">To ' + esc(r.lead.name ? r.lead.name + ' <' + r.lead.email + '>' : r.lead.email) + '</p>' + r.emails.map(function (e, i) { return '<div class="mail"><div class="mail__h">Email ' + (i + 1) + '<b>' + esc(e.subject || '(no subject)') + '</b></div><div class="mail__b">' + esc(e.body) + '</div>' + (e.unknown.length ? '<div class="mail__w">Not a field: ' + e.unknown.map(function (k) { return '{{' + esc(k) + '}}'; }).join(', ') + '. Custom fields need custom: in front.</div>' : '') + (e.missing.length ? '<div class="mail__w">This lead has no ' + e.missing.map(function (k) { return '{{' + esc(k) + '}}'; }).join(', ') + '. ' + ({ send: 'It would be sent with that part blank.', stop: 'Their sequence would stop here.' }[(steps.filter(function (x) { return x.type === 'email'; })[i] || {}).if_missing] || 'This email would be skipped for them.') + '</div>' : '') + (e.problem ? '<div class="mail__w">Blocked: ' + esc(e.problem) + '.</div>' : '') + '</div>'; }).join('') : '<p class="mut small">Add an email to see it here.</p>';
         } catch (e) { box.innerHTML = '<p class="err">' + esc(e.message) + '</p>'; }
       }, 350);
     }
     async function loadPvLeads(sl) { try { var j = await api('/leads?per=40' + (campaignId ? '&campaign=' + campaignId : '')); sl.innerHTML = '<option value="">Sample lead</option>' + j.leads.map(function (l) { return '<option value="' + l.id + '"' + (l.id === leadId ? ' selected' : '') + '>' + esc(nameOf(l)) + '</option>'; }).join(''); } catch (_) {} }
     $('#pvLead', root).onchange = function () { leadId = this.value; preview(); };
+    root.addEventListener('click', function (e) { var b = e.target.closest('[data-look]'); if (!b) return; var m = overlay(head('As the lead sees it') + '<div class="sh__b"><iframe class="lookfull" sandbox="" title="Email preview"></iframe></div>', { wide: true }); $('iframe', m.el).srcdoc = (S.pvHtml || [])[0] || ''; });
     root.addEventListener('focusin', function (e) { var t = e.target; if (t.matches('[data-k=subject],[data-k=body],[data-k=subject_b],[data-k=body_b]')) { focusField = t; $$('.step', root).forEach(function (x) { x.classList.toggle('focus', x.contains(t)); }); } });
     root.addEventListener('input', function (e) {
       var t = e.target; if (!t.dataset.k) return; var s = steps[Number(t.dataset.i)]; var k = t.dataset.k;
@@ -718,28 +723,272 @@
   // ============================================================
   // SETTINGS (admin)
   // ============================================================
+  // ============================================================
+  // RESEARCH (Task 61): find leads, check website, email and LinkedIn
+  // ============================================================
+  var RS = { running: ['Searching', 'c-blue'], done: ['Done', 'c-ok'], stopped: ['Stopped', 'c-mut'] };
+  var RQ = { only: '' };
+  var mover = null; // the run this page is moving forward
+  function ro() { return !!S.viewSpace; }
+  async function pResearch(r) {
+    if (r && r.id) return pRun(r.id);
+    loading(); var d; try { d = await api('/scout/runs'); } catch (e) { return fail(e); }
+    var runs = d.runs || [];
+    var html = '<div class="hero"><div><h1>Research</h1><p>Find coaches and other businesses on Instagram or the web. It checks their website, finds an email and their LinkedIn, then you add the good ones to a list in one click.</p></div></div>';
+    html += '<div class="grid g2 rgrid"><div class="stack">';
+    if (!ro()) html += '<form class="card" id="rForm" autocomplete="off"><h2>New search</h2><p class="mut">Say who you want. It searches for free first; the results come in while you watch.</p><div class="stack">' +
+      '<div class="fgrid"><label class="f"><span>Who are you looking for?</span><input class="in" name="keywords" required maxlength="200" placeholder="e.g. life coach, business coach" /></label><label class="f"><span>Where? <span class="hint">(optional)</span></span><input class="in" name="location" maxlength="120" placeholder="e.g. New York, London, Texas" /></label></div>' +
+      '<div class="row"><span class="small" style="font-weight:650;color:var(--mut)">Look on</span><div class="seg" id="rSrc"><button type="button" class="on" data-v="instagram">Instagram</button><button type="button" data-v="websites">Websites</button></div></div>' +
+      '<div class="fgrid"><label class="f"><span>How many good ones</span><input class="in" name="limit" type="number" min="1" max="100" value="25" /></label><label class="f rIg"><span>Followers, at least</span><input class="in" name="min_followers" type="number" min="0" value="100" /></label><label class="f rIg"><span>Posts, at least</span><input class="in" name="min_posts" type="number" min="0" value="10" /></label></div>' +
+      '<div class="stack" style="gap:10px"><label class="sw"><input type="checkbox" name="require_website" checked /><i></i>Must have a website</label><label class="sw"><input type="checkbox" name="require_email" /><i></i>Must have an email</label><label class="sw"><input type="checkbox" name="verify_linkedin" checked /><i></i>Find their LinkedIn too</label><label class="sw"><input type="checkbox" name="skip_known" checked /><i></i>Skip people already in my leads</label></div>' +
+      '<div class="row"><button class="b b--p" id="rGo">' + ic('search') + 'Start research</button><span class="hint">Takes about 10 to 30 seconds per 10 people.</span></div></div></form>';
+    html += '<div class="card"><div class="card__h"><h2>Searches</h2><span class="right small mut">' + runs.length + ' of 15 kept</span></div>' + (runs.length ? '<div class="stack" style="gap:8px">' + runs.map(runItem).join('') + '</div>' : '<div class="empty" style="padding:26px"><h3>No searches yet</h3><p>' + (ro() ? 'Nothing researched here yet.' : 'Start your first one above.') + '</p></div>') + '</div>';
+    html += '</div><div class="stack">';
+    html += '<div class="card"><h2>Check one person</h2><p class="mut">Paste an Instagram name or a website. You get their details, email and LinkedIn.</p><form class="row" id="qForm" style="flex-wrap:nowrap"><input class="in grow" id="qIn" placeholder="@thenyclifecoach or coachjane.com" aria-label="Instagram name or website" /><button class="b" id="qGo">' + ic('search') + 'Check</button></form><div id="qOut"></div></div>';
+    html += '<div class="card"><h2>How it works</h2><ol class="small mut" style="margin:6px 0 0;padding-left:18px;line-height:1.7"><li>Searches the web for matching profiles (free).</li><li>Keeps only those with enough followers and posts.</li><li>Opens their website and finds an email (contact pages too).</li><li>Looks for their LinkedIn with their name and city.</li><li>You pick who goes into a list, then email them with a campaign.</li></ol>' +
+      '<p class="tiny mut" style="margin:12px 0 0">Your AI can do all of this too (Settings → Your AI). ' + (d.keys && (d.keys.apify || d.keys.hunter) ? 'Your own research keys are in use.' : 'Optional paid keys (Apify, Hunter) can be added in Settings for bigger searches.') + '</p></div>';
+    html += '</div></div>';
+    main.innerHTML = html;
+    var src = 'instagram';
+    var seg = $('#rSrc'); if (seg) seg.onclick = function (e) { var b = e.target.closest('button'); if (!b) return; src = b.dataset.v; $$('button', seg).forEach(function (x) { x.classList.toggle('on', x === b); }); $$('.rIg').forEach(function (x) { x.hidden = src !== 'instagram'; }); };
+    var f = $('#rForm');
+    if (f) f.addEventListener('submit', async function (e) {
+      e.preventDefault(); var b = $('#rGo'); var g = function (k) { return f.querySelector('[name="' + k + '"]'); };
+      var body = { keywords: g('keywords').value.trim(), location: g('location').value.trim(), source: src, limit: Number(g('limit').value), min_followers: Number(g('min_followers').value), min_posts: Number(g('min_posts').value), require_website: g('require_website').checked, require_email: g('require_email').checked, verify_linkedin: g('verify_linkedin').checked, skip_known: g('skip_known').checked, wait_seconds: 6 };
+      if (!body.keywords) return g('keywords').focus();
+      busy(b, true, 'Starting');
+      try { var j = await api('/scout/runs', { method: 'POST', body: body }); location.hash = '#research/' + j.run.id; } catch (er) { busy(b, false); toast(er.message, 'bad'); }
+    });
+    $('#qForm').addEventListener('submit', async function (e) {
+      e.preventDefault(); var v = $('#qIn').value.trim(); if (!v) return; var b = $('#qGo'); busy(b, true);
+      var body = /\.[a-z]{2,}(\/|$)/i.test(v) && !/instagram\.com/i.test(v) ? { website: v } : { handle: v };
+      $('#qOut').innerHTML = '<div class="loading" style="padding:16px"><span class="spin"></span> Checking… (up to 25 seconds)</div>';
+      try { var j = await api('/scout/profile', { method: 'POST', body: body }); $('#qOut').innerHTML = resultCard(j.result, true); } catch (er) { $('#qOut').innerHTML = '<p class="err">' + esc(er.message) + '</p>'; }
+      busy(b, false);
+    });
+    $$('[data-run]', main).forEach(function (a) { a.onclick = function () { location.hash = '#research/' + a.dataset.run; }; });
+  }
+  function runItem(x) {
+    var s = x.stats;
+    return '<a class="ritem" data-run="' + x.id + '" href="#research/' + x.id + '" style="flex-direction:column;align-items:stretch;gap:8px"><div class="row" style="flex-wrap:nowrap"><b class="grow ell">' + esc(x.name) + '</b>' + chip(RS, x.status) + '</div>' +
+      '<div class="row small mut"><span>' + (x.params.source === 'websites' ? 'Websites' : 'Instagram') + ' · ' + ago(x.created_at) + (x.by ? ' · ' + esc(x.by) : '') + '</span><span class="right">' + n(s.qualified) + ' / ' + n(x.params.limit) + ' found · ' + n(s.with_email) + ' with email</span></div>' +
+      (x.status === 'running' ? '<div class="bar"><i style="width:' + Math.max(4, x.progress) + '%"></i></div>' : '') + '</a>';
+  }
+  function fmtN(v) { v = Number(v); if (!isFinite(v)) return ''; return v >= 1e6 ? (v / 1e6).toFixed(1).replace('.0', '') + 'M' : v >= 1e4 ? Math.round(v / 1e3) + 'K' : v >= 1e3 ? (v / 1e3).toFixed(1).replace('.0', '') + 'K' : String(v); }
+  function extLink(u, label) { if (!u) return ''; var h = /^https?:/i.test(u) ? u : 'https://' + u; return '<a href="' + esc(h) + '" target="_blank" rel="noopener noreferrer" class="xl">' + esc(label || String(u).replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '')) + '</a>'; }
+  function resultCard(r, solo) {
+    if (!r) return '<p class="mut small">Nothing found.</p>';
+    var good = r.status === 'qualified';
+    return '<div class="rcard' + (solo ? ' rcard--solo' : '') + '"><div class="row" style="flex-wrap:nowrap;gap:10px"><span class="av">' + esc(initials(r.name || r.handle || '?')) + '</span><div class="grow" style="min-width:0"><b class="ell" style="display:block">' + esc(r.name || r.site_title || r.handle || r.website || '—') + '</b><span class="tiny mut">' + (r.handle ? '@' + esc(r.handle) : '') + (r.followers != null ? ' · ' + fmtN(r.followers) + ' followers' : '') + (r.posts != null ? ' · ' + fmtN(r.posts) + ' posts' : '') + '</span></div>' + (r.status ? '<span class="chip ' + (good ? 'c-ok' : 'c-mut') + '">' + (good ? 'Good fit' : 'Skipped') + '</span>' : '') + '</div>' +
+      (r.bio ? '<p class="small" style="margin:8px 0 0;color:var(--mut)">' + esc(String(r.bio).slice(0, 220)) + '</p>' : '') +
+      '<dl class="kv small" style="margin-top:10px">' + (r.email ? '<dt>Email</dt><dd><b>' + esc(r.email) + '</b>' + (r.email_from ? ' <span class="tiny mut">(' + esc(r.email_from) + ')</span>' : '') + '</dd>' : '<dt>Email</dt><dd class="mut">Not found</dd>') +
+      (r.website ? '<dt>Website</dt><dd>' + extLink(r.website) + '</dd>' : '') + (r.linkedin ? '<dt>LinkedIn</dt><dd>' + extLink(r.linkedin, 'Profile') + (r.linkedin_match ? ' <span class="tiny mut">(' + esc(r.linkedin_match) + ')</span>' : '') + '</dd>' : '') +
+      (r.ig_url ? '<dt>Instagram</dt><dd>' + extLink(r.ig_url, '@' + (r.handle || '')) + '</dd>' : '') + ((r.reasons || []).length ? '<dt>' + (good ? 'Notes' : 'Why skipped') + '</dt><dd class="mut">' + esc(r.reasons.join(' · ')) + '</dd>' : '') + '</dl></div>';
+  }
+  async function pRun(id) {
+    loading(); var d; try { d = await api('/scout/runs/' + id); } catch (e) { return fail(e); }
+    var picked = {};
+    function draw(run) {
+      var s = run.stats; var p = run.params;
+      var all = run.results || [];
+      var R = all.filter(function (r) { return RQ.only === 'qualified' ? r.status === 'qualified' : RQ.only === 'with_email' ? !!r.email : RQ.only === 'rejected' ? r.status === 'rejected' : true; });
+      var html = '<a class="b b--g b--sm" href="#research" style="margin-bottom:10px">' + ic('back') + 'All searches</a><div class="hero"><div><h1>' + esc(run.name) + '</h1><p>' + (p.source === 'websites' ? 'Websites' : 'Instagram') + (p.location ? ' · ' + esc(p.location) : '') + ' · ' + n(p.limit) + ' wanted' + (p.source === 'instagram' ? ' · ' + n(p.min_followers) + '+ followers, ' + n(p.min_posts) + '+ posts' : '') + (p.require_website ? ' · must have a website' : '') + (p.require_email ? ' · must have an email' : '') + '</p></div><div class="hero__act">' +
+        (ro() ? '' : (run.status === 'running' ? '<button class="b" id="rStop">' + ic('stop') + 'Stop</button>' : '') + '<button class="b" id="rCsv">' + ic('download') + 'CSV</button><button class="b b--d b--ic" id="rDel" title="Delete this search" aria-label="Delete this search">' + ic('trash') + '</button><button class="b b--p" id="rAdd"' + (s.qualified ? '' : ' disabled') + '>' + ic('plus') + 'Add to a list</button>') + '</div></div>';
+      html += '<div class="stats">' + stat('Checked', s.checked, '') + stat('Good fit', s.qualified, run.status === 'running' ? 'still searching' : '') + stat('With email', s.with_email, '') + stat('With LinkedIn', s.with_linkedin, '') + stat('Added to leads', s.added, '') + '</div>';
+      if (run.status === 'running') html += '<div class="callout callout--info" style="margin-bottom:14px"><span class="spin"></span><div class="grow"><b>Searching…</b><div class="small mut">' + n(s.qualified) + ' of ' + n(p.limit) + ' found. Keep this page open and it keeps going; it also continues by itself in the background.</div><div class="bar" style="margin-top:8px"><i style="width:' + Math.max(4, run.progress) + '%"></i></div></div></div>';
+      if (run.note) html += '<div class="callout callout--warn" style="margin-bottom:14px">' + ic('info') + '<div class="small">' + esc(run.note) + '</div></div>';
+      html += '<div class="toolbar"><div class="seg" id="rOnly">' + [['', 'All (' + all.length + ')'], ['qualified', 'Good fit (' + s.qualified + ')'], ['with_email', 'With email (' + s.with_email + ')'], ['rejected', 'Skipped (' + all.filter(function (r) { return r.status === 'rejected'; }).length + ')']].map(function (o) { return '<button class="' + (RQ.only === o[0] ? 'on' : '') + '" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div></div>';
+      if (!R.length) html += '<div class="empty"><h3>' + (run.status === 'running' ? 'Looking…' : 'Nothing here') + '</h3><p>' + (run.status === 'running' ? 'The first people show up in a few seconds.' : 'Try other words or a wider place.') + '</p></div>';
+      else html += '<div class="tablewrap"><table class="t rtab"><thead><tr>' + (ro() ? '' : '<th class="ck"><input type="checkbox" id="rAll" aria-label="Pick all" /></th>') + '<th>Who</th><th>Followers</th><th>Email</th><th>Website</th><th>LinkedIn</th><th>Status</th></tr></thead><tbody>' + R.map(function (r) {
+        var ok = r.status === 'qualified';
+        return '<tr data-r="' + r.id + '" class="' + (picked[r.id] ? 'sel' : '') + '">' + (ro() ? '' : '<td class="ck"><input type="checkbox" data-pick="' + r.id + '"' + (picked[r.id] ? ' checked' : '') + (r.email ? '' : ' disabled title="No email, cannot be added"') + ' aria-label="Pick" /></td>') +
+          '<td><b class="ell" style="display:block;max-width:240px">' + esc(r.name || r.site_title || r.handle || r.website) + '</b><span class="tiny mut">' + (r.handle ? '@' + esc(r.handle) : esc(String(r.website || '').replace(/^https?:\/\/(www\.)?/, ''))) + '</span></td>' +
+          '<td>' + (r.followers != null ? fmtN(r.followers) + '<div class="tiny mut">' + fmtN(r.posts) + ' posts</div>' : '<span class="mut">—</span>') + '</td>' +
+          '<td>' + (r.email ? '<span class="ell" style="display:block;max-width:220px">' + esc(r.email) + '</span>' : '<span class="mut">—</span>') + '</td>' +
+          '<td>' + (r.website ? extLink(r.website, String(r.website).replace(/^https?:\/\/(www\.)?/i, '').replace(/\/.*$/, '')) : '<span class="mut">—</span>') + '</td>' +
+          '<td>' + (r.linkedin ? extLink(r.linkedin, 'Open') : '<span class="mut">—</span>') + '</td>' +
+          '<td>' + (r.lead_id ? '<span class="chip c-blue">In leads</span>' : ok ? '<span class="chip c-ok">Good fit</span>' : '<span class="chip c-mut" title="' + esc((r.reasons || []).join(' · ')) + '">Skipped</span>') + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+      main.innerHTML = html;
+      $('#rOnly').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; RQ.only = b.dataset.v; draw(run); };
+      $$('tr[data-r]').forEach(function (tr) { tr.onclick = function (e) { if (e.target.closest('input,a')) return; var r = all.find(function (x) { return x.id === tr.dataset.r; }); overlay(head('Details') + '<div class="sh__b">' + resultCard(r, true) + '</div>', { side: true }); }; });
+      $$('[data-pick]').forEach(function (c) { c.onchange = function () { if (c.checked) picked[c.dataset.pick] = 1; else delete picked[c.dataset.pick]; c.closest('tr').classList.toggle('sel', c.checked); upd(); }; });
+      var ra = $('#rAll'); if (ra) ra.onchange = function () { $$('[data-pick]:not(:disabled)').forEach(function (c) { c.checked = ra.checked; if (ra.checked) picked[c.dataset.pick] = 1; else delete picked[c.dataset.pick]; c.closest('tr').classList.toggle('sel', ra.checked); }); upd(); };
+      function upd() { var k = Object.keys(picked).length; var b = $('#rAdd'); if (b) { b.innerHTML = ic('plus') + (k ? 'Add ' + k + ' to a list' : 'Add to a list'); b.disabled = !k && !s.qualified; } }
+      upd();
+      var st = $('#rStop'); if (st) st.onclick = async function () { busy(st, true); try { var j = await api('/scout/runs/' + id + '/stop', { method: 'POST' }); mover = null; draw(j.run); toast('Stopped'); } catch (e) { busy(st, false); toast(e.message, 'bad'); } };
+      var cv = $('#rCsv'); if (cv) cv.onclick = function () { location.href = '/api/fdl/scout/runs/' + id + '/export?format=csv'; };
+      var dl = $('#rDel'); if (dl) dl.onclick = async function () { if (!(await confirmBox('Delete this search?', 'Its results are removed. Leads you already added stay.', 'Delete', true))) return; try { await api('/scout/runs/' + id, { method: 'DELETE' }); mover = null; location.hash = '#research'; } catch (e) { toast(e.message, 'bad'); } };
+      var ad = $('#rAdd'); if (ad) ad.onclick = function () { addToList(run, Object.keys(picked), function (j) { picked = {}; api('/scout/runs/' + id).then(function (x) { draw(x.run); }); }); };
+    }
+    draw(d.run);
+    // keep it going while the page is open
+    if (d.run.status === 'running' && !ro()) {
+      var me = mover = id;
+      (async function loop() {
+        while (mover === me && route().page === 'research' && route().id === id) {
+          var j; try { j = await api('/scout/runs/' + id + '/continue', { method: 'POST', body: { seconds: 18 }, quiet: true }); } catch (_) { await new Promise(function (r) { setTimeout(r, 4000); }); continue; }
+          if (mover !== me || route().id !== id || !j.run) break;
+          if (!$('.ov')) draw(j.run);
+          if (j.run.status !== 'running') { toast('Research finished: ' + j.run.stats.qualified + ' found', 'ok'); break; }
+          if (j.busy) await new Promise(function (r) { setTimeout(r, 3000); });
+        }
+      })();
+    }
+  }
+  async function addToList(run, ids, done) {
+    if (!S.lists) { try { await need(['lists']); } catch (_) { S.lists = []; } }
+    var noEmail = (run.results || []).filter(function (r) { return r.status === 'qualified' && !r.email; }).length;
+    var m = overlay(head(ids.length ? 'Add ' + ids.length + ' to a list' : 'Add the good ones to a list') + '<div class="sh__b stack">' +
+      '<p class="mut" style="margin:0">' + (ids.length ? 'The people you picked' : 'Everyone marked "Good fit" with an email') + ' become leads with their Instagram, website, LinkedIn and notes saved as fields you can use in emails.</p>' +
+      '<label class="f"><span>List</span><select class="in" id="alSel"><option value="">A new list…</option>' + (S.lists || []).map(function (l) { return '<option value="' + l.id + '">' + esc(l.name) + ' (' + n(l.lead_count) + ')</option>'; }).join('') + '</select></label>' +
+      '<label class="f" id="alNew"><span>New list name</span><input class="in" id="alName" value="' + esc(run.name) + '" maxlength="80" /></label>' +
+      '<p class="tiny mut" style="margin:0">' + (noEmail ? noEmail + ' good fit' + (noEmail === 1 ? ' has' : 's have') + ' no email and cannot be emailed, so ' + (noEmail === 1 ? 'it is' : 'they are') + ' left out.' : 'People already in your leads are updated, not doubled.') + '</p>' +
+      '</div><div class="sh__f"><button class="b" data-close>Cancel</button><button class="b b--p" id="alGo">' + ic('plus') + 'Add</button></div>');
+    $('#alSel', m.el).onchange = function () { $('#alNew', m.el).hidden = !!this.value; };
+    $('#alGo', m.el).onclick = async function () {
+      var b = this; busy(b, true);
+      try { var j = await api('/scout/runs/' + run.id + '/add', { method: 'POST', body: { result_ids: ids.length ? ids : undefined, list_id: $('#alSel', m.el).value || undefined, list_name: $('#alName', m.el).value.trim() } }); S.lists = null; m.close(); toast(j.added + ' added' + (j.updated ? ', ' + j.updated + ' updated' : '') + (j.skipped ? ', ' + j.skipped + ' skipped' : '') + ' to "' + j.list.name + '"', 'ok'); if (done) done(j); }
+      catch (e) { busy(b, false); toast(e.message, 'bad'); }
+    };
+  }
+
+  // ============================================================
+  // TEAM (admin): each worker's own Leads System + the study
+  // ============================================================
+  async function pTeam() {
+    loading(); var d, st; try { var a = await Promise.all([api('/spaces'), api('/study')]); d = a[0]; st = a[1]; } catch (e) { return fail(e); }
+    var html = '<div class="hero"><div><h1>Team</h1><p>Every worker you switch on gets their own Leads System: their own leads, inboxes, campaigns and research. It never mixes with yours. Open one to look at it (read only).</p></div><div class="hero__act"><a class="b" href="#settings">' + ic('gear') + 'Who has access</a></div></div>';
+    html += '<div class="grid g2"><div class="stack">';
+    html += '<div class="card"><h2>Their Leads Systems</h2>' + (d.spaces.length ? '<div class="stack" style="gap:10px;margin-top:10px">' + d.spaces.map(function (x) {
+      var s = x.stats;
+      return '<div class="tcard"><div class="row" style="flex-wrap:nowrap"><span class="av">' + (x.avatar ? '<img src="' + esc(x.avatar) + '" alt="" />' : esc(initials(x.name))) + '</span><div class="grow" style="min-width:0"><b class="ell" style="display:block">' + esc(x.name) + '</b><span class="tiny mut">' + (x.allowed ? 'Has access' : 'Access off (kept)') + (s.last_activity ? ' · active ' + ago(s.last_activity) : '') + '</span></div><button class="b b--sm" data-view="' + x.worker_id + '" data-name="' + esc(x.name) + '">' + ic('eye') + 'Open</button></div>' +
+        '<div class="mini" style="margin-top:10px"><div><b>' + n(s.leads) + '</b><span>leads</span></div><div><b>' + n(s.sent) + '</b><span>sent</span></div><div><b>' + n(s.replies) + '</b><span>replies</span></div><div><b>' + n(s.research_runs) + '</b><span>searches</span></div></div>' +
+        (x.research.length ? '<div class="tiny mut" style="margin-top:8px">Researching: ' + x.research.slice(0, 3).map(function (r) { return '<b style="color:var(--tx)">' + esc(r.keywords || r.name) + '</b>' + (r.location ? ' in ' + esc(r.location) : '') + ' (' + r.found + ')'; }).join(', ') + '</div>' : '') + '</div>';
+    }).join('') + '</div>' : '<div class="empty" style="padding:26px"><h3>Nobody yet</h3><p>Switch a worker on in Settings and they get their own Leads System.</p><a class="b b--p" href="#settings">Open Settings</a></div>') + '</div>';
+    html += '</div><div class="stack">';
+    html += '<div class="card"><h2>What the AI sees</h2><p class="mut">The study of everyone\'s research and results, yours included. Updated live.</p>' + (st.notes || []).map(function (t) { return '<div class="act"><span>' + ic('sparkle') + ' ' + esc(t) + '</span></div>'; }).join('') + '</div>';
+    if ((st.top_keywords || []).length) html += '<div class="card"><h2>Most searched</h2><div class="stack" style="gap:6px;margin-top:8px">' + st.top_keywords.map(function (k) { return '<div class="row small"><b class="grow ell">' + esc(k.keywords) + '</b><span class="mut">' + k.runs + ' search' + (k.runs === 1 ? '' : 'es') + ' · ' + k.found + ' found · ' + esc(k.people.join(', ')) + '</span></div>'; }).join('') + '</div></div>';
+    if ((st.people || []).length) html += '<div class="card"><h2>Results by person</h2><div class="tablewrap" style="margin-top:8px"><table class="t"><thead><tr><th>Who</th><th>Leads</th><th>Sent</th><th>Reply rate</th><th>Interested</th></tr></thead><tbody>' + st.people.map(function (p) { return '<tr style="cursor:default"><td><b>' + esc(p.name) + '</b>' + (p.top_niches.length ? '<div class="tiny mut">' + esc(p.top_niches.map(function (x) { return x.niche; }).join(', ')) + '</div>' : '') + '</td><td>' + n(p.stats.leads) + '</td><td>' + n(p.stats.sent) + '</td><td>' + (p.stats.sent ? p.reply_rate + '%' : '—') + '</td><td>' + n(p.stats.interested) + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
+    html += '</div></div>';
+    main.innerHTML = html;
+    $$('[data-view]').forEach(function (b) { b.onclick = function () { viewSpace(b.dataset.view, b.dataset.name); }; });
+  }
+  function viewSpace(id, name) {
+    S.viewSpace = id || ''; S.viewName = name || '';
+    try { if (id) sessionStorage.setItem('fdlView', JSON.stringify({ id: id, name: name })); else sessionStorage.removeItem('fdlView'); } catch (_) {}
+    S.lists = S.inboxes = S.campaigns = S.fields = null; S.counts = { approvals: 0, unread: 0 };
+    location.hash = id ? '#dashboard' : '#team'; render(); loadCounts();
+  }
+  function drawViewBar() {
+    var vb = $('#viewbar');
+    if (!S.viewSpace) { if (vb) vb.remove(); return; }
+    if (!vb) { vb = document.createElement('div'); vb.id = 'viewbar'; vb.className = 'viewbar'; main.parentNode.insertBefore(vb, main); }
+    vb.innerHTML = ic('eye') + '<span class="grow">You are looking at <b>' + esc(S.viewName || 'a worker') + '\'s</b> own Leads System. Read only; nothing here is yours.</span><button class="b b--sm" id="vbBack">Back to mine</button>';
+    $('#vbBack').onclick = function () { viewSpace(''); };
+  }
+
+  // ============================================================
+  // SETTINGS (admin and workers; each for their own Leads System)
+  // ============================================================
+  var DNAMES = ['Clean letter', 'Accent line', 'Soft card', 'Bold header', 'Photo signature', 'Elegant serif', 'Pastel', 'Dark', 'Corporate', 'Creative studio', 'Personal note', 'Newsletter lite', 'Gradient top', 'Framed', 'Mono tech'];
   async function pSettings() {
     loading(); var d; try { d = await api('/settings'); } catch (e) { return fail(e); }
-    main.innerHTML = '<div class="hero"><div><h1>Settings</h1><p>Who can use the Leads System, your AI key and the sending engine. Only you see this page.</p></div></div><div class="grid g2"><div class="stack">' +
-      '<div class="card"><h2>Worker access</h2><p class="mut">Workers you switch on see a Leads tab in their team app with full access (no code needed). They never see inbox passwords or this page.</p><div class="wlist">' + (d.workers.length ? d.workers.map(function (w) { return '<div class="act"><span class="av">' + (w.avatar ? '<img src="' + esc(w.avatar) + '" alt="" />' : esc(initials(w.name))) + '</span><span class="grow" style="min-width:0"><b class="ell" style="display:block">' + esc(w.name) + '</b><span class="tiny mut">' + esc((w.skills || []).join(', ') || w.email) + (w.status !== 'active' ? ' · ' + esc(w.status) : '') + '</span></span><label class="sw"><input type="checkbox" data-w="' + w.id + '"' + (w.allowed ? ' checked' : '') + ' aria-label="Allow ' + esc(w.name) + '" /><i></i></label></div>'; }).join('') : '<p class="small mut">No workers yet. Add them in the Team tab.</p>') + '</div></div>' +
-      '<div class="card"><h2>Sending engine</h2><p class="mut">Emails go out in small rounds. A round runs whenever someone uses the site (at most once a minute) and while this page is open. To keep sending when nobody is online, add the link below to a free cron service.</p><dl class="kv"><dt>Last round</dt><dd>' + (d.engine.last_run_at ? ago(d.engine.last_run_at) : 'Not yet') + '</dd><dt>Last email</dt><dd>' + (d.engine.last_send_at ? ago(d.engine.last_send_at) : '—') + '</dd>' + (d.engine.last_error ? '<dt>Last problem</dt><dd>' + esc(d.engine.last_error) + '</dd>' : '') + '</dl><h3 style="margin:16px 0 8px;font-size:14px">Cron link (keep it private)</h3><div class="code" id="cronU">' + esc(d.engine.cron_url) + '</div><div class="row" style="margin-top:10px"><button class="b b--sm" id="cronC">' + ic('copy') + 'Copy link</button><button class="b b--sm" id="tickB">' + ic('play') + 'Run a round now</button></div><ol class="small mut" style="margin:12px 0 0;padding-left:18px;line-height:1.8"><li>Make a free account at <b style="color:var(--tx)">cron-job.org</b>.</li><li>Create a cron job with this link, every 1 minute.</li><li>Save. Sending then continues day and night inside each campaign\'s window.</li></ol></div>' +
-      '</div><div class="stack">' +
-      '<div class="card"><h2>Your AI</h2><p class="mut">Give your own AI (ChatGPT, Claude…) a key so it can import leads, personalize them and prepare campaigns. Making a campaign, enrolling and starting wait in Approvals for you. It cannot delete anything or open Settings.</p><div id="aiBox">' + (d.ai.has_key ? '<div class="callout callout--ok small">' + ic('key') + '<span>Key ending in <b>…' + esc(d.ai.last4) + '</b>, made ' + ago(d.ai.created_at) + '.</span></div><div class="row" style="margin-top:12px"><button class="b b--sm" id="aiNew">' + ic('refresh') + 'Make a new key</button><button class="b b--sm b--d" id="aiOff">Switch off</button></div>' : '<button class="b b--p" id="aiNew">' + ic('key') + 'Make an AI key</button>') + '</div><h3 style="margin:16px 0 8px;font-size:14px">Instructions to paste into your AI</h3><div class="code" id="aiDoc" style="white-space:pre-wrap;max-height:220px;overflow:auto">' + esc(aiDoc(d, '<YOUR KEY>')) + '</div><button class="b b--sm" id="aiDocC" style="margin-top:10px">' + ic('copy') + 'Copy instructions</button></div>' +
-      '<div class="card"><h2>Security</h2><p class="mut" style="margin-bottom:10px">The Leads System opens with your 6-digit code (the same one as the private training page). After 4 wrong tries it locks for 15 minutes. Once opened, it stays open on that device for ' + d.unlock_hours + ' hours.</p><button class="b" id="lockNow">' + ic('lock') + 'Lock it now on this device</button></div>' +
-      '</div></div>';
-    $$('[data-w]').forEach(function (c) { c.onchange = async function () { try { await api('/access', { method: 'PUT', body: { worker_id: c.dataset.w, allowed: c.checked } }); toast(c.checked ? 'Access given' : 'Access removed', 'ok'); } catch (e) { c.checked = !c.checked; toast(e.message, 'bad'); } }; });
-    $('#cronC').onclick = function () { copy(d.engine.cron_url); };
-    $('#tickB').onclick = async function () { var b = this; busy(b, true); try { var r = await api('/tick', { method: 'POST' }); toast(r.skipped ? ({ idle: 'Nothing to do right now', recent: 'A round just ran. Try again in half a minute.' }[r.skipped] || 'A round is already running') : 'Round done: ' + (r.sent || 0) + ' sent, ' + (r.replies || 0) + ' replies read', 'ok'); } catch (e) { toast(e.message, 'bad'); } busy(b, false); };
+    var adm = d.kind === 'admin';
+    var html = '<div class="hero"><div><h1>Settings</h1><p>' + (adm ? 'Who gets their own Leads System, your AI, how your emails look and the sending engine. Only you see this page.' : 'Your own Leads System: your AI, how your emails look and your research keys. Only you see this.') + '</p></div></div><div class="grid g2"><div class="stack">';
+    if (adm) html += '<div class="card"><h2>Worker access</h2><p class="mut">A worker you switch on gets their <b>own</b> Leads System in their team app: their own leads, inboxes, research and AI key. Their work does not show up in yours; you can open it from Team. "Own look" lets them send with their own picture and name instead of anything First Digitals.</p><div class="wlist">' + (d.workers.length ? d.workers.map(function (w) {
+      return '<div class="act wrow"><span class="av">' + (w.avatar ? '<img src="' + esc(w.avatar) + '" alt="" />' : esc(initials(w.name))) + '</span><span class="grow" style="min-width:0"><b class="ell" style="display:block">' + esc(w.name) + '</b><span class="tiny mut">' + (w.allowed ? n(w.stats.leads) + ' leads · ' + n(w.stats.sent) + ' sent · ' + n(w.stats.research_runs) + ' searches' : esc((w.skills || []).join(', ') || w.email)) + (w.status !== 'active' ? ' · ' + esc(w.status) : '') + '</span></span>' +
+        '<label class="sw sw--sm" title="Own picture in emails"' + (w.allowed ? '' : ' hidden') + '><input type="checkbox" data-img="' + w.id + '"' + (w.own_image ? ' checked' : '') + ' /><i></i><span class="tiny">Own look</span></label>' +
+        '<label class="sw"><input type="checkbox" data-w="' + w.id + '"' + (w.allowed ? ' checked' : '') + ' aria-label="Access for ' + esc(w.name) + '" /><i></i></label></div>';
+    }).join('') : '<p class="mut small">No workers yet.</p>') + '</div></div>';
+    html += lookCard(d);
+    if (adm) html += '<div class="card"><h2>Sending engine</h2><p class="mut">Emails go out in small rounds, for you and for every worker with access. A round runs whenever someone uses the site (at most once a minute) and while this page is open. To keep sending when nobody is online, add the link below to a free cron service.</p><dl class="kv"><dt>Last round</dt><dd>' + (d.engine.last_run_at ? ago(d.engine.last_run_at) : 'Not yet') + '</dd><dt>Last email</dt><dd>' + (d.engine.last_send_at ? ago(d.engine.last_send_at) : '—') + '</dd>' + (d.engine.last_error ? '<dt>Last problem</dt><dd>' + esc(d.engine.last_error) + '</dd>' : '') + '</dl><h3 style="margin:16px 0 8px;font-size:14px">Cron link (keep it private)</h3><div class="code" id="cronU">' + esc(d.engine.cron_url) + '</div><div class="row" style="margin-top:10px"><button class="b b--sm" id="cronC">' + ic('copy') + 'Copy link</button><button class="b b--sm" id="tickB">' + ic('play') + 'Run a round now</button></div></div>';
+    html += '</div><div class="stack">';
+    html += '<div class="card"><h2>Your AI</h2><p class="mut">Connect your own AI (ChatGPT, Claude, Cursor…) by <b>MCP</b> or with the API key. It can research, import, personalize, write campaigns and read replies in ' + (adm ? 'your' : 'your own') + ' Leads System. Making a campaign, enrolling and starting wait in Approvals for you. It cannot delete anything or open Settings.</p><div id="aiBox">' +
+      (d.ai.has_key ? '<div class="callout callout--ok small">' + ic('key') + '<span>Key ending in <b>…' + esc(d.ai.last4) + '</b>, made ' + ago(d.ai.created_at) + '.</span></div><div class="row" style="margin-top:12px"><button class="b b--sm" id="aiNew">' + ic('refresh') + 'Make a new key</button><button class="b b--sm b--d" id="aiOff">Switch off</button></div>' : '<button class="b b--p" id="aiNew">' + ic('key') + 'Make an AI key</button>') + '</div>' +
+      '<h3 style="margin:16px 0 8px;font-size:14px">MCP server address</h3><div class="code">' + esc(d.mcp_url) + '</div><p class="hint" style="margin:6px 0 0">In your AI app add a "custom connector / MCP server" with this address and the header <b>Authorization: Bearer &lt;your key&gt;</b>. Apps that only take an address: use the one shown when you make a key.</p>' +
+      '<h3 style="margin:16px 0 8px;font-size:14px">Instructions for your AI</h3><div class="code" style="white-space:pre-wrap;max-height:160px;overflow:auto" id="aiDoc">' + esc(aiDoc(d, '<your key>')) + '</div><button class="b b--sm" id="aiDocC" style="margin-top:10px">' + ic('copy') + 'Copy instructions</button></div>';
+    html += '<div class="card"><h2>Research keys <span class="chip c-mut nodot">optional</span></h2><p class="mut">Research works for free. For bigger or faster searches you can add your own keys. They are stored encrypted and never shown again.</p><div class="stack" style="gap:10px"><label class="f"><span>Apify token ' + (d.research_keys.apify ? '<span class="chip c-ok">saved</span>' : '') + '</span><input class="in" id="kApify" type="password" autocomplete="off" placeholder="' + (d.research_keys.apify ? 'Saved. Type to replace' : 'apify_api_…') + '" /></label><label class="f"><span>Hunter.io key ' + (d.research_keys.hunter ? '<span class="chip c-ok">saved</span>' : '') + '</span><input class="in" id="kHunter" type="password" autocomplete="off" placeholder="' + (d.research_keys.hunter ? 'Saved. Type to replace' : 'For finding emails') + '" /></label><div class="row"><button class="b b--sm" id="kSave">Save keys</button>' + (d.research_keys.apify || d.research_keys.hunter ? '<button class="b b--sm b--g" id="kClear">Remove keys</button>' : '') + '</div></div></div>';
+    if (adm) html += '<div class="card"><h2>Security</h2><p class="mut" style="margin-bottom:10px">The Leads System opens with your 6-digit code. After 4 wrong tries it locks for 15 minutes. Once opened, it stays open on that device for ' + d.unlock_hours + ' hours.</p><button class="b" id="lockNow">' + ic('lock') + 'Lock it now on this device</button></div>';
+    else html += '<div class="card"><h2>Your space</h2><p class="mut" style="margin:0">Up to ' + n(d.limits.leads) + ' leads. Send from your own inbox (add it under Inboxes). The admin can look at your Leads System to help you, and the AI learns from what works across the team.</p></div>';
+    html += '</div></div>';
+    main.innerHTML = html;
+    bindLook(d);
+    $$('[data-w]').forEach(function (c) { c.onchange = async function () { try { await api('/access', { method: 'PUT', body: { worker_id: c.dataset.w, allowed: c.checked } }); toast(c.checked ? 'Access given: they now have their own Leads System' : 'Access removed (their work is kept)', 'ok'); var im = c.closest('.wrow').querySelector('[data-img]'); if (im) im.closest('label').hidden = !c.checked; } catch (e) { c.checked = !c.checked; toast(e.message, 'bad'); } }; });
+    $$('[data-img]').forEach(function (c) { c.onchange = async function () { try { await api('/access', { method: 'PUT', body: { worker_id: c.dataset.img, own_image: c.checked } }); toast(c.checked ? 'They can now send with their own picture and name' : 'Own picture switched off', 'ok'); } catch (e) { c.checked = !c.checked; toast(e.message, 'bad'); } }; });
+    var cc = $('#cronC'); if (cc) cc.onclick = function () { copy(d.engine.cron_url); };
+    var tb = $('#tickB'); if (tb) tb.onclick = async function () { var b = this; busy(b, true); try { var r = await api('/tick', { method: 'POST' }); toast(r.skipped ? ({ idle: 'Nothing to do right now', recent: 'A round just ran. Try again in half a minute.' }[r.skipped] || 'A round is already running') : 'Round done: ' + (r.sent || 0) + ' sent, ' + (r.replies || 0) + ' replies read', 'ok'); } catch (e) { toast(e.message, 'bad'); } busy(b, false); };
     $('#aiDocC').onclick = function () { copy($('#aiDoc').textContent); };
-    $('#lockNow').onclick = async function () { await api('/lock', { method: 'POST' }); S.me.locked = true; renderGate(); };
+    var ln = $('#lockNow'); if (ln) ln.onclick = async function () { await api('/lock', { method: 'POST' }); S.me.locked = true; renderGate(); };
+    $('#kSave').onclick = async function () { var b = this; var body = {}; if ($('#kApify').value.trim()) body.apify = $('#kApify').value.trim(); if ($('#kHunter').value.trim()) body.hunter = $('#kHunter').value.trim(); if (!Object.keys(body).length) return toast('Type a key first'); busy(b, true); try { await api('/scout/keys', { method: 'PUT', body: body }); toast('Keys saved', 'ok'); pSettings(); } catch (e) { busy(b, false); toast(e.message, 'bad'); } };
+    var kc = $('#kClear'); if (kc) kc.onclick = async function () { if (!(await confirmBox('Remove research keys?', 'Research goes back to the free search only.', 'Remove', true))) return; await api('/scout/keys', { method: 'PUT', body: { apify: null, hunter: null } }); pSettings(); };
     $('#aiNew').onclick = async function () {
       if (d.ai.has_key && !(await confirmBox('Make a new key?', 'The old key stops working straight away.', 'Make new key'))) return;
-      try { var r = await api('/ai-key', { method: 'POST', body: {} }); var m = overlay(head('Your AI key') + '<div class="sh__b"><p class="mut" style="margin-top:0">Copy it now. For safety it is not shown again.</p><div class="code">' + esc(r.key) + '</div><h3 style="margin:16px 0 8px;font-size:14px">Instructions with the key filled in</h3><div class="code" style="white-space:pre-wrap;max-height:240px;overflow:auto" id="kd">' + esc(aiDoc(d, r.key)) + '</div></div><div class="sh__f"><button class="b" id="kc">' + ic('copy') + 'Copy key</button><button class="b b--p" id="kdc">' + ic('copy') + 'Copy instructions</button></div>', { onClose: pSettings }); $('#kc', m.el).onclick = function () { copy(r.key); }; $('#kdc', m.el).onclick = function () { copy($('#kd', m.el).textContent); }; } catch (e) { toast(e.message, 'bad'); }
+      try {
+        var r = await api('/ai-key', { method: 'POST', body: {} });
+        var m = overlay(head('Your AI key') + '<div class="sh__b"><p class="mut" style="margin-top:0">Copy it now. For safety it is not shown again.</p><div class="code">' + esc(r.key) + '</div><h3 style="margin:16px 0 8px;font-size:14px">MCP address with the key in it</h3><p class="hint" style="margin:-4px 0 8px">For apps that only ask for an address. Keep it private, it works like a password.</p><div class="code">' + esc(d.mcp_url + '/' + r.key) + '</div><h3 style="margin:16px 0 8px;font-size:14px">Instructions with the key filled in</h3><div class="code" style="white-space:pre-wrap;max-height:200px;overflow:auto" id="kd">' + esc(aiDoc(d, r.key)) + '</div></div><div class="sh__f"><button class="b" id="kc">' + ic('copy') + 'Copy key</button><button class="b" id="kmc">' + ic('copy') + 'Copy MCP address</button><button class="b b--p" id="kdc">' + ic('copy') + 'Copy instructions</button></div>', { onClose: pSettings });
+        $('#kc', m.el).onclick = function () { copy(r.key); }; $('#kmc', m.el).onclick = function () { copy(d.mcp_url + '/' + r.key); }; $('#kdc', m.el).onclick = function () { copy($('#kd', m.el).textContent); };
+      } catch (e) { toast(e.message, 'bad'); }
     };
     var off = $('#aiOff'); if (off) off.onclick = async function () { if (!(await confirmBox('Switch off the AI key?', 'Your AI loses access straight away.', 'Switch off', true))) return; await api('/ai-key', { method: 'DELETE' }); pSettings(); };
   }
+  // ----- how my emails look -----
+  function lookCard(d) {
+    var b = d.brand; var own = d.own_image;
+    return '<div class="card" id="lookCard"><h2>How your emails look</h2><p class="mut">Pick one of 15 designs, or <b>none</b> so it goes as an ordinary email from you. Only your own details are used' + (d.kind === 'admin' ? '' : ', never First Digitals') + '.</p>' +
+      '<div class="dgrid" id="dGrid" role="radiogroup" aria-label="Email design"><button type="button" class="dopt' + (b.design === 'none' ? ' on' : '') + '" data-d="none" role="radio" aria-checked="' + (b.design === 'none') + '"><span class="dthumb dthumb--none">Aa</span><b>None</b><i>Ordinary email</i></button>' +
+      DNAMES.map(function (nm, i) { var id = String(i + 1); return '<button type="button" class="dopt' + (b.design === id ? ' on' : '') + '" data-d="' + id + '" role="radio" aria-checked="' + (b.design === id) + '"><span class="dthumb dthumb--' + id + '"><i></i><i></i><i></i></span><b>' + esc(nm) + '</b><i>Design ' + id + '</i></button>'; }).join('') + '</div>' +
+      '<div class="lookgrid"><div class="stack" style="gap:10px">' +
+      '<div class="fgrid"><label class="f"><span>Your name</span><input class="in" data-b="sender_name" value="' + esc(b.sender_name) + '" maxlength="120" placeholder="As people should see it" /></label><label class="f"><span>Business</span><input class="in" data-b="company" value="' + esc(b.company) + '" maxlength="120" /></label></div>' +
+      '<div class="fgrid"><label class="f"><span>Role</span><input class="in" data-b="role" value="' + esc(b.role) + '" maxlength="120" placeholder="e.g. Video editor" /></label><label class="f"><span>Website</span><input class="in" data-b="website" value="' + esc(b.website) + '" maxlength="200" placeholder="yoursite.com" /></label></div>' +
+      '<div class="fgrid"><label class="f"><span>Phone <span class="hint">(optional)</span></span><input class="in" data-b="phone" value="' + esc(b.phone) + '" maxlength="120" /></label><label class="f"><span>Colour</span><span class="row" style="flex-wrap:nowrap"><input type="color" class="cpick" data-b="accent" value="' + esc(b.accent || '#c81e1e') + '" aria-label="Accent colour" /><span class="tiny mut">Used by the design</span></span></label></div>' +
+      '<label class="f"><span>Sign-off <span class="hint">(optional)</span></span><textarea class="in" rows="2" data-b="signature" maxlength="600" placeholder="e.g. Talk soon,&#10;Jane">' + esc(b.signature) + '</textarea></label>' +
+      '<div class="card" style="padding:12px;background:rgba(0,0,0,.18)"><b class="small">Your picture</b>' + (own ? '<div class="row" style="margin-top:8px;flex-wrap:nowrap"><span class="bimg bimg--' + esc(b.image_shape) + '" id="bImg">' + (b.image ? '<img src="' + esc(b.image) + '" alt="" />' : esc(initials(b.sender_name || S.me.name))) + '</span><div class="stack grow" style="gap:6px"><div class="row"><label class="b b--sm">' + ic('upload') + 'Choose picture<input type="file" accept="image/*" id="bFile" hidden /></label>' + (b.image ? '<button type="button" class="b b--sm b--g" id="bRm">Remove</button>' : '') + '</div><select class="in" data-b="image_shape" style="min-height:34px;padding:5px 30px 5px 10px;font-size:13px"><option value="circle"' + (b.image_shape === 'circle' ? ' selected' : '') + '>Round photo</option><option value="square"' + (b.image_shape === 'square' ? ' selected' : '') + '>Square photo</option><option value="logo"' + (b.image_shape === 'logo' ? ' selected' : '') + '>Logo</option></select></div></div><p class="tiny mut" style="margin:8px 0 0">It travels inside the email, so it shows without outside links.</p>' : '<p class="tiny mut" style="margin:6px 0 0">The admin has not switched on your own picture yet. The designs show your initials.</p>') + '</div>' +
+      '<div class="stack" style="gap:8px"><label class="sw"><input type="checkbox" data-b="signature_on_plain"' + (b.signature_on_plain ? ' checked' : '') + ' /><i></i>Add my sign-off and details to ordinary emails too</label><label class="sw"><input type="checkbox" data-b="no_site_links"' + (b.no_site_links ? ' checked' : '') + ' /><i></i>No tracking links (unsubscribe by reply; no open or click counts)</label></div>' +
+      '<div class="row"><button class="b b--p" id="bSave">Save look</button><span class="hint" id="bState"></span></div>' +
+      '</div><div class="lookpv"><div class="small mut" style="margin-bottom:6px">' + ic('eye') + ' What the lead sees</div><iframe id="bPv" title="Email preview" sandbox=""></iframe></div></div></div>';
+  }
+  function bindLook(d) {
+    var card = $('#lookCard'); if (!card) return;
+    var cur = { design: d.brand.design }; var img; // undefined = unchanged
+    function body() { var o = { design: cur.design }; $$('[data-b]', card).forEach(function (x) { o[x.dataset.b] = x.type === 'checkbox' ? x.checked : x.value; }); if (img !== undefined) o.image = img; return o; }
+    var t = null;
+    function pv() { clearTimeout(t); t = setTimeout(async function () { try { var bb = body(); var r = await api('/designs/preview', { method: 'POST', body: { design: cur.design, brand: Object.assign({}, bb, { image: img === undefined ? undefined : img }) } }); $('#bPv').srcdoc = r.html; } catch (_) {} }, 300); }
+    $('#dGrid').onclick = function (e) { var b = e.target.closest('[data-d]'); if (!b) return; cur.design = b.dataset.d; $$('[data-d]', card).forEach(function (x) { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); }); $('#bState').textContent = 'Not saved yet'; pv(); };
+    card.addEventListener('input', function (e) { if (e.target.dataset.b) { $('#bState').textContent = 'Not saved yet'; pv(); } });
+    card.addEventListener('change', function (e) { if (e.target.dataset.b === 'image_shape') { var s = $('#bImg'); if (s) s.className = 'bimg bimg--' + e.target.value; } });
+    var f = $('#bFile'); if (f) f.onchange = async function () { var file = f.files[0]; if (!file) return; try { img = await shrinkImage(file, $('[data-b=image_shape]', card).value === 'logo'); $('#bImg').innerHTML = '<img src="' + img + '" alt="" />'; $('#bState').textContent = 'Not saved yet'; pv(); } catch (e) { toast(e.message, 'bad'); } };
+    var rm = $('#bRm'); if (rm) rm.onclick = function () { img = ''; $('#bImg').textContent = initials(body().sender_name || S.me.name); rm.remove(); $('#bState').textContent = 'Not saved yet'; pv(); };
+    $('#bSave').onclick = async function () { var b = this; busy(b, true); try { await api('/brand', { method: 'PUT', body: body() }); img = undefined; toast('Email look saved', 'ok'); $('#bState').textContent = 'Saved'; } catch (e) { toast(e.message, 'bad'); } busy(b, false); };
+    pv();
+  }
+  // make a picture small enough to travel inside emails (< ~140 KB)
+  function shrinkImage(file, logo) {
+    return new Promise(function (res, rej) {
+      if (!/^image\//.test(file.type)) return rej(new Error('Pick a picture (JPG or PNG).'));
+      var fr = new FileReader(); fr.onerror = function () { rej(new Error('Could not read that file.')); };
+      fr.onload = function () {
+        var im = new Image(); im.onerror = function () { rej(new Error('That picture could not be opened.')); };
+        im.onload = function () {
+          var max = logo ? 360 : 240; var tries = [max, 200, 160, 120];
+          for (var i = 0; i < tries.length; i++) {
+            var sc = Math.min(1, tries[i] / Math.max(im.width, im.height)); var w = Math.max(1, Math.round(im.width * sc)); var h = Math.max(1, Math.round(im.height * sc));
+            var c = document.createElement('canvas'); c.width = w; c.height = h; var x = c.getContext('2d');
+            if (!logo) { x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); }
+            x.drawImage(im, 0, 0, w, h);
+            var out = logo ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.86);
+            if (out.length > 180000 && logo) out = c.toDataURL('image/jpeg', 0.86);
+            if (out.length < 180000) return res(out);
+          }
+          rej(new Error('That picture is too big. Try a smaller one.'));
+        };
+        im.src = fr.result;
+      };
+      fr.readAsDataURL(file);
+    });
+  }
   function aiDoc(d, key) {
-    return 'You can run my email outreach in the First Digitals Leads System.\n\nAPI base: ' + d.api_base + '\nSend this header on every request: X-Leads-Key: ' + key + '\nAll bodies are JSON. GET ' + d.api_base + '/help lists every endpoint.\n\nRules:\n- Making a campaign (POST /campaigns), enrolling leads (POST /campaigns/:id/enroll) and starting (POST /campaigns/:id/start) return 202 "pending_approval". I approve them myself. Tell me when something is waiting.\n- Templates: {{first_name}} {{last_name}} {{company}} {{title}} {{sender_first_name}} and custom fields as {{custom:key}} (always with custom:). Fallbacks: {{first_name|there}}.\n- Personalize with POST /leads/personalize {"leads":[{"lead_id":"…","custom_fields":{"subject_line":"…","opener":"…","follow_up_subject":"…","follow_up_line":"…","third_follow_up_subject":"…","third_follow_up_line":"…"}}]}. Send the full set of fields each time.\n- A later email with an empty subject is sent as "Re: <first subject>" in the same thread.\n- Never write [placeholders] in emails; an email with a leftover placeholder is not sent.\n- Import leads: POST /leads/import {"leads":[{"email":"…","first_name":"…","company":"…", "any_column":"…"}], "new_list_name":"…"}.\n- Check stats: GET /campaigns/:id/stats. Replies: GET /replies.';
+    return 'You can run my email outreach and lead research in my Leads System.\n\nMCP (best): connect to ' + d.mcp_url + ' with the header Authorization: Bearer ' + key + ' and use its tools.\n\nOr the API: base ' + d.api_base + ', send the header X-Leads-Key: ' + key + ' on every request. All bodies are JSON. GET ' + d.api_base + '/help lists every endpoint.\n\nResearch:\n- POST /scout/runs {"keywords":"life coach","location":"New York","source":"instagram","limit":25,"min_followers":100,"min_posts":10,"require_website":true} starts a search and works ~15 s.\n- POST /scout/runs/:id/continue again and again until "status" is "done". Then POST /scout/runs/:id/add {"list_name":"NY coaches"} adds the good ones (with an email) as leads.\n- Check one: POST /scout/profile {"handle":"@name"} or {"website":"site.com"}; email only: POST /scout/email {"website":"site.com"}.\n\nRules:\n- Making a campaign (POST /campaigns), enrolling leads (POST /campaigns/:id/enroll) and starting (POST /campaigns/:id/start) return 202 "pending_approval". I approve them myself. Tell me when something is waiting.\n- Templates: {{first_name}} {{last_name}} {{company}} {{title}} {{sender_first_name}} and custom fields as {{custom:key}} (always with custom:). Fallbacks: {{first_name|there}}. Research adds {{custom:instagram}} {{custom:website}} {{custom:niche}} {{custom:location}} {{custom:research_notes}}.\n- Personalize with POST /leads/personalize {"leads":[{"lead_id":"…","custom_fields":{"opener":"…","subject_line":"…"}}]}.\n- Email look: a campaign can have "design": "" (my default), "none" (ordinary email) or "1"–"15". GET /designs lists them.\n- Never invent facts about a lead. Write short, plain, friendly emails.';
   }
 
   // ---------- start ----------
@@ -747,6 +996,7 @@
     try { S.me = await (await fetch('/api/fdl/me', { credentials: 'same-origin' })).json(); } catch (_) { S.me = { kind: 'none' }; }
     if (S.me.kind === 'none' || S.me.locked || S.me.denied) return renderGate();
     if (S.me.kind === 'worker') { var bk = $('#back'); bk.href = '/team/'; }
+    if (S.me.admin && !fromGate) { try { var vw = JSON.parse(sessionStorage.getItem('fdlView') || 'null'); if (vw && vw.id) { S.viewSpace = vw.id; S.viewName = vw.name; } } catch (_) {} }
     render();
     if (fromGate) toast('Opened', 'ok');
     loadCounts();

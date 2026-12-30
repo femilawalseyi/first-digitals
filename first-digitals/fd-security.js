@@ -404,6 +404,9 @@ module.exports = function createSecurity(d) {
   function sameSite(req, res, next) {
     if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
     if (!req.path.startsWith('/api/')) return next();
+    // Leads System AI calls sign in with a key, never a cookie, so another site cannot ride on a session (Task 61)
+    if (/^\/api\/fdl\/mcp(\/|$)/.test(req.path)) return next();
+    if (req.path.startsWith('/api/fdl/') && (req.headers['x-leads-key'] || /^Bearer\s+fdl_/.test(String(req.headers.authorization || '')))) return next();
     const origin = String(req.headers.origin || '');
     const site = String(req.headers['sec-fetch-site'] || '');
     const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();

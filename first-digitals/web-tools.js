@@ -813,7 +813,7 @@ module.exports = function mountWebTools(app, d) {
     res.json({ ok: true });
   }));
 
-  const api = { safeFetch, checkUrl, mediaSearch: async (q, kind, src) => mediaSearch(await readStore(), q, kind, src), pinterest: async (q) => pinterestSearch(await readStore(), q), pinOf, readPage, cleanName, LIBS: Object.keys(LIBS) };
+  const api = { webSearch: async (q, page) => webSearch(await readStore(), q, page), safeFetch, checkUrl, mediaSearch: async (q, kind, src) => mediaSearch(await readStore(), q, kind, src), pinterest: async (q) => pinterestSearch(await readStore(), q), pinOf, readPage, cleanName, LIBS: Object.keys(LIBS) };
   app.locals.fdWebTools = api;
   return api;
 };

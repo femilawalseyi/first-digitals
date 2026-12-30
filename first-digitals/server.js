@@ -116,6 +116,7 @@ function normalizeStore(raw) {
     webtools: raw.webtools && typeof raw.webtools === 'object' ? raw.webtools : undefined,
     chatCalls: raw.chatCalls && typeof raw.chatCalls === 'object' ? raw.chatCalls : undefined, // Task 56: calls from the chats
     fdLeads: raw.fdLeads && typeof raw.fdLeads === 'object' ? raw.fdLeads : undefined, // Task 59: First Digitals Leads System
+    fdLeadsW: raw.fdLeadsW && typeof raw.fdLeadsW === 'object' && !Array.isArray(raw.fdLeadsW) ? raw.fdLeadsW : undefined, // Task 61: each worker's own Leads System
     security: raw.security && typeof raw.security === 'object' ? raw.security : undefined, // Task 60: admin sessions, devices, wrong tries
     alerts: { ...base.alerts, ...(raw.alerts || {}) }
   };
