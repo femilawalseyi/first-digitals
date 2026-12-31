@@ -89,23 +89,39 @@
   // ---------- shell ----------
   var NAV = [['dashboard', 'Dashboard', 'dash'], ['leads', 'Leads', 'users'], ['research', 'Research', 'search'], ['lists', 'Lists', 'list'], ['audience', 'Audience', 'target'], ['campaigns', 'Campaigns', 'send'], ['replies', 'Replies', 'reply'], ['inboxes', 'Inboxes', 'inbox'], ['approvals', 'Approvals', 'shield'], ['team', 'Team', 'eye'], ['settings', 'Settings', 'gear']];
   function route() { var h = (location.hash || '#dashboard').slice(1).split('/'); return { page: h[0] || 'dashboard', id: h[1] || '', sub: h[2] || '' }; }
+  var NAV_GROUPS = [['Leads', ['dashboard', 'leads', 'lists', 'audience', 'research']], ['Outreach', ['campaigns', 'replies', 'inboxes', 'approvals']], ['Yours', ['team', 'settings']]];
+  var PAGE_T = { campaign: 'Campaign', 'new-campaign': 'New campaign', list: 'List', segment: 'Saved audience' };
+  function navTop(r) { return r.page === 'campaign' || r.page === 'new-campaign' ? 'campaigns' : r.page === 'list' ? 'lists' : r.page === 'segment' ? 'audience' : r.page; }
   function drawNav() {
-    var r = route(); var top = r.page === 'campaign' || r.page === 'new-campaign' ? 'campaigns' : r.page;
+    var r = route(); var top = navTop(r);
+    document.body.classList.remove('gated');
     drawViewBar();
-    $('#nav').innerHTML = NAV.filter(function (x) { if (x[0] === 'settings') return S.me && S.me.settings && !S.viewSpace; if (x[0] === 'team') return S.me && S.me.admin && !S.viewSpace; return true; }).map(function (x) {
-      var c = x[0] === 'approvals' ? S.counts.approvals : x[0] === 'replies' ? S.counts.unread : 0;
-      return '<a href="#' + x[0] + '" class="' + (top === x[0] ? 'on' : '') + '"' + (top === x[0] ? ' aria-current="page"' : '') + '>' + ic(x[2]) + '<span>' + x[1] + '</span>' + (c ? '<span class="n">' + (c > 99 ? '99+' : c) + '</span>' : '') + '</a>';
+    var show = function (x) { if (x[0] === 'settings') return S.me && S.me.settings && !S.viewSpace; if (x[0] === 'team') return S.me && S.me.admin && !S.viewSpace; return true; };
+    var byId = {}; NAV.forEach(function (x) { byId[x[0]] = x; });
+    var total = 0;
+    $('#nav').innerHTML = NAV_GROUPS.map(function (g) {
+      var items = g[1].map(function (id) { return byId[id]; }).filter(function (x) { return x && show(x); });
+      if (!items.length) return '';
+      return '<div class="nav__h">' + esc(g[0] === 'Yours' && !(S.me && S.me.admin) ? 'You' : g[0] === 'Yours' ? 'Admin' : g[0]) + '</div>' + items.map(function (x) {
+        var c = x[0] === 'approvals' ? S.counts.approvals : x[0] === 'replies' ? S.counts.unread : 0; total += c || 0;
+        return '<a href="#' + x[0] + '" class="' + (top === x[0] ? 'on' : '') + '"' + (top === x[0] ? ' aria-current="page"' : '') + '>' + ic(x[2]) + '<span>' + x[1] + '</span>' + (c ? '<span class="n">' + (c > 99 ? '99+' : c) + '</span>' : '') + '</a>';
+      }).join('');
     }).join('');
-    var on = $('#nav a.on'); if (on && on.scrollIntoView && window.innerWidth < 760) try { on.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (_) {}
-    $('#right').innerHTML = S.me ? '<span class="me"><span class="av">' + esc(initials(S.me.name)) + '</span><b>' + esc(S.me.name) + '</b></span>' + (S.me.kind === 'admin' || S.me.own_lock ? '<button class="b b--g b--ic" id="lockb" title="Lock now" aria-label="Lock the Leads System">' + ic('lock') + '</button>' : '') : '';
+    var cur = byId[top]; $('#mTitle').textContent = PAGE_T[r.page] || (cur ? cur[1] : 'Leads System');
+    var mn = $('#menuN'); if (mn) { mn.hidden = !total; mn.textContent = total > 99 ? '99+' : total; }
+    $('#right').innerHTML = S.me ? '<span class="me"><span class="av">' + esc(initials(S.me.name)) + '</span><span style="min-width:0"><b style="display:block">' + esc(S.me.name) + '</b><span class="tiny mut">' + (S.me.admin ? 'Admin' : 'Your own Leads System') + '</span></span></span>' + (S.me.kind === 'admin' || S.me.own_lock ? '<button class="b b--g b--ic" id="lockb" title="Lock now" aria-label="Lock the Leads System">' + ic('lock') + '</button>' : '') : '';
     var lb = $('#lockb'); if (lb) lb.onclick = async function () { await api('/lock', { method: 'POST' }).catch(function () {}); S.me.locked = true; renderGate(); };
   }
+  function menu(open) { var sd = $('#side'); sd.classList.toggle('open', open); $('#scrim').hidden = !open; $('#menuB').setAttribute('aria-expanded', String(open)); document.body.style.overflow = open ? 'hidden' : ''; if (open) { var a = $('#nav a.on') || $('#nav a'); if (a) a.focus(); } }
+  $('#menuB').onclick = function () { menu(true); }; $('#sideX').onclick = function () { menu(false); }; $('#scrim').onclick = function () { menu(false); };
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && $('#side').classList.contains('open')) menu(false); });
+  $('#nav').addEventListener('click', function (e) { if (e.target.closest('a')) menu(false); });
   async function loadCounts() { try { var d = await api('/dashboard', { quiet: true }); S.counts.approvals = d.approvals; S.counts.unread = d.replies.unread; drawNav(); return d; } catch (_) { return null; } }
   function render() {
     if (!S.me || S.me.locked || S.me.denied || S.me.kind === 'none') return renderGate();
     drawNav();
     var r = route();
-    var f = { dashboard: pDash, leads: pLeads, lists: pLists, campaigns: pCampaigns, campaign: pCampaign, 'new-campaign': pWizard, replies: pReplies, inboxes: pInboxes, approvals: pApprovals, settings: pSettings, research: pResearch, team: pTeam, audience: pAudience }[r.page] || pDash;
+    var f = { dashboard: pDash, leads: pLeads, lists: pLists, campaigns: pCampaigns, campaign: pCampaign, 'new-campaign': pWizard, replies: pReplies, inboxes: pInboxes, approvals: pApprovals, settings: pSettings, research: pResearch, team: pTeam, audience: pAudience, list: pList, segment: pSegment }[r.page] || pDash;
     if (r.page === 'settings' && (!S.me.settings || S.viewSpace)) return pDash(r);
     if (r.page === 'team' && (!S.me.admin || S.viewSpace)) return pDash(r);
     f(r);
@@ -125,7 +141,7 @@
 
   // ---------- the code gate ----------
   function renderGate() {
-    $('#nav').innerHTML = ''; $('#right').innerHTML = '';
+    $('#nav').innerHTML = ''; $('#right').innerHTML = ''; document.body.classList.add('gated');
     var me = S.me || {};
     if (me.kind === 'none' || !me.kind) { main.innerHTML = '<div class="gate"><div class="gate__box"><div class="gate__ic">' + ic('lock') + '</div><h1>Please sign in</h1><p>Sign in to the First Digitals admin (or your team app) first.</p><a class="b b--p" href="/admin" target="_top">Go to sign in</a></div></div>'; return; }
     if (me.denied) { main.innerHTML = '<div class="gate"><div class="gate__box"><div class="gate__ic">' + ic('shield') + '</div><h1>No access yet</h1><p>The admin has not given you access to the Leads System. Ask them to switch you on in Leads System → Settings.</p></div></div>'; return; }
@@ -187,21 +203,26 @@
   // ============================================================
   async function pLeads() {
     if (!S.lists || !S.campaigns || !S.aud) { loading(); try { await need(['lists', 'campaigns', 'segments']); } catch (e) { return fail(e); } } else need(['segments']).then(drawVBar).catch(function () {});
-    var q = S.leadsQ;
-    main.innerHTML = '<div class="hero"><div><h1>Leads</h1><p>Everyone you might email. Click a lead to see and edit everything about them.</p></div><div class="hero__act"><button class="b" id="expB">' + ic('download') + 'Export</button><button class="b" id="addB">' + ic('plus') + 'Add lead</button><button class="b b--p" id="impB">' + ic('upload') + 'Import CSV</button></div></div>' +
+    var q = S.leadsQ; var ctx = leadsCtx();
+    if (!ctx && S.fromCtx) { q.list = ''; q.segment = ''; q.page = 1; S.fromCtx = false; }
+    var heroL = ctx ? '<div class="hero"><div style="min-width:0"><a class="backb" href="' + ctx.back + '">' + ic('back') + ctx.backL + '</a><h1 class="ell">' + esc(ctx.name) + '</h1><p>' + esc(ctx.sub) + '</p></div><div class="hero__act">' + (ro() ? '' : '<button class="b" id="ctxEn">' + ic('send') + 'Enroll in a campaign</button>') + '<button class="b" id="expB">' + ic('download') + 'Export</button>' + (ro() || ctx.type !== 'list' ? '' : '<button class="b" id="ctxRen">' + ic('edit') + 'Rename</button>') + '</div></div>'
+      : '<div class="hero"><div><h1>Leads</h1><p>Everyone you might email. Leads are saved in <a href="#lists">lists</a>; click a lead to see and edit everything about them.</p></div><div class="hero__act"><button class="b" id="expB">' + ic('download') + 'Export</button><button class="b" id="addB">' + ic('plus') + 'Add lead</button><button class="b b--p" id="impB">' + ic('upload') + 'Import CSV</button></div></div>';
+    main.innerHTML = heroL +
       '<div id="vbar"></div><div class="toolbar"><label class="search"><span class="sr">Search leads</span>' + ic('search') + '<input class="in" id="lq" type="search" placeholder="Search name, email, company" value="' + esc(q.q) + '" /></label>' +
       sel('lst', 'Status', [['', 'Any status']].concat(Object.keys(LS).map(function (k) { return [k, LS[k][0]]; })), q.status) +
-      sel('lli', 'List', [['', 'Any list'], ['none', 'In no list']].concat((S.lists || []).map(function (l) { return [l.id, l.name + ' (' + l.lead_count + ')']; })), q.list) +
+      (ctx && ctx.type === 'list' ? '' : sel('lli', 'List', [['', 'Any list'], ['none', 'In no list']].concat((S.lists || []).map(function (l) { return [l.id, l.name + ' (' + l.lead_count + ')']; })), q.list)) +
       sel('lca', 'Campaign', [['', 'Any campaign']].concat((S.campaigns || []).map(function (c) { return [c.id, c.name]; })), q.campaign) +
       sel('lve', 'Email check', [['', 'Any email check'], ['safe', 'Safe'], ['good', 'Safe + catch-all'], ['catch_all', 'Catch-all'], ['risky', 'Risky'], ['unknown', 'Unknown'], ['bad', 'Invalid / disposable / dangerous'], ['unchecked', 'Not checked']], q.verify) +
-      ((S.segments || []).length ? sel('lsg', 'Audience', [['', 'Any audience']].concat(S.segments.map(function (x) { return [x.id, x.name + ' (' + x.count + ')']; })), q.segment) : '') +
+      ((S.segments || []).length && !(ctx && ctx.type === 'segment') ? sel('lsg', 'Audience', [['', 'Any audience']].concat(S.segments.map(function (x) { return [x.id, x.name + ' (' + x.count + ')']; })), q.segment) : '') +
       sel('lso', 'Sort', [['new', 'Newest'], ['name', 'Name'], ['company', 'Company'], ['score', 'Buying signal']], q.sort) + '</div>' +
       '<div class="bulk" id="bulk" hidden><b id="bulkN"></b><button class="b b--sm" data-bulk="list">' + ic('list') + 'Add to list</button><button class="b b--sm" data-bulk="enroll">' + ic('send') + 'Enroll in campaign</button><button class="b b--sm" data-bulk="verify">' + ic('check') + 'Check emails</button><button class="b b--sm" data-bulk="personalize">' + ic('sparkle') + 'Personalize</button><button class="b b--sm" data-bulk="export">' + ic('download') + 'Export</button><button class="b b--sm b--d" data-bulk="delete">' + ic('trash') + 'Delete</button><button class="b b--sm b--g right" data-bulk="clear">Clear</button></div>' +
       '<div id="ltable"><div class="loading"><span class="spin"></span></div></div>';
     var tmr;
     $('#lq').addEventListener('input', function () { clearTimeout(tmr); tmr = setTimeout(function () { q.q = $('#lq').value.trim(); q.page = 1; loadLeads(); }, 250); });
     [['lst', 'status'], ['lli', 'list'], ['lca', 'campaign'], ['lve', 'verify'], ['lsg', 'segment'], ['lso', 'sort']].forEach(function (p) { if ($('#' + p[0])) $('#' + p[0]).onchange = function () { q[p[1]] = this.value; q.page = 1; loadLeads(); }; });
-    $('#impB').onclick = openImport; $('#addB').onclick = function () { openLeadForm(); };
+    if ($('#impB')) $('#impB').onclick = openImport; if ($('#addB')) $('#addB').onclick = function () { openLeadForm(); };
+    var ce = $('#ctxEn'); if (ce) ce.onclick = async function () { busy(ce, true); try { var rr = await api('/leads?' + qs({ list: q.list, segment: q.segment, verify: q.verify, ids: 1, per: 1 })); busy(ce, false); if (!(rr.all_ids || []).length) return toast('No leads here yet'); pickCampaign(rr.all_ids); } catch (e) { busy(ce, false); toast(e.message, 'bad'); } };
+    var cr = $('#ctxRen'); if (cr) cr.onclick = function () { listForm(ctx.obj); };
     $('#expB').onclick = function () { location.href = '/api/fdl/leads/export?' + qs({ q: q.q, status: q.status, list: q.list, campaign: q.campaign, verify: q.verify, segment: q.segment }); };
     $('#bulk').addEventListener('click', bulkAct);
     drawVBar(); resumeJobs();
@@ -258,31 +279,47 @@
       for (var i = 0; i < 2000; i++) {
         var j; try { j = (await api('/verifications/' + id, { quiet: true })).job; } catch (_) { return; }
         drawJob(j);
-        if (j.status !== 'running') { toast((j.status === 'stopped' ? 'Email check stopped: ' : 'Email check done: ') + countsText(j.counts), 'ok'); if ($('#ltable')) { loadLeads(); need(['segments']).then(drawVBar).catch(function () {}); } if (route().page === 'audience') pAudience(); if (done) done(j); return; }
+        if (j.status !== 'running') { toast((j.status === 'stopped' ? 'Email check stopped: ' : 'Email check done: ') + countsText(j.counts), 'ok'); if ($('#ltable')) { loadLeads(); need(['segments', 'lists']).then(drawVBar).catch(function () {}); } var rt = route(); if (rt.page === 'audience') pAudience(); if (rt.page === 'lists') { S.lists = null; pLists(); } if (rt.page === 'campaign' && rt.sub === 'leads') pCampaign(rt); if (done) done(j); return; }
         await new Promise(function (r) { setTimeout(r, i < 3 ? 1500 : 2500); });
       }
     } finally { delete watching[id]; }
   }
   async function vStatus() { if (S.vstat && Date.now() - S.vstat.at < 600000) return S.vstat; try { S.vstat = await api('/verify/status', { quiet: true }); S.vstat.at = Date.now(); } catch (_) { S.vstat = null; } return S.vstat; }
-  function vbarHtml(a) {
-    var c = a.verification || {}; var total = a.total || 0; var checked = total - (c.unchecked || 0);
+  function vbarHtml(a, cx) {
+    var c = a.verification || {}; var total = a.total || 0; var grp = !!cx; var checked = total - (c.unchecked || 0);
     var bar = total ? VORDER.concat(['unchecked']).filter(function (k) { return c[k]; }).map(function (k) { return '<i style="width:' + (100 * c[k] / total) + '%;background:' + VCOL[k] + '" title="' + esc((VS[k] || ['Not checked'])[0]) + ': ' + c[k] + '"></i>'; }).join('') : '';
     var q = S.leadsQ;
     return '<div class="card vbar"><div class="vbar__top"><div class="grow" style="min-width:0"><b>Email check</b> <span class="small mut">' + n(checked) + ' of ' + n(total) + ' checked' + (c.safe ? ' · <b style="color:#8fe6b6">' + n(c.safe) + ' safe</b> to send' : '') + '</span><div class="tiny mut" id="vMode"></div></div>' +
-      (ro() ? '' : '<div class="row"><button class="b b--sm" id="vOne">' + ic('mail') + 'Check an address</button><button class="b b--sm" id="vAll">' + ic('check') + 'Check all emails</button><button class="b b--sm b--p" id="vPers">' + ic('sparkle') + 'Personalize verified</button></div>') + '</div>' +
+      (ro() ? '' : '<div class="row">' + (grp ? '' : '<button class="b b--sm" id="vOne">' + ic('mail') + 'Check an address</button>') + '<button class="b b--sm' + (grp ? ' b--p' : '') + '" id="vAll">' + ic('check') + (grp ? 'Check these emails' : 'Check all emails') + '</button><button class="b b--sm' + (grp ? '' : ' b--p') + '" id="vPers">' + ic('sparkle') + 'Personalize verified</button></div>') + '</div>' +
       (total ? '<div class="vseg" aria-hidden="true">' + bar + '</div><div class="vchips">' + VORDER.concat(['unchecked']).map(function (k) { return '<button type="button" class="vck' + (q.verify === k ? ' on' : '') + '" data-v="' + k + '"><i style="background:' + VCOL[k] + '"></i>' + esc((VS[k] || ['Not checked'])[0]) + ' <b>' + n(c[k] || 0) + '</b></button>'; }).join('') + (q.verify ? '<button type="button" class="vck" data-v="">Show all</button>' : '') + '</div>' : '') +
       '<div id="vjob"></div></div>';
   }
+  // the group the Leads page is showing: a list (#list/id) or a saved audience (#segment/id)
+  function leadsCtx() {
+    var r = route();
+    if (r.page === 'list') { var l = (S.lists || []).find(function (x) { return x.id === r.id; }); return { type: 'list', id: r.id, obj: l, name: l ? l.name : 'List', back: '#lists', backL: 'All lists', sub: (l ? n(l.lead_count) + ' lead' + (l.lead_count === 1 ? '' : 's') + ' saved in this list' + (l.description ? ' · ' + l.description : '') : '') + '. Check their emails, write first lines, then enroll them in a campaign.', data: l ? { verification: l.verification, total: l.lead_count } : null }; }
+    if (r.page === 'segment') { var g = (S.segments || []).find(function (x) { return x.id === r.id; }); return { type: 'segment', id: r.id, obj: g, name: g ? g.name : 'Saved audience', back: '#audience', backL: 'Audience', sub: g ? 'Saved audience: ' + filtText(g.filters) + '. It updates by itself.' : '', data: g ? { verification: g.verification, total: g.count } : null }; }
+    return null;
+  }
+  async function pList(r) { S.leadsQ = Object.assign(S.leadsQ, { list: r.id, segment: '', page: 1, q: '', status: '', campaign: '', verify: '' }); S.fromCtx = true; S.sel = {}; loading(); try { await need(['lists', 'campaigns', 'segments']); } catch (e) { return fail(e); } if (!(S.lists || []).some(function (x) { return x.id === r.id; })) { location.hash = '#lists'; return; } pLeads(r); }
+  async function pSegment(r) { S.leadsQ = Object.assign(S.leadsQ, { segment: r.id, list: '', page: 1, q: '', status: '', campaign: '', verify: '' }); S.fromCtx = true; S.sel = {}; loading(); try { await need(['lists', 'campaigns', 'segments']); } catch (e) { return fail(e); } if (!(S.segments || []).some(function (x) { return x.id === r.id; })) { location.hash = '#audience'; return; } pLeads(r); }
+  function checkDialog(title, unchecked, go) {
+    var m = overlay(head(title) + '<div class="sh__b"><p class="mut" style="margin-top:0">Each address is asked of its own mail server, without sending anything. About 5 at a time; it keeps going while this page is open.</p><label class="sw"><input type="checkbox" id="vRe" /><i></i>Also check again the ones checked in the last 30 days</label>' + (unchecked != null ? '<p class="hint">' + n(unchecked) + ' not checked yet.</p>' : '') + '</div><div class="sh__f"><button class="b" data-close>Cancel</button><button class="b b--p" id="vGo">' + ic('check') + 'Start checking</button></div>');
+    $('#vGo', m.el).onclick = async function () { busy(this, true); await go($('#vRe', m.el).checked); m.close(); };
+  }
+  async function runCheck(url, body) { try { var v = await api(url, { method: 'POST', body: body }); if (!v.job.total) { toast(v.job.skipped_recent ? 'All of them were checked in the last 30 days. Tick "check again" to redo them.' : 'Nothing to check', 'ok'); return; } toast('Checking ' + n(v.job.total) + ' email' + (v.job.total === 1 ? '' : 's') + '…'); watchJob(v.job_id); } catch (e) { toast(e.message, 'bad'); } }
   function drawVBar() {
     var box = $('#vbar'); if (!box || !S.aud) return;
-    box.innerHTML = vbarHtml(S.aud);
+    var cx = leadsCtx(); var data = cx ? cx.data : S.aud; if (!data) { box.innerHTML = ''; return; }
+    box.innerHTML = vbarHtml(data, cx);
     $$('.vck', box).forEach(function (b) { b.onclick = function () { S.leadsQ.verify = b.dataset.v; S.leadsQ.page = 1; var s2 = $('#lve'); if (s2) s2.value = b.dataset.v; drawVBar(); loadLeads(); }; });
     var o = $('#vOne'); if (o) o.onclick = openCheckOne;
-    var al = $('#vAll'); if (al) al.onclick = async function () {
-      var c = S.aud.verification || {}; var m = overlay(head('Check every email') + '<div class="sh__b"><p class="mut" style="margin-top:0">Each address is asked of its own mail server, without sending anything. About 5 at a time; it keeps going while this page is open.</p><label class="sw"><input type="checkbox" id="vRe" /><i></i>Also check again the ones checked in the last 30 days</label><p class="hint">' + n(c.unchecked || 0) + ' not checked yet.</p></div><div class="sh__f"><button class="b" data-close>Cancel</button><button class="b b--p" id="vGo">' + ic('check') + 'Start checking</button></div>');
-      $('#vGo', m.el).onclick = async function () { busy(this, true); await startCheck({ all: true, reverify: $('#vRe', m.el).checked }); m.close(); };
+    var al = $('#vAll'); if (al) al.onclick = function () {
+      var c = data.verification || {};
+      if (!cx) return checkDialog('Check every email', c.unchecked || 0, function (re) { return startCheck({ all: true, reverify: re }); });
+      checkDialog('Check the emails in "' + cx.name + '"', c.unchecked || 0, function (re) { return cx.type === 'list' ? runCheck('/lists/' + cx.id + '/verify', { reverify: re }) : runCheck('/leads/verify', { segment_id: cx.id, reverify: re, label: cx.name }); });
     };
-    var pp = $('#vPers'); if (pp) pp.onclick = function () { openPersonalize({}); };
+    var pp = $('#vPers'); if (pp) pp.onclick = function () { openPersonalize(cx ? (cx.type === 'list' ? { list_id: cx.id, label: cx.name } : { segment_id: cx.id, label: cx.name }) : {}); };
     vStatus().then(function (st) { var el = $('#vMode'); if (!el || !st) return; el.innerHTML = st.method === 'mailbox' ? ic('shield') + ' Full mailbox check' + (st.sender ? ' as ' + esc(st.sender) : '') : st.method === 'hunter' ? ic('info') + ' Mailbox check through your Hunter.io key' : '<span style="color:#ffd88a">' + ic('alert') + ' Domain-only check on this server: ' + esc(st.note) + '</span>'; });
   }
   function openCheckOne() {
@@ -300,12 +337,12 @@
     pre = pre || {}; var segs = S.segments || []; var icp = (S.aud && S.aud.icp) || {};
     var m = overlay(head('Personalize verified leads', '<span class="chip c-ok">' + ic('sparkle') + ' first lines</span>') + '<div class="sh__b"><p class="mut" style="margin-top:0">Writes a personal first line for each lead whose email passed the check, from what research found (niche, place, followers, website) and who you target. Put <code>{{first_line}}</code> in your email' + (icp.offer ? ', and <code>{{offer_line}}</code> for your offer' : '') + '.</p>' +
       (!icp.niche && !icp.offer ? '<div class="callout callout--info small" style="margin-bottom:12px">' + ic('target') + '<span>Tip: fill in <a href="#audience">who you target</a> (your offer and tone) for better lines.</span></div>' : '') +
-      '<div class="stack" style="gap:10px">' + (pre.lead_ids ? '<p class="small" style="margin:0"><b>' + pre.lead_ids.length + ' selected lead' + (pre.lead_ids.length === 1 ? '' : 's') + '</b> (only the verified ones are used)</p>' : '') +
+      '<div class="stack" style="gap:10px">' + (pre.label ? '<p class="small" style="margin:0">Leads in <b>' + esc(pre.label) + '</b> (only the verified ones are used)</p>' : pre.lead_ids ? '<p class="small" style="margin:0"><b>' + pre.lead_ids.length + ' selected lead' + (pre.lead_ids.length === 1 ? '' : 's') + '</b> (only the verified ones are used)</p>' : '') +
       '<label class="f"><span>Which leads</span><select class="in" id="peV"><option value="safe">Safe only</option><option value="safe,catch_all">Safe + catch-all</option><option value="safe,catch_all,risky">Safe, catch-all and risky</option></select></label>' +
-      (segs.length && !pre.lead_ids ? '<label class="f"><span>Saved audience <span class="hint">(optional)</span></span><select class="in" id="peS"><option value="">All of them</option>' + segs.map(function (x) { return '<option value="' + x.id + '">' + esc(x.name) + '</option>'; }).join('') + '</select></label>' : '') +
+      (segs.length && !pre.lead_ids && !pre.list_id && !pre.segment_id ? '<label class="f"><span>Saved audience <span class="hint">(optional)</span></span><select class="in" id="peS"><option value="">All of them</option>' + segs.map(function (x) { return '<option value="' + x.id + '">' + esc(x.name) + '</option>'; }).join('') + '</select></label>' : '') +
       '<label class="sw"><input type="checkbox" id="peO" /><i></i>Write again for leads that already have a first line</label></div><div id="peOut" style="margin-top:14px"></div></div>' +
       '<div class="sh__f"><button class="b" id="peAi">' + ic('key') + 'Ask my AI</button><span class="grow"></span><button class="b" data-close>Close</button><button class="b b--p" id="peGo">' + ic('sparkle') + 'Write them now</button></div>');
-    function body(mode) { var o = { verdicts: $('#peV', m.el).value, overwrite: $('#peO', m.el).checked, mode: mode }; var sg = $('#peS', m.el); if (sg && sg.value) o.segment_id = sg.value; if (pre.lead_ids) o.lead_ids = pre.lead_ids; return o; }
+    function body(mode) { var o = { verdicts: $('#peV', m.el).value, overwrite: $('#peO', m.el).checked, mode: mode }; var sg = $('#peS', m.el); if (sg && sg.value) o.segment_id = sg.value; if (pre.lead_ids) o.lead_ids = pre.lead_ids; if (pre.list_id) o.list_id = pre.list_id; if (pre.segment_id) o.segment_id = pre.segment_id; return o; }
     $('#peGo', m.el).onclick = async function () {
       var b = this; busy(b, true, 'Writing');
       try { var r = await api('/personalize/verified', { method: 'POST', body: body('builtin') }); var out = $('#peOut', m.el);
@@ -428,25 +465,30 @@
   // ============================================================
   // LISTS
   // ============================================================
+  function miniV(v, total) { v = v || {}; if (!total) return ''; var checked = total - (v.unchecked || 0); return '<div class="vseg vseg--sm" aria-hidden="true">' + VORDER.concat(['unchecked']).filter(function (k) { return v[k]; }).map(function (k) { return '<i style="width:' + (100 * v[k] / total) + '%;background:' + VCOL[k] + '"></i>'; }).join('') + '</div><div class="tiny mut">' + (checked ? n(checked) + ' checked: ' + VORDER.filter(function (k) { return v[k]; }).map(function (k) { return '<span style="color:' + VCOL[k] + '">' + n(v[k]) + ' ' + VS[k][0].toLowerCase() + '</span>'; }).join(' · ') : 'Emails not checked yet') + (v.unchecked && checked ? ' · ' + n(v.unchecked) + ' not checked' : '') + '</div>'; }
   async function pLists() {
     loading(); try { await need(['lists']); } catch (e) { return fail(e); }
-    main.innerHTML = '<div class="hero"><div><h1>Lists</h1><p>Groups of leads. A campaign sends to the lists you pick.</p></div><div class="hero__act"><button class="b b--p" id="nlB">' + ic('plus') + 'New list</button></div></div>' +
-      (S.lists.length ? '<div class="ccards">' + S.lists.map(function (l) { return '<div class="card ccard" data-list="' + l.id + '" style="cursor:default"><div class="row"><span class="ibx__ic">' + ic('list') + '</span><div class="grow" style="min-width:0"><h3>' + esc(l.name) + '</h3><div class="small mut">' + n(l.lead_count) + ' lead' + (l.lead_count === 1 ? '' : 's') + ' · made ' + ago(l.created_at) + '</div></div></div>' + (l.description ? '<p class="small mut" style="margin:0">' + esc(l.description) + '</p>' : '') + '<div class="row"><button class="b b--sm" data-la="view">' + ic('users') + 'See leads</button><button class="b b--sm" data-la="verify">' + ic('check') + 'Check emails</button><button class="b b--sm b--g" data-la="edit" aria-label="Rename">' + ic('edit') + '</button><button class="b b--sm b--g" data-la="del" aria-label="Delete list">' + ic('trash') + '</button></div></div>'; }).join('') + '</div>' : '<div class="empty"><h3>No lists yet</h3><p>Make a list here, or make one while importing a CSV.</p></div>');
-    $('#nlB').onclick = function () { listForm(); };
+    main.innerHTML = '<div class="hero"><div><h1>Lists</h1><p>Lists are where your leads are saved. Open one to see its leads, check their emails and write first lines. A campaign sends to the lists you pick.</p></div><div class="hero__act">' + (ro() ? '' : '<button class="b b--p" id="nlB">' + ic('plus') + 'New list</button>') + '</div></div>' +
+      (S.lists.length ? '<div class="ccards">' + S.lists.map(function (l) { return '<div class="card ccard" data-list="' + l.id + '" role="link" tabindex="0" aria-label="Open list ' + esc(l.name) + '"><div class="row" style="flex-wrap:nowrap"><span class="ibx__ic">' + ic('list') + '</span><div class="grow" style="min-width:0"><h3 class="ell">' + esc(l.name) + '</h3><div class="small mut">' + n(l.lead_count) + ' lead' + (l.lead_count === 1 ? '' : 's') + (l.personalized ? ' · ' + n(l.personalized) + ' with a first line' : '') + ' · made ' + ago(l.created_at) + '</div></div><span class="mut">' + ic('down', 'rot') + '</span></div>' + (l.description ? '<p class="small mut" style="margin:0">' + esc(l.description) + '</p>' : '') + miniV(l.verification, l.lead_count) +
+        '<div class="row"><button class="b b--sm" data-la="view">' + ic('users') + 'Open</button>' + (ro() ? '' : '<button class="b b--sm" data-la="verify">' + ic('check') + 'Check emails</button><button class="b b--sm" data-la="pers">' + ic('sparkle') + 'Personalize</button><button class="b b--sm b--g" data-la="edit" aria-label="Rename">' + ic('edit') + '</button><button class="b b--sm b--g" data-la="del" aria-label="Delete list">' + ic('trash') + '</button>') + '</div></div>'; }).join('') + '</div>' : '<div class="empty"><h3>No lists yet</h3><p>Make a list here, or make one while importing a CSV or adding research results.</p></div>') + '<div id="vjob"></div>';
+    var nb = $('#nlB'); if (nb) nb.onclick = function () { listForm(); };
+    resumeJobs();
     $$('[data-list]').forEach(function (c) {
       var id = c.dataset.list; var l = S.lists.find(function (x) { return x.id === id; });
+      c.addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && e.target === c) { e.preventDefault(); location.hash = '#list/' + id; } });
       c.addEventListener('click', async function (e) {
-        var b = e.target.closest('[data-la]'); if (!b) return; var a = b.dataset.la;
-        if (a === 'view') { S.leadsQ = Object.assign(S.leadsQ, { list: id, page: 1, q: '', status: '', campaign: '', verify: '' }); location.hash = '#leads'; }
+        var b = e.target.closest('[data-la]'); if (!b) { if (!e.target.closest('button,a,input')) location.hash = '#list/' + id; return; } var a = b.dataset.la;
+        if (a === 'view') location.hash = '#list/' + id;
         if (a === 'edit') listForm(l);
-        if (a === 'verify') { busy(b, true); try { var r = await api('/lists/' + id + '/verify', { method: 'POST' }); toast('Checking ' + r.job.total + ' emails…'); watchJob(r.job_id); } catch (err) { toast(err.message, 'bad'); } busy(b, false); }
+        if (a === 'verify') checkDialog('Check the emails in "' + l.name + '"', (l.verification || {}).unchecked, function (re) { return runCheck('/lists/' + id + '/verify', { reverify: re }); });
+        if (a === 'pers') openPersonalize({ list_id: id, label: l.name });
         if (a === 'del') { if (!(await confirmBox('Delete "' + l.name + '"?', 'Only the list is deleted. The ' + n(l.lead_count) + ' leads stay.', 'Delete list', true))) return; try { await api('/lists/' + id, { method: 'DELETE' }); toast('List deleted', 'ok'); S.lists = null; pLists(); } catch (err) { toast(err.message, 'bad'); } }
       });
     });
   }
   function listForm(l) {
     var m = overlay(head(l ? 'Rename list' : 'New list') + '<div class="sh__b"><div class="stack"><label class="f"><span>Name</span><input class="in" id="lnm" value="' + esc(l ? l.name : '') + '" /></label><label class="f"><span>Note (optional)</span><input class="in" id="lds" value="' + esc(l ? l.description || '' : '') + '" /></label><div class="err" id="lErr"></div></div></div><div class="sh__f"><button class="b" data-close>Cancel</button><button class="b b--p" id="lGo">' + (l ? 'Save' : 'Make list') + '</button></div>');
-    $('#lGo', m.el).onclick = async function () { var b = this; busy(b, true); try { await api(l ? '/lists/' + l.id : '/lists', { method: l ? 'PUT' : 'POST', body: { name: $('#lnm', m.el).value, description: $('#lds', m.el).value } }); m.close(); S.lists = null; pLists(); } catch (e) { busy(b, false); $('#lErr', m.el).textContent = e.message; } };
+    $('#lGo', m.el).onclick = async function () { var b = this; busy(b, true); try { await api(l ? '/lists/' + l.id : '/lists', { method: l ? 'PUT' : 'POST', body: { name: $('#lnm', m.el).value, description: $('#lds', m.el).value } }); m.close(); S.lists = null; if (route().page === 'list') { await need(['lists']); pLeads(route()); } else pLists(); } catch (e) { busy(b, false); $('#lErr', m.el).textContent = e.message; } };
   }
 
   // ============================================================
@@ -545,7 +587,7 @@
     var W = { step: 0, c: { name: '', timezone: 'America/New_York', daily_cap: 30, send_days: ['mon', 'tue', 'wed', 'thu', 'fri'], send_start_time: '09:00', send_end_time: '17:00', min_delay_seconds: 30, max_delay_seconds: 120, text_only: true, stop_on_reply: true, track_opens: false, track_clicks: false, sequence_mode: 'linear', inbox_ids: S.inboxes.filter(function (x) { return x.can_send_campaigns; }).map(function (x) { return x.id; }), list_ids: [], steps: JSON.parse(JSON.stringify(TEMPLATE)) }, enroll: true };
     var NAMES = ['Basics', 'Inboxes', 'Leads', 'Emails', 'Review'];
     function draw() {
-      main.innerHTML = '<div class="hero"><div><a class="small mut" href="#campaigns" style="text-decoration:none">' + ic('back') + ' Campaigns</a><h1>New campaign</h1></div></div><div class="wiz">' + NAMES.map(function (nm, i) { return '<button type="button" data-w="' + i + '" class="' + (i === W.step ? 'on' : i < W.step ? 'done' : '') + '"><i>' + (i < W.step ? '✓' : i + 1) + '</i><span>' + nm + '</span></button>'; }).join('') + '</div><div id="wbody"></div><div class="err" id="wErr" style="margin-top:12px"></div><div class="foot">' + (W.step ? '<button class="b" id="wBack">Back</button>' : '<a class="b" href="#campaigns">Cancel</a>') + (W.step < 4 ? '<button class="b b--p" id="wNext">Next</button>' : '<button class="b b--p" id="wGo">' + ic('check') + 'Make campaign</button>') + '</div>';
+      main.innerHTML = '<div class="hero"><div><a class="backb" href="#campaigns">' + ic('back') + 'All campaigns</a><h1>New campaign</h1></div></div><div class="wiz">' + NAMES.map(function (nm, i) { return '<button type="button" data-w="' + i + '" class="' + (i === W.step ? 'on' : i < W.step ? 'done' : '') + '"><i>' + (i < W.step ? '✓' : i + 1) + '</i><span>' + nm + '</span></button>'; }).join('') + '</div><div id="wbody"></div><div class="err" id="wErr" style="margin-top:12px"></div><div class="foot">' + (W.step ? '<button class="b" id="wBack">Back</button>' : '<a class="b" href="#campaigns">Cancel</a>') + (W.step < 4 ? '<button class="b b--p" id="wNext">Next</button>' : '<button class="b b--p" id="wGo">' + ic('check') + 'Make campaign</button>') + '</div>';
       var body = $('#wbody');
       if (W.step === 0) body.innerHTML = '<div class="card">' + settingsForm(W.c) + '</div>';
       if (W.step === 1) { body.innerHTML = '<div class="card"><h2>Send from</h2><p class="mut">Pick one or more inboxes.</p>' + inboxPick(W.c.inbox_ids) + '</div>'; bindPick(body); }
@@ -671,7 +713,7 @@
     if (c.status === 'active') btns += '<button class="b" id="cEn">' + ic('users') + 'Enroll leads</button><button class="b" id="cPause">' + ic('pause') + 'Pause</button>';
     if (c.status === 'draft') btns += '<button class="b b--p" id="cStart">' + ic('play') + 'Start sending</button>';
     if (c.status === 'paused') btns += '<button class="b b--p" id="cResume">' + ic('play') + 'Resume</button>';
-    main.innerHTML = '<div class="hero"><div style="min-width:0"><a class="small mut" href="#campaigns" style="text-decoration:none">' + ic('back') + ' Campaigns</a><h1 class="ell">' + esc(c.name) + '</h1><p class="row" style="gap:8px">' + chip(CS, c.status) + (c.status === 'active' ? (c.in_window ? '<span class="chip c-ok">In send window now</span>' : '<span class="chip c-mut nodot">' + ic('clock') + (c.next_window_at ? 'Next window ' + dt(c.next_window_at) : 'Outside the send window') + '</span>') : '') + '<span class="small mut">' + esc(c.timezone) + ' · ' + c.send_days.map(function (d) { return d[0].toUpperCase() + d.slice(1, 3); }).join(' ') + ' · ' + esc(c.send_start_time) + '–' + esc(c.send_end_time) + '</span></p></div><div class="hero__act">' + btns + '</div></div>' +
+    main.innerHTML = '<div class="hero"><div style="min-width:0"><a class="backb" href="#campaigns">' + ic('back') + 'All campaigns</a><h1 class="ell">' + esc(c.name) + '</h1><p class="row" style="gap:8px">' + chip(CS, c.status) + (c.status === 'active' ? (c.in_window ? '<span class="chip c-ok">In send window now</span>' : '<span class="chip c-mut nodot">' + ic('clock') + (c.next_window_at ? 'Next window ' + dt(c.next_window_at) : 'Outside the send window') + '</span>') : '') + '<span class="small mut">' + esc(c.timezone) + ' · ' + c.send_days.map(function (d) { return d[0].toUpperCase() + d.slice(1, 3); }).join(' ') + ' · ' + esc(c.send_start_time) + '–' + esc(c.send_end_time) + '</span></p></div><div class="hero__act">' + btns + '</div></div>' +
       '<div class="tabs" role="tablist">' + [['overview', 'Overview'], ['sequence', 'Emails'], ['leads', 'Leads (' + n(s.enrolled) + ')'], ['replies', 'Replies (' + n(s.replied) + ')'], ['settings', 'Settings']].map(function (t) { return '<a class="tab' + (tab === t[0] ? ' on' : '') + '" href="#campaign/' + c.id + '/' + t[0] + '" role="tab" aria-selected="' + (tab === t[0]) + '" style="text-decoration:none">' + t[1] + '</a>'; }).join('') + '</div><div id="ctab"></div>';
     var box = $('#ctab');
     var en = $('#cEn'); if (en) en.onclick = function () { enrollFromCampaign(c); };
@@ -685,7 +727,7 @@
       box.innerHTML = (warn.length && c.status !== 'completed' ? '<div class="stack" style="gap:8px;margin-bottom:14px">' + warn.map(function (w) { return '<div class="callout ' + (w.level === 'error' ? '' : w.level === 'warn' ? 'callout--warn' : 'callout--info') + ' small">' + ic(w.level === 'info' ? 'info' : 'alert') + '<span>' + esc(w.text) + '</span></div>'; }).join('') + '</div>' : '') +
         '<div class="stats">' + stat('Leads enrolled', s.enrolled, s.active + ' active · ' + s.pending + ' waiting') + stat('Emails sent', s.sent, s.contacted + ' leads reached') + stat('Replied', s.replied, s.contacted ? pct(s.replied, s.contacted) + '% reply rate' : '', '', true) + stat('Interested', s.interested, '') + (c.track_opens ? stat('Opened', s.opened, s.contacted ? pct(s.opened, s.contacted) + '%' : '') : '') + (c.track_clicks ? stat('Clicked', s.clicked, '') : '') + stat('Bounced', s.bounced, s.unsubscribed + ' unsubscribed') + '</div>' +
         '<div class="grid g2"><div class="card"><h2>Each email</h2><div class="tablewrap" style="margin-top:12px"><table class="t"><thead><tr><th>Email</th><th>Subject</th><th>Sent</th>' + (c.track_opens ? '<th>Opened</th>' : '') + '</tr></thead><tbody>' + steps.map(function (x, i) { var b = s.by_step[x.step_number] || { sent: 0, opened: 0, A: 0, B: 0 }; return '<tr style="cursor:default"><td><b>' + (i + 1) + '</b></td><td class="small">' + esc(x.subject || 'Re: (same thread)') + (x.subject_b || x.body_b ? '<div class="tiny mut">A/B: ' + b.A + ' / ' + b.B + '</div>' : '') + '</td><td>' + n(b.sent) + '</td>' + (c.track_opens ? '<td>' + n(b.opened) + '</td>' : '') + '</tr>'; }).join('') + '</tbody></table></div></div>' +
-        '<div class="card"><h2>Today</h2><div class="row small mut" style="margin:12px 0 6px"><span>' + s.sent_today + ' of ' + s.daily_cap + ' sent</span></div><div class="bar"><i style="width:' + Math.min(100, pct(s.sent_today, s.daily_cap)) + '%"></i></div><dl class="kv" style="margin-top:14px"><dt>Inboxes</dt><dd>' + (c.inboxes.map(function (x) { return '<span class="row" style="gap:6px"><span class="dot ' + (x.health_state === 'healthy' ? 'd-ok' : x.health_state === 'warning' ? 'd-warn' : x.health_state === 'unhealthy' ? 'd-bad' : 'd-mut') + '"></span>' + esc(x.email_address) + '</span>'; }).join('') || '—') + '</dd><dt>Lists</dt><dd>' + (c.lists.map(function (x) { return esc(x.name); }).join(', ') || '—') + '</dd><dt>Gap</dt><dd>' + c.min_delay_seconds + '–' + c.max_delay_seconds + ' s per inbox</dd><dt>Started</dt><dd>' + (c.started_at ? dt(c.started_at) : 'Not yet') + '</dd><dt>Last email</dt><dd>' + (c.last_send_at ? ago(c.last_send_at) : '—') + '</dd>' + (s.failed ? '<dt>Failed sends</dt><dd>' + s.failed + '</dd>' : '') + '</dl>' + (S.me.kind !== 'ai' ? '<hr class="sep"><button class="b b--d b--sm" id="cDel">' + ic('trash') + 'Delete campaign</button>' : '') + '</div></div>';
+        '<div class="card"><h2>Today</h2><div class="row small mut" style="margin:12px 0 6px"><span>' + s.sent_today + ' of ' + s.daily_cap + ' sent</span></div><div class="bar"><i style="width:' + Math.min(100, pct(s.sent_today, s.daily_cap)) + '%"></i></div><dl class="kv" style="margin-top:14px"><dt>Inboxes</dt><dd>' + (c.inboxes.map(function (x) { return '<span class="row" style="gap:6px"><span class="dot ' + (x.health_state === 'healthy' ? 'd-ok' : x.health_state === 'warning' ? 'd-warn' : x.health_state === 'unhealthy' ? 'd-bad' : 'd-mut') + '"></span>' + esc(x.email_address) + '</span>'; }).join('') || '—') + '</dd><dt>Lists</dt><dd>' + (c.lists.map(function (x) { return '<a href="#list/' + x.id + '">' + esc(x.name) + '</a>'; }).join(', ') || '—') + '</dd><dt>Gap</dt><dd>' + c.min_delay_seconds + '–' + c.max_delay_seconds + ' s per inbox</dd><dt>Started</dt><dd>' + (c.started_at ? dt(c.started_at) : 'Not yet') + '</dd><dt>Last email</dt><dd>' + (c.last_send_at ? ago(c.last_send_at) : '—') + '</dd>' + (s.failed ? '<dt>Failed sends</dt><dd>' + s.failed + '</dd>' : '') + '</dl>' + (S.me.kind !== 'ai' ? '<hr class="sep"><button class="b b--d b--sm" id="cDel">' + ic('trash') + 'Delete campaign</button>' : '') + '</div></div>';
       var cd = $('#cDel'); if (cd) cd.onclick = async function () { if (!(await confirmBox('Delete "' + c.name + '"?', 'Its enrollments are removed. Sent emails and replies stay in each lead\'s history.', 'Delete', true))) return; try { await api('/campaigns/' + c.id, { method: 'DELETE' }); S.campaigns = null; location.hash = '#campaigns'; } catch (e) { toast(e.message, 'bad'); } };
     }
     if (tab === 'sequence') {
@@ -697,10 +739,18 @@
     if (tab === 'leads') {
       box.innerHTML = '<div class="loading"><span class="spin"></span></div>';
       try {
-        var j = await api('/campaigns/' + c.id + '/leads?per=500');
-        box.innerHTML = j.total ? '<div class="tablewrap"><table class="t leads"><thead><tr><th>Lead</th><th>Inbox</th><th>Status</th><th>Emails sent</th><th>Next</th></tr></thead><tbody>' + j.enrollments.map(function (e) { return '<tr data-lead="' + e.lead_id + '"><td class="nm"><b>' + esc(e.name || e.email) + '</b><span>' + esc(e.email) + (e.company ? ' · ' + esc(e.company) : '') + '</span></td><td class="small mut hide-m">' + esc(e.inbox) + '</td><td class="st">' + chip({ active: ['Active', 'c-ok'], pending: ['Waiting to start', 'c-mut'], completed: ['Done', 'c-blue'], stopped: ['Stopped' + (e.stopped_reason ? ': ' + e.stopped_reason : ''), e.stopped_reason === 'replied' ? 'c-ok' : 'c-warn'] }, e.status) + '</td><td class="hide-m">' + e.current_step + '</td><td class="small mut hide-m">' + (e.status === 'active' ? (e.next_send_at ? dt(e.next_send_at) : 'Next round') : '—') + '</td></tr>'; }).join('') + '</tbody></table></div>' + (j.total > j.per ? '<p class="small mut">Showing the first ' + j.per + ' of ' + n(j.total) + '.</p>' : '') : '<div class="empty"><h3>No leads in this campaign</h3><p>Enroll leads from its lists, or pick leads on the Leads page.</p><button class="b b--p" id="enE">Enroll leads</button></div>';
+        var j = await api('/campaigns/' + c.id + '/leads?per=500'); var vf = S.cvf || '';
+        box.innerHTML = j.total ? '<div id="cvbar">' + vbarHtml({ verification: j.verification, total: j.lead_ids.length }, { type: 'campaign' }).replace(/class="vck( on)?" data-v="([a-z_]*)"/g, function (m0, on, v) { return 'class="vck' + (v === vf && vf ? ' on' : '') + '" data-v="' + v + '"'; }) + '</div><div class="tablewrap"><table class="t leads"><thead><tr><th>Lead</th><th>Inbox</th><th>Status</th><th>Email check</th><th>Emails sent</th><th>Next</th></tr></thead><tbody>' + j.enrollments.filter(function (e) { return !vf || e.verification_status === vf; }).map(function (e) { return '<tr data-lead="' + e.lead_id + '"><td class="nm"><b>' + esc(e.name || e.email) + '</b><span>' + esc(e.email) + (e.company ? ' · ' + esc(e.company) : '') + '</span></td><td class="small mut hide-m">' + esc(e.inbox) + '</td><td class="st">' + chip({ active: ['Active', 'c-ok'], pending: ['Waiting to start', 'c-mut'], completed: ['Done', 'c-blue'], stopped: ['Stopped' + (e.stopped_reason ? ': ' + e.stopped_reason : ''), e.stopped_reason === 'replied' ? 'c-ok' : 'c-warn'] }, e.status) + '</td><td class="hide-m">' + (e.verification_status === 'unchecked' ? vchip(null) : vchip({ status: e.verification_status, score: e.verification_score, reason: e.verification_detail }, true)) + '</td><td class="hide-m">' + e.current_step + '</td><td class="small mut hide-m">' + (e.status === 'active' ? (e.next_send_at ? dt(e.next_send_at) : 'Next round') : '—') + '</td></tr>'; }).join('') + '</tbody></table></div>' + (j.total > j.per ? '<p class="small mut">Showing the first ' + j.per + ' of ' + n(j.total) + '.</p>' : '') : '<div class="empty"><h3>No leads in this campaign</h3><p>Enroll leads from its lists, or pick leads on the Leads page.</p><button class="b b--p" id="enE">Enroll leads</button></div>';
         $$('[data-lead]', box).forEach(function (tr) { tr.onclick = function () { openLead(tr.dataset.lead); }; });
         var ee = $('#enE'); if (ee) ee.onclick = function () { enrollFromCampaign(c); };
+        var cvb = $('#cvbar');
+        if (cvb) {
+          $$('.vck', cvb).forEach(function (b2) { b2.onclick = function () { S.cvf = b2.dataset.v; pCampaign(r); }; });
+          var ca = $('#vAll', cvb); if (ca) ca.onclick = function () { checkDialog('Check the emails in "' + c.name + '"', (j.verification || {}).unchecked, function (re) { return runCheck('/campaigns/' + c.id + '/verify', { reverify: re }); }); };
+          var cp = $('#vPers', cvb); if (cp) cp.onclick = function () { openPersonalize({ lead_ids: j.lead_ids, label: c.name }); };
+          vStatus().then(function (st) { var el = $('#vMode', cvb); if (el && st) el.innerHTML = st.method === 'mailbox' ? ic('shield') + ' Full mailbox check' : '<span style="color:#ffd88a">' + ic('alert') + ' Domain-only check on this server</span>'; });
+          resumeJobs();
+        }
       } catch (e) { box.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
     }
     if (tab === 'replies') repliesList(box, { campaign: c.id, hide_auto: '' });
@@ -882,7 +932,7 @@
       var s = run.stats; var p = run.params;
       var all = run.results || [];
       var R = all.filter(function (r) { return RQ.only === 'qualified' ? r.status === 'qualified' : RQ.only === 'with_email' ? !!r.email : RQ.only === 'rejected' ? r.status === 'rejected' : true; });
-      var html = '<a class="b b--g b--sm" href="#research" style="margin-bottom:10px">' + ic('back') + 'All searches</a><div class="hero"><div><h1>' + esc(run.name) + '</h1><p>' + (p.source === 'websites' ? 'Websites' : 'Instagram') + (p.location ? ' · ' + esc(p.location) : '') + ' · ' + n(p.limit) + ' wanted' + (p.source === 'instagram' ? ' · ' + n(p.min_followers) + '+ followers, ' + n(p.min_posts) + '+ posts' : '') + (p.require_website ? ' · must have a website' : '') + (p.require_email ? ' · must have an email' : '') + '</p></div><div class="hero__act">' +
+      var html = '<a class="backb" href="#research">' + ic('back') + 'All searches</a><div class="hero"><div><h1>' + esc(run.name) + '</h1><p>' + (p.source === 'websites' ? 'Websites' : 'Instagram') + (p.location ? ' · ' + esc(p.location) : '') + ' · ' + n(p.limit) + ' wanted' + (p.source === 'instagram' ? ' · ' + n(p.min_followers) + '+ followers, ' + n(p.min_posts) + '+ posts' : '') + (p.require_website ? ' · must have a website' : '') + (p.require_email ? ' · must have an email' : '') + '</p></div><div class="hero__act">' +
         (ro() ? '' : (run.status === 'running' ? '<button class="b" id="rStop">' + ic('stop') + 'Stop</button>' : '') + '<button class="b" id="rCsv">' + ic('download') + 'CSV</button><button class="b b--d b--ic" id="rDel" title="Delete this search" aria-label="Delete this search">' + ic('trash') + '</button><button class="b b--p" id="rAdd"' + (s.qualified ? '' : ' disabled') + '>' + ic('plus') + 'Add to a list</button>') + '</div></div>';
       html += '<div class="stats">' + stat('Checked', s.checked, '') + stat('Good fit', s.qualified, run.status === 'running' ? 'still searching' : '') + stat('With email', s.with_email, '') + stat('With LinkedIn', s.with_linkedin, '') + stat('Added to leads', s.added, '') + '</div>';
       if (run.status === 'running') html += '<div class="callout callout--info" style="margin-bottom:14px"><span class="spin"></span><div class="grow"><b>Searching…</b><div class="small mut">' + n(s.qualified) + ' of ' + n(p.limit) + ' found. Keep this page open and it keeps going; it also continues by itself in the background.</div><div class="bar" style="margin-top:8px"><i style="width:' + Math.max(4, run.progress) + '%"></i></div></div></div>';
@@ -1129,7 +1179,7 @@
     $('#auPers').onclick = function () { openPersonalize({}); };
     var vb = $('.vbar--flat'); if (vb) { $$('.vck', vb).forEach(function (b) { b.onclick = function () { S.leadsQ = Object.assign(S.leadsQ, { verify: b.dataset.v, page: 1, segment: '' }); location.hash = '#leads'; }; }); var o = $('#vOne'); if (o) o.onclick = openCheckOne; var al = $('#vAll'); if (al) al.onclick = async function () { busy(al, true); await startCheck({ all: true }); busy(al, false); }; var pp = $('#vPers'); if (pp) pp.onclick = function () { openPersonalize({}); }; resumeJobs(); }
     $('#sgNew').onclick = function () { openSegment(null); };
-    $$('[data-sg]').forEach(function (b) { b.onclick = async function () { var x = a.segments.find(function (y) { return y.id === b.dataset.id; }); if (b.dataset.sg === 'view') { S.leadsQ = Object.assign(S.leadsQ, { segment: x.id, page: 1, q: '', status: '', list: '', campaign: '', verify: '' }); location.hash = '#leads'; } else if (b.dataset.sg === 'edit') openSegment(x); else { if (!(await confirmBox('Delete "' + esc(x.name) + '"?', 'The leads stay. Campaigns that used it go back to their lists.', 'Delete', true))) return; try { await api('/segments/' + x.id, { method: 'DELETE' }); toast('Deleted', 'ok'); pAudience(); } catch (e) { toast(e.message, 'bad'); } } }; });
+    $$('[data-sg]').forEach(function (b) { b.onclick = async function () { var x = a.segments.find(function (y) { return y.id === b.dataset.id; }); if (b.dataset.sg === 'view') { location.hash = '#segment/' + x.id; } else if (b.dataset.sg === 'edit') openSegment(x); else { if (!(await confirmBox('Delete "' + esc(x.name) + '"?', 'The leads stay. Campaigns that used it go back to their lists.', 'Delete', true))) return; try { await api('/segments/' + x.id, { method: 'DELETE' }); toast('Deleted', 'ok'); pAudience(); } catch (e) { toast(e.message, 'bad'); } } }; });
     $('#fldAdd').onclick = function () { $('#fldBox').insertAdjacentHTML('beforeend', fldRow({ key: '', label: '', default: '', filled: 0 })); var ins = $$('#fldBox [data-f=label]'); ins[ins.length - 1].focus(); };
     $('#fldBox').addEventListener('click', function (e) { var b = e.target.closest('[data-rm]'); if (b) b.closest('.fldrow').remove(); });
     $('#fldBox').addEventListener('input', function (e) { if (e.target.dataset.f !== 'label') return; var r = e.target.closest('.fldrow'); if (r.dataset.key) return; var k = e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40); $('.fldtag', r).textContent = k ? '{{' + k + '}}' : ''; });

@@ -31,7 +31,7 @@ module.exports = function audience(d) {
     if (['yes', 'no'].includes(f.personalized)) o.personalized = f.personalized;
     return o;
   }
-  function segView(F, sg) { return Object.assign({}, sg, { count: filterLeads(F, sg.filters || {}).length }); }
+  function segView(F, sg) { const L = filterLeads(F, sg.filters || {}); const v = { safe: 0, catch_all: 0, risky: 0, invalid: 0, dangerous: 0, disposable: 0, unknown: 0, unchecked: 0 }; L.forEach((l) => { const k = vStatus(l); v[k] = (v[k] || 0) + 1; }); return Object.assign({}, sg, { count: L.length, verification: v }); }
   function fieldsView(F) {
     const a = A(F); const filled = {};
     a.fields.forEach((f) => { filled[f.key] = 0; });
