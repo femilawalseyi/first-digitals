@@ -1623,3 +1623,8 @@ a.prog-solo.is-pressed {
 .progcard__arr svg { width: 13px; height: 13px; }
 .progcard:hover .progcard__arr, a:hover .progcard__arr { transform: translate(2px, -2px); }
 .coach-inline-link { display: inline-flex; align-items: center; gap: 4px; }
+
+/* Task 64 site polish: headings balance their lines (no lone last word), links never break mid-label */
+h1, h2, h3, .section-title { text-wrap: balance; }
+p { text-wrap: pretty; }
+.ecard__link, .btn { white-space: nowrap; }

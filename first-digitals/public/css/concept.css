@@ -3148,3 +3148,10 @@ html.az-claim-open { overflow: hidden; }
 .az-footer__services { width: 100%; order: 10; gap: 8px 18px; padding-top: 16px; border-top: 1px solid rgba(255, 255, 255, .06); }
 .az-footer__copy { order: 11; }
 @media (max-width: 760px) { #faq .faq-list { grid-template-columns: 1fr; } }
+
+/* v55 (Task 64 site polish): links never break mid-label; headings balance their lines */
+.ecard__link { white-space: nowrap; }
+.az-h2, .az-hero h1, .work__title, .az-faq-title, .coaches__intro h2 { text-wrap: balance; }
+.about__lede, .az-full-sub, .contact__lede { text-wrap: pretty; }
+/* v55: hero offer labels were 9–10px (hard to read): lift them to 11px */
+.az-mini-crimson__top, .az-mini-crimson__bot span { font-size: 11px !important; letter-spacing: .01em; }

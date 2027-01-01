@@ -1549,12 +1549,14 @@
       inP = Math.max(inP, smoothstep((0.98 - topRatio) / 0.20));
     }
 
-    // Fade out smoothly as bottom leaves upward from 30% -> 2% of viewport height
-    const outP = smoothstep((0.30 - botRatio) / 0.28);
+    // Reveal once: content never fades back out (scrolling up or down keeps it readable).
+    // Anything already above the viewport (anchor jumps, reloads mid-page) is fully revealed (inP = 1).
+    st.seen = Math.max(st.seen || 0, inP);
+    const p = st.seen;
 
-    st.tgtA = inP * (1 - outP);
-    st.tgtY = (1 - inP) * 38 - outP * 34;
-    st.tgtS = 1 - (1 - inP) * 0.028 - outP * 0.022;
+    st.tgtA = p;
+    st.tgtY = (1 - p) * 28;
+    st.tgtS = 1 - (1 - p) * 0.02;
   }
 
   function applyState(el, st) {
@@ -1665,6 +1667,11 @@
 
   syncScrollTargets(true);
   window.addEventListener('scroll', wakeScrollScene, { passive: true });
+  // images and fonts shift the layout after first paint: re-measure once everything has loaded
+  window.addEventListener('load', () => { syncScrollTargets(false); wakeScrollScene(); });
+  // safety net: nothing stays hidden if the visitor lands deep in the page or the tab was in the background
+  window.addEventListener('hashchange', () => { setTimeout(() => { syncScrollTargets(false); wakeScrollScene(); }, 60); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncScrollTargets(false); wakeScrollScene(); } });
   window.addEventListener('resize', () => {
     packWorkMasonry();
     syncScrollTargets(false);
