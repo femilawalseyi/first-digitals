@@ -50,7 +50,7 @@
       '<div class="drop" id="drop"><div class="drop__in"><div class="drop__ic">' + ic('up') + '</div><h2>Drop skill folders here</h2>' +
       '<p>Drop one folder, several folders, or a folder full of skills. A <b>.zip</b> or <b>.skill</b> file works too. A skill is a folder with a SKILL.md and anything it needs: guides, examples, fonts, images.</p>' +
       '<div class="row"><button class="b b--p" id="pickF" type="button">' + ic('folder') + 'Choose a folder</button><button class="b" id="pickZ" type="button">' + ic('zip') + 'Choose .zip files</button></div>' +
-      '<small>Up to 2.5 MB a file and 25 MB a skill. Left out: .git, node_modules and system files.</small></div></div>' +
+      '<small>Big skills are fine (up to ' + mb(D.limits.skill) + '): they go up in ' + mb(D.limits.round) + ' parts, one after another, and carry on where they stopped if the internet drops. Left out: .git, node_modules and system files.</small></div></div>' +
       '<input type="file" id="inF" webkitdirectory directory multiple hidden /><input type="file" id="inZ" accept=".zip,.skill,application/zip" multiple hidden />' +
       '<div class="q" id="q" aria-live="polite"></div>' +
       '<div class="sec"><h2>Your skills</h2></div>' +
@@ -62,7 +62,7 @@
     return '<article class="card' + (s.on ? '' : ' off') + '" data-id="' + s.id + '"><div class="card__h"><span class="card__ic">' + ic('spark') + '</span><div style="min-width:0"><h3>' + esc(s.name) + '</h3><div class="meta">' + s.file_count + ' file' + (s.file_count === 1 ? '' : 's') + ' · ' + mb(s.size) + ' · ' + (s.created_at === s.updated_at ? 'added ' : 'updated ') + ago(s.updated_at) + '</div></div></div>' +
       (s.description ? '<p class="desc">' + esc(s.description) + '</p>' : '<p class="desc" style="font-style:italic">No description in its SKILL.md.</p>') +
       '<div class="foot"><label class="sw" title="The AI only uses skills that are on"><input type="checkbox" data-on ' + (s.on ? 'checked' : '') + ' aria-label="Use ' + esc(s.name) + ' for design" /><i></i>' + (s.on ? 'In use' : 'Off') + '</label>' +
-      '<div class="row"><button class="b b--sm" data-act="view">' + ic('eye') + 'Open</button><a class="b b--sm b--g" href="/api/skills/' + s.id + '/zip" download aria-label="Download ' + esc(s.name) + ' as .zip" title="Download .zip">' + ic('dl') + '</a><button class="b b--sm b--g b--bad" data-act="del" aria-label="Delete ' + esc(s.name) + '" title="Delete">' + ic('trash') + '</button></div></div></article>';
+      '<div class="row"><button class="b b--sm" data-act="view">' + ic('eye') + 'Open</button>' + dlHtml(s, 'b--sm b--g') + '<button class="b b--sm b--g b--bad" data-act="del" aria-label="Delete ' + esc(s.name) + '" title="Delete">' + ic('trash') + '</button></div></div></article>';
   }
   function aiCard() {
     var k = D.key; var base = location.origin;
@@ -83,6 +83,7 @@
       var s = D.skills.find(function (x) { return x.id === c.dataset.id; });
       $('[data-on]', c).onchange = async function () { var v = this.checked; try { await api('/' + s.id, { method: 'PUT', body: { on: v } }); s.on = v; toast(v ? '"' + s.name + '" is in use' : '"' + s.name + '" is off', 'ok'); draw(); } catch (e) { this.checked = !v; toast(e.message, 'bad'); } };
       $('[data-act="view"]', c).onclick = function () { openSkill(s); };
+      var dl = $('[data-act="dl"]', c); if (dl) dl.onclick = async function () { dl.disabled = true; try { await zipInBrowser(s); } catch (e) { toast(e.message, 'bad'); } dl.disabled = false; };
       $('[data-act="del"]', c).onclick = async function () { var ok = await dialog('Delete "' + s.name + '"?', 'Its ' + s.file_count + ' file' + (s.file_count === 1 ? '' : 's') + ' will be removed. You can drop the folder again later.', [{ label: 'Cancel', value: false }, { label: 'Delete skill', value: true, cls: 'b--p' }]); if (!ok) return; try { await api('/' + s.id, { method: 'DELETE' }); toast('Skill deleted', 'ok'); load(); } catch (e) { toast(e.message, 'bad'); } };
     });
     var kn = $('#kNew'); if (kn) kn.onclick = async function () {
@@ -97,7 +98,7 @@
 
   // ---------------- reading what was dropped ----------------
   // a "group" = { name, source, files: [{ path, size, get: () => Promise<ArrayBuffer> }] }
-  function fileItem(path, f) { return { path: path, size: f.size, get: function () { return f.arrayBuffer ? f.arrayBuffer() : new Response(f).arrayBuffer(); } }; }
+  function fileItem(path, f) { var rd = function (b) { return b.arrayBuffer ? b.arrayBuffer() : new Response(b).arrayBuffer(); }; return { path: path, size: f.size, get: function () { return rd(f); }, slice: function (a, b) { return rd(f.slice(a, b)); } }; }
   function readAll(reader) { return new Promise(function (ok, no) { var out = []; (function more() { reader.readEntries(function (b) { if (!b.length) return ok(out); out = out.concat(Array.prototype.slice.call(b)); more(); }, no); })(); }); }
   async function walk(entry, prefix, out) {
     if (entry.isFile) { var f = await new Promise(function (ok, no) { entry.file(ok, no); }); out.push(fileItem(prefix + entry.name, f)); return; }
@@ -126,7 +127,7 @@
   async function unzipAll(files) {
     var out = [];
     for (var i = 0; i < files.length; i++) {
-      try { var ents = await unzip(await files[i].arrayBuffer()); var g = { name: files[i].name.replace(/\.(zip|skill)$/i, ''), source: 'zip', files: ents };
+      try { var ents = await unzip(files[i]); var g = { name: files[i].name.replace(/\.(zip|skill)$/i, ''), source: 'zip', files: ents };
         // one folder wrapping everything: use it as the skill name
         var tops = {}; g.files.forEach(function (f) { tops[f.path.split('/')[0]] = 1; }); var tk = Object.keys(tops);
         if (tk.length === 1 && g.files.every(function (f) { return f.path.indexOf('/') > 0; })) { g.name = tk[0]; g.files.forEach(function (f) { f.path = f.path.slice(tk[0].length + 1); }); }
@@ -141,49 +142,57 @@
     if (g.files.some(function (f) { return /^SKILL\.md$/i.test(f.path); })) return [g];
     var subs = {}; g.files.forEach(function (f) { var m = /^([^/]+)\/SKILL\.md$/i.exec(f.path); if (m) subs[m[1]] = 1; });
     var names = Object.keys(subs); if (!names.length) return [g];
-    var out = names.map(function (n) { return { name: n, source: g.source, files: g.files.filter(function (f) { return f.path.indexOf(n + '/') === 0; }).map(function (f) { return { path: f.path.slice(n.length + 1), size: f.size, get: f.get }; }) }; });
+    var out = names.map(function (n) { return { name: n, source: g.source, files: g.files.filter(function (f) { return f.path.indexOf(n + '/') === 0; }).map(function (f) { return Object.assign({}, f, { path: f.path.slice(n.length + 1) }); }) }; });
     var rest = g.files.filter(function (f) { return !names.some(function (n) { return f.path.indexOf(n + '/') === 0; }); });
     if (rest.length) out.push({ name: g.name + ' (shared files)', source: g.source, files: rest });
     return out;
   }
   function junk(p) { return /(^|\/)(\.git|node_modules|__MACOSX|\.svn|\.idea|\.vscode|\.cache)(\/|$)/i.test(p) || /(^|\/)(\.DS_Store|Thumbs\.db|desktop\.ini)$/i.test(p) || /(^|\/)\._/.test(p); }
 
-  // small .zip reader (stored + deflate) using the browser's own DecompressionStream
-  async function unzip(buf) {
-    var v = new DataView(buf); var u8 = new Uint8Array(buf); var e = -1;
-    for (var i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 66000); i--) if (v.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  // small .zip reader (stored + deflate). It reads the .zip piece by piece from the disk, so a 200 MB .zip
+  // never has to sit in memory; deflated files are unpacked by the browser's own DecompressionStream.
+  async function unzip(file) {
+    var rd = function (a, b) { return file.slice(a, b).arrayBuffer(); };
+    var size = file.size; var from = Math.max(0, size - 66000); var tail = new DataView(await rd(from, size)); var e = -1;
+    for (var i = tail.byteLength - 22; i >= 0; i--) if (tail.getUint32(i, true) === 0x06054b50) { e = i; break; }
     if (e < 0) throw new Error('this is not a .zip file we can open. Unzip it and drop the folder instead.');
-    var n = v.getUint16(e + 10, true); var off = v.getUint32(e + 16, true); var out = []; var td = new TextDecoder();
+    var n = tail.getUint16(e + 10, true); var cdSize = tail.getUint32(e + 12, true); var cdOff = tail.getUint32(e + 16, true);
+    if (cdOff === 0xffffffff || n === 0xffff) throw new Error('this .zip is too big to open here (over 4 GB). Unzip it and drop the folder instead.');
+    var cdBuf = await rd(cdOff, cdOff + cdSize); var v = new DataView(cdBuf); var u8 = new Uint8Array(cdBuf); var off = 0; var out = []; var td = new TextDecoder();
     for (var k = 0; k < n; k++) {
       if (v.getUint32(off, true) !== 0x02014b50) throw new Error('the .zip looks broken.');
       var method = v.getUint16(off + 10, true); var csize = v.getUint32(off + 20, true); var usize = v.getUint32(off + 24, true);
       var nl = v.getUint16(off + 28, true); var xl = v.getUint16(off + 30, true); var cl = v.getUint16(off + 32, true); var lho = v.getUint32(off + 42, true);
       var name = td.decode(u8.subarray(off + 46, off + 46 + nl)); off += 46 + nl + xl + cl;
       if (/\/$/.test(name)) continue;
-      var ds = lho + 30 + v.getUint16(lho + 26, true) + v.getUint16(lho + 28, true); var raw = u8.slice(ds, ds + csize);
-      (function (name, method, raw, usize) {
-        out.push({ path: name, size: usize, get: async function () {
-          if (method === 0) return raw.buffer;
+      (function (name, method, csize, usize, lho) {
+        var ds = null; var cache = null;
+        var start = async function () { if (ds == null) { var h = new DataView(await rd(lho, lho + 30)); if (h.getUint32(0, true) !== 0x04034b50) throw new Error('the .zip looks broken.'); ds = lho + 30 + h.getUint16(26, true) + h.getUint16(28, true); } return ds; };
+        var whole = async function () {
+          var d0 = await start();
+          if (method === 0) return rd(d0, d0 + csize);
           if (method !== 8) throw new Error(name + ' uses a kind of zip we cannot open.');
           if (typeof DecompressionStream === 'undefined') throw new Error('this browser cannot open .zip files. Unzip it and drop the folder instead.');
-          return new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
-        } });
-      })(name, method, raw, usize);
+          return new Response(file.slice(d0, d0 + csize).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+        };
+        out.push({ path: name, size: usize, get: whole,
+          slice: async function (a, b) { if (method === 0) { var d0 = await start(); return rd(d0 + a, d0 + Math.min(b, usize)); } if (!cache) cache = await whole(); var r = cache.slice(a, b); if (b >= usize) cache = null; return r; } });
+      })(name, method, csize, usize, lho);
     }
     return out;
   }
 
   // ---------------- uploading ----------------
   var TEXT = /\.(md|mdx|txt|json|jsonc|ya?ml|toml|ini|cfg|conf|css|scss|sass|less|styl|html?|xml|svg|js|mjs|cjs|jsx|ts|tsx|vue|svelte|astro|py|rb|php|go|rs|java|kt|swift|c|h|cpp|cs|sh|bash|zsh|ps1|bat|sql|csv|tsv|rst|tex|liquid|hbs|ejs|njk|graphql|gql|env|example|lock|gitignore|editorconfig|prettierrc|eslintrc)$/i;
-  function b64(buf) { var u = new Uint8Array(buf); var s = ''; for (var i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
   function asText(path, buf) {
-    if (!TEXT.test(path) && buf.byteLength > 1048576) return null;
     var u = new Uint8Array(buf); for (var i = 0; i < Math.min(u.length, 8000); i++) if (u[i] === 0) return null;
     try { return new TextDecoder('utf-8', { fatal: true }).decode(u); } catch (_) { return null; }
   }
+  // is this file text? small files are looked at; big ones go by their ending
+  async function isText(f) { if (f.text !== undefined) return f.text; if (f.size > 1048576) return (f.text = TEXT.test(f.path)); try { f.text = asText(f.path, await f.get()) != null; } catch (_) { f.text = false; } return f.text; }
   async function metaOf(g) {
     var m = g.files.find(function (f) { return /^SKILL\.md$/i.test(f.path); }) || g.files.find(function (f) { return /^README\.md$/i.test(f.path); });
-    if (!m) return { name: g.name };
+    if (!m || m.size > 2097152) return { name: g.name };
     try { var t = asText(m.path, await m.get()) || ''; t = t.replace(/\r\n?/g, '\n'); var fm = /^\uFEFF?---\s*\n([\s\S]*?)\n---/.exec(t); var nm = fm && /^name\s*:\s*(.+)$/m.exec(fm[1]); return { name: nm ? nm[1].replace(/^['"]|['"]$/g, '').trim() || g.name : g.name }; } catch (_) { return { name: g.name }; }
   }
   async function queue(groups) {
@@ -192,44 +201,131 @@
     for (var i = 0; i < groups.length; i++) {
       var g = groups[i]; var m = await metaOf(g); g.name = m.name;
       var big = g.files.filter(function (f) { return f.size > D.limits.file; }); g.files = g.files.filter(function (f) { return f.size <= D.limits.file; });
-      var it = { g: g, state: 'wait', done: 0, total: g.files.reduce(function (a, f) { return a + f.size; }, 0), skipped: big.map(function (f) { return f.path + ' (bigger than 2.5 MB)'; }) };
-      var same = D.skills.find(function (s) { return s.name.toLowerCase() === g.name.toLowerCase(); }) || Q.find(function (q) { return q.state !== 'done' && q.state !== 'bad' && q.g.name.toLowerCase() === g.name.toLowerCase(); });
-      if (same && same.id) { var c = await dialog('"' + g.name + '" is already here', 'Replace the old one with this folder, or keep both?', [{ label: 'Skip', value: 'skip' }, { label: 'Keep both', value: 'both' }, { label: 'Replace', value: 'rep', cls: 'b--p' }]); if (!c || c === 'skip') continue; if (c === 'rep') it.replace = same.id; }
+      var it = { g: g, state: 'wait', done: 0, total: g.files.reduce(function (a, f) { return a + f.size; }, 0), skipped: big.map(function (f) { return f.path + ' (bigger than ' + mb(D.limits.file) + ')'; }) };
+      var same = D.skills.find(function (s) { return s.name.toLowerCase() === g.name.toLowerCase(); });
+      if (same) { var c = await dialog('"' + g.name + '" is already here', 'Replace the old one with this folder, or keep both?', [{ label: 'Skip', value: 'skip' }, { label: 'Keep both', value: 'both' }, { label: 'Replace', value: 'rep', cls: 'b--p' }]); if (!c || c === 'skip') continue; if (c === 'rep') it.replace = same.id; }
       if (!g.files.length) { it.state = 'bad'; it.msg = 'Every file is too big'; }
+      else if (it.total > D.limits.skill) { it.state = 'bad'; it.msg = 'This skill is ' + mb(it.total) + '. One skill can be up to ' + mb(D.limits.skill) + ': split it into two folders.'; }
       Q.push(it);
     }
     drawQ(); run();
   }
   function drawQ() {
     var q = $('#q'); if (!q) return;
-    q.innerHTML = Q.map(function (it) { var p = it.total ? Math.round(100 * it.done / it.total) : 100; var st = it.state === 'wait' ? 'Waiting…' : it.state === 'up' ? 'Uploading ' + p + '% · ' + mb(it.done) + ' of ' + mb(it.total) : it.state === 'done' ? (it.replace ? 'Replaced ✓' : 'Added ✓') + ' · ' + it.count + ' file' + (it.count === 1 ? '' : 's') : it.msg;
-      return '<div class="qi"><b>' + esc(it.g.name) + '</b><span class="st' + (it.state === 'done' ? ' ok' : it.state === 'bad' ? ' bad' : '') + '">' + esc(st) + '</span>' + (it.state === 'up' || it.state === 'wait' ? '<div class="bar"><i style="width:' + p + '%"></i></div>' : '') + (it.skipped.length ? '<div class="sk">Left out: ' + esc(it.skipped.slice(0, 4).join(', ')) + (it.skipped.length > 4 ? ' and ' + (it.skipped.length - 4) + ' more' : '') + '</div>' : '') + '</div>'; }).join('');
+    q.innerHTML = Q.map(function (it, k) {
+      var p = it.total ? Math.min(100, Math.floor(100 * it.done / it.total)) : 100; var st;
+      if (it.state === 'wait') st = 'Waiting…';
+      else if (it.state === 'up') st = (it.rounds > 1 ? 'Part ' + Math.min(it.round, it.rounds) + ' of ' + it.rounds + ' · ' : 'Uploading · ') + mb(it.done) + ' of ' + mb(it.total) + ' · ' + p + '%' + (it.retry ? ' · connection dropped, trying again…' : '');
+      else if (it.state === 'prep') st = it.msg || 'Getting ready…';
+      else if (it.state === 'done') st = (it.replace ? 'Replaced ✓' : 'Added ✓') + ' · ' + it.count + ' file' + (it.count === 1 ? '' : 's') + ' · ' + mb(it.total);
+      else st = it.msg;
+      var live = it.state === 'up' || it.state === 'wait' || it.state === 'prep';
+      return '<div class="qi"><b>' + esc(it.g.name) + '</b><span class="row" style="gap:8px;flex-wrap:nowrap"><span class="st' + (it.state === 'done' ? ' ok' : it.state === 'bad' ? ' bad' : '') + '">' + esc(st) + '</span>' + (live ? '<button class="b b--sm b--g" data-stop="' + k + '" aria-label="Stop uploading ' + esc(it.g.name) + '" title="Stop">' + ic('x') + '</button>' : '') + '</span>' +
+        (live ? '<div class="bar"><i style="width:' + p + '%"></i></div>' : '') + (it.resumed ? '<div class="sk" style="color:var(--ok)">Carrying on: ' + mb(it.resumed) + ' was already saved.</div>' : '') +
+        (it.skipped.length ? '<div class="sk">Left out: ' + esc(it.skipped.slice(0, 4).join(', ')) + (it.skipped.length > 4 ? ' and ' + (it.skipped.length - 4) + ' more' : '') + '</div>' : '') + '</div>';
+    }).join('');
+    $$('[data-stop]', q).forEach(function (b) { b.onclick = async function () { var it = Q[+b.dataset.stop]; if (!it) return; var big = it.total > 26214400 && it.state === 'up'; var c = await dialog('Stop uploading "' + it.g.name + '"?', big ? 'Keep what is saved so you can carry on later by dropping the same folder, or throw it away.' : 'The files sent so far will be thrown away.', big ? [{ label: 'Keep going', value: null }, { label: 'Throw away', value: 'drop' }, { label: 'Stop, carry on later', value: 'keep', cls: 'b--p' }] : [{ label: 'Keep going', value: null }, { label: 'Stop', value: 'drop', cls: 'b--p' }]); if (!c) return; it.stop = c; if (it.state === 'wait') { it.state = 'bad'; it.msg = 'Stopped'; drawQ(); } }; });
   }
+  window.addEventListener('beforeunload', function (e) { if (busyUp) { e.preventDefault(); e.returnValue = ''; } });
   async function run() {
     if (busyUp) return; busyUp = true;
-    try {
-      var it; while ((it = Q.find(function (x) { return x.state === 'wait'; }))) { await upOne(it); drawQ(); }
-    } finally { busyUp = false; }
+    try { var it; while ((it = Q.find(function (x) { return x.state === 'wait'; }))) { await upOne(it); drawQ(); } }
+    finally { busyUp = false; }
     if (Q.some(function (x) { return x.state === 'done' && !x.seen; })) { Q.forEach(function (x) { x.seen = true; }); var keep = Q.slice(); D = await api('').catch(function () { return D; }); draw(); Q = keep; drawQ(); var n = keep.filter(function (x) { return x.state === 'done'; }).length; say(n + ' skill' + (n === 1 ? '' : 's') + ' saved'); setTimeout(function () { Q = Q.filter(function (x) { return x.state !== 'done' || x.skipped.length; }); drawQ(); }, 6000); }
   }
-  async function upOne(it) {
-    it.state = 'up'; drawQ(); var id = null;
-    try {
-      id = (await api('/upload', { method: 'POST', body: { name: it.g.name } })).upload_id;
-      var batch = []; var size = 0;
-      var send = async function () { if (!batch.length) return; var r = await api('/upload/' + id + '/files', { method: 'POST', body: { files: batch } }); (r.skipped || []).forEach(function (s) { it.skipped.push(s.path + ' (' + s.why + ')'); }); batch = []; size = 0; };
-      for (var i = 0; i < it.g.files.length; i++) {
-        var f = it.g.files[i]; var buf = await f.get(); var t = asText(f.path, buf);
-        var item = t != null ? { path: f.path, enc: 'utf8', data: t } : { path: f.path, enc: 'b64', data: b64(buf) };
-        var sz = item.data.length * (t != null ? 1.1 : 1) + f.path.length + 40;
-        if (size + sz > 2.8e6) await send();
-        batch.push(item); size += sz; it.done += f.size; drawQ();
-      }
-      await send();
-      var fin = await api('/upload/' + id + '/finish', { method: 'POST', body: { name: it.g.name, source: it.g.source, replace_id: it.replace || undefined } });
-      it.state = 'done'; it.count = fin.skill.file_count;
-    } catch (e) { it.state = 'bad'; it.msg = e.message; if (id) api('/upload/' + id, { method: 'DELETE' }).catch(function () {}); }
+  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  // send one request; try again when the internet drops or the server is busy
+  async function sendPart(it, id, pcs) {
+    var head = new TextEncoder().encode(JSON.stringify({ pieces: pcs.map(function (x) { return { path: x.f.path, n: x.n, len: x.len }; }) }));
+    var hl = new Uint8Array(4); new DataView(hl.buffer).setUint32(0, head.length, true);
+    var bufs = []; for (var i = 0; i < pcs.length; i++) bufs.push(await pcs[i].f.slice(pcs[i].start, pcs[i].start + pcs[i].len));
+    var body = new Blob([hl, head].concat(bufs));
+    for (var t = 0; ; t++) {
+      if (it.stop) throw new Error('stopped');
+      var r = null; try { r = await fetch('/api/skills/upload/' + id + '/part', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: body, credentials: 'same-origin' }); } catch (_) {}
+      if (r && r.ok) { it.retry = false; var j = await r.json().catch(function () { return {}; }); (j.skipped || []).forEach(function (s2) { it.skipped.push(s2.path + ' (' + s2.why + ')'); }); return; }
+      if (r && r.status === 401) { location.reload(); throw new Error('Please sign in again.'); }
+      if (r && r.status < 500 && r.status !== 408 && r.status !== 429) { var e = await r.json().catch(function () { return {}; }); throw new Error(e.error || 'The upload was refused.'); }
+      if (t >= 7) throw new Error('lost');
+      it.retry = true; drawQ(); await sleep(Math.min(30000, 1500 * Math.pow(2, t)));
+    }
   }
+  function saveKey(it) { return 'fdsk:' + it.g.name + ':' + it.total + ':' + it.g.files.length; }
+  async function upOne(it) {
+    var PIECE = D.limits.piece, REQ = D.limits.request, ROUND = D.limits.round; var id = null; var key = saveKey(it); var files = it.g.files;
+    files.forEach(function (f) { f.of = Math.max(1, Math.ceil(f.size / PIECE)); });
+    it.state = 'prep'; it.msg = 'Getting ready…'; drawQ();
+    try {
+      // carry on a stopped upload of this same folder?
+      var missing = null; var old = null; try { old = localStorage.getItem(key); } catch (_) {}
+      if (old) { try { var ck = await api('/upload/' + old + '/check', { method: 'POST', body: { files: files.map(function (f) { return { path: f.path, of: f.of }; }) } }); id = old; missing = ck.missing; it.resumed = ck.saved; } catch (_) { id = null; } }
+      if (!id) { id = (await api('/upload', { method: 'POST', body: { name: it.g.name, total: it.total, replace_id: it.replace || undefined } })).upload_id; try { localStorage.setItem(key, id); } catch (_) {} }
+      var todo = [];
+      if (missing) missing.forEach(function (m) { var f = files[m[0]]; if (f) todo.push({ f: f, n: m[1], start: m[1] * PIECE, len: Math.min(PIECE, f.size - m[1] * PIECE) }); });
+      else files.forEach(function (f) { for (var n = 0; n < f.of; n++) todo.push({ f: f, n: n, start: n * PIECE, len: Math.min(PIECE, f.size - n * PIECE) }); });
+      todo.forEach(function (x) { if (x.len < 0) x.len = 0; });
+      var left = todo.reduce(function (a, x) { return a + x.len; }, 0); it.done = Math.max(0, it.total - left);
+      // rounds of 25 MB, each made of requests under ~4 MB, three at a time
+      var rounds = []; var cur = []; var cb = 0; todo.forEach(function (x) { if (cur.length && cb + x.len > ROUND) { rounds.push(cur); cur = []; cb = 0; } cur.push(x); cb += x.len; }); if (cur.length) rounds.push(cur);
+      var doneB = it.done; it.rounds = Math.max(1, Math.ceil(it.total / ROUND)); it.round = Math.floor(doneB / ROUND) + 1; it.state = 'up'; drawQ();
+      for (var r = 0; r < rounds.length; r++) {
+        var reqs = []; var rq = []; var rb = 0;
+        rounds[r].forEach(function (x) { if (rq.length && (rb + x.len + 300 > REQ || rq.length >= 400)) { reqs.push(rq); rq = []; rb = 0; } rq.push(x); rb += x.len + 300; }); if (rq.length) reqs.push(rq);
+        var next = 0; var worker = async function () { while (next < reqs.length) { var mine = reqs[next++]; await sendPart(it, id, mine); it.done += mine.reduce(function (a, x) { return a + x.len; }, 0); drawQ(); } };
+        await Promise.all([worker(), worker(), worker()]);
+        it.round = Math.min(it.rounds, Math.floor(it.done / ROUND) + 1); drawQ();
+      }
+      it.state = 'prep'; it.msg = 'Putting it together…'; drawQ();
+      for (var i = 0; i < files.length; i++) await isText(files[i]);
+      var body = { name: it.g.name, source: it.g.source, replace_id: it.replace || undefined, files: files.map(function (f) { return { path: f.path, size: f.size, text: !!f.text }; }) };
+      var fin = null;
+      for (var tries = 0; tries < 3 && !fin; tries++) {
+        var res = await fetch('/api/skills/upload/' + id + '/finish', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' });
+        var j = await res.json().catch(function () { return {}; });
+        if (res.ok) { fin = j; break; }
+        if (res.status !== 409) throw new Error(j.error || 'Could not save the skill.');
+        var ck2 = await api('/upload/' + id + '/check', { method: 'POST', body: { files: files.map(function (f) { return { path: f.path, of: f.of }; }) } });
+        it.state = 'up'; for (var q2 = 0; q2 < ck2.missing.length; q2++) { var m2 = ck2.missing[q2]; var f2 = files[m2[0]]; await sendPart(it, id, [{ f: f2, n: m2[1], start: m2[1] * PIECE, len: Math.max(0, Math.min(PIECE, f2.size - m2[1] * PIECE)) }]); }
+      }
+      if (!fin) throw new Error('Some files did not arrive. Drop the same folder again to carry on.');
+      (fin.skipped || []).forEach(function (s2) { it.skipped.push(s2.path + ' (' + s2.why + ')'); });
+      try { localStorage.removeItem(key); } catch (_) {}
+      it.state = 'done'; it.count = fin.skill.file_count; it.done = it.total;
+    } catch (e) {
+      it.state = 'bad';
+      if (it.stop === 'drop' || (!id && e.message === 'stopped')) { it.msg = 'Stopped and thrown away'; if (id) api('/upload/' + id, { method: 'DELETE' }).catch(function () {}); try { localStorage.removeItem(key); } catch (_) {} }
+      else if (it.stop === 'keep') it.msg = 'Stopped at ' + mb(it.done) + ' of ' + mb(it.total) + '. Drop the same folder again to carry on.';
+      else if (e.message === 'lost') it.msg = 'The internet dropped at ' + mb(it.done) + ' of ' + mb(it.total) + '. Drop the same folder again to carry on from there.';
+      else { it.msg = e.message; if (id && it.total <= 26214400) { api('/upload/' + id, { method: 'DELETE' }).catch(function () {}); try { localStorage.removeItem(key); } catch (_) {} } }
+    }
+  }
+
+  // big skills are put into a .zip right here in the browser, file by file (the host sends up to 4 MB at a time)
+  async function fileBlob(s, f, onBytes) {
+    var base = '/api/skills/' + s.id + '/file?path=' + encodeURIComponent(f.path); var parts = f.parts || 1; var out = [];
+    for (var n = 0; n < parts; n++) { var r = await fetch(base + (parts > 1 ? '&part=' + n : ''), { credentials: 'same-origin' }); if (!r.ok) throw new Error('Could not get ' + f.path); var b = await r.arrayBuffer(); out.push(b); if (onBytes) onBytes(b.byteLength); }
+    return new Blob(out);
+  }
+  var CRCT = (function () { var t = new Int32Array(256); for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c; } return t; })();
+  function crc32(u, c) { c = c == null ? -1 : c; for (var i = 0; i < u.length; i++) c = CRCT[(c ^ u[i]) & 255] ^ (c >>> 8); return c; }
+  async function zipInBrowser(s) {
+    var parts = []; var cen = []; var off = 0; var got = 0; var te = new TextEncoder();
+    var note = function () { toast('Preparing "' + s.name + '"… ' + Math.floor(100 * got / Math.max(1, s.size)) + '%'); };
+    note();
+    for (var i = 0; i < s.files.length; i++) {
+      var f = s.files[i]; var blob = await fileBlob(s, f, function (n) { got += n; }); var u = new Uint8Array(await blob.arrayBuffer()); var crc = (crc32(u) ^ -1) >>> 0; var name = te.encode(f.path);
+      var lh = new DataView(new ArrayBuffer(30)); lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint32(14, crc, true); lh.setUint32(18, u.length, true); lh.setUint32(22, u.length, true); lh.setUint16(26, name.length, true);
+      parts.push(lh.buffer, name, blob);
+      var ch = new DataView(new ArrayBuffer(46)); ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint32(16, crc, true); ch.setUint32(20, u.length, true); ch.setUint32(24, u.length, true); ch.setUint16(28, name.length, true); ch.setUint32(42, off, true);
+      cen.push(ch.buffer, name); off += 30 + name.length + u.length; if (i % 5 === 0) note();
+    }
+    var cs = cen.reduce(function (a, b) { return a + b.byteLength; }, 0);
+    var end = new DataView(new ArrayBuffer(22)); end.setUint32(0, 0x06054b50, true); end.setUint16(8, s.files.length, true); end.setUint16(10, s.files.length, true); end.setUint32(12, cs, true); end.setUint32(16, off, true);
+    var url = URL.createObjectURL(new Blob(parts.concat(cen, [end.buffer]), { type: 'application/zip' }));
+    var a = document.createElement('a'); a.href = url; a.download = (s.name.replace(/[^\w.-]+/g, '-') || 'skill') + '.zip'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    toast('Downloaded "' + s.name + '"', 'ok');
+  }
+  function dlHtml(s, cls) { return s.size > D.limits.send ? '<button class="b ' + cls + '" data-act="dl" aria-label="Download ' + esc(s.name) + ' as .zip" title="Download .zip">' + ic('dl') + (cls.indexOf('b--g') < 0 ? 'Download' : '') + '</button>' : '<a class="b ' + cls + '" href="/api/skills/' + s.id + '/zip" download aria-label="Download ' + esc(s.name) + ' as .zip" title="Download .zip">' + ic('dl') + (cls.indexOf('b--g') < 0 ? 'Download' : '') + '</a>'; }
 
   // ---------------- looking inside a skill ----------------
   function kind(p) { return /\.(png|jpe?g|gif|webp|avif|ico|svg)$/i.test(p) ? 'img' : /\.mdx?$/i.test(p) ? 'md' : 'file'; }
@@ -237,20 +333,24 @@
     var last = document.activeElement;
     var scrim = document.createElement('div'); scrim.className = 'scrim'; var sh = document.createElement('aside'); sh.className = 'sheet'; sh.setAttribute('role', 'dialog'); sh.setAttribute('aria-modal', 'true'); sh.setAttribute('aria-label', s.name);
     var files = s.files.slice().sort(function (a, b) { var A = /^SKILL\.md$/i.test(a.path) ? 0 : a.path.indexOf('/') < 0 ? 1 : 2; var B = /^SKILL\.md$/i.test(b.path) ? 0 : b.path.indexOf('/') < 0 ? 1 : 2; return A - B || a.path.localeCompare(b.path); });
-    sh.innerHTML = '<div class="sheet__h"><h2>' + esc(s.name) + '</h2><a class="b b--sm" href="/api/skills/' + s.id + '/zip" download>' + ic('dl') + 'Download</a><button class="b b--sm b--g" id="shX" aria-label="Close">' + ic('x') + '</button></div>' +
+    sh.innerHTML = '<div class="sheet__h"><h2>' + esc(s.name) + '</h2>' + dlHtml(s, 'b--sm') + '<button class="b b--sm b--g" id="shX" aria-label="Close">' + ic('x') + '</button></div>' +
       '<div class="sheet__b"><nav class="tree" aria-label="Files">' + files.map(function (f, i) { return '<button data-i="' + i + '" title="' + esc(f.path) + '">' + ic(kind(f.path)) + '<span>' + esc(f.path) + '</span><em>' + mb(f.size) + '</em></button>'; }).join('') + '</nav><div class="pv" id="pv"></div></div>';
     document.body.appendChild(scrim); document.body.appendChild(sh); document.body.style.overflow = 'hidden';
     var close = function () { scrim.remove(); sh.remove(); document.body.style.overflow = ''; document.removeEventListener('keydown', key); if (last) last.focus(); };
     var key = function (e) { if (e.key === 'Escape') close(); };
     document.addEventListener('keydown', key); scrim.onclick = close; $('#shX', sh).onclick = close; $('#shX', sh).focus();
+    var sdl = $('[data-act="dl"]', sh); if (sdl) sdl.onclick = async function () { sdl.disabled = true; try { await zipInBrowser(s); } catch (e) { toast(e.message, 'bad'); } sdl.disabled = false; };
+    var curF = null;
+    sh.addEventListener('click', async function (e) { var b = e.target.closest('#fDl'); if (!b || !curF) return; b.disabled = true; try { var bl = await fileBlob(s, curF); var u = URL.createObjectURL(bl); var a = document.createElement('a'); a.href = u; a.download = curF.path.split('/').pop(); document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 60000); } catch (err) { toast(err.message, 'bad'); } b.disabled = false; });
     var show = async function (i) {
-      var f = files[i]; $$('.tree button', sh).forEach(function (b) { b.classList.toggle('on', +b.dataset.i === i); });
+      var f = files[i]; curF = f; $$('.tree button', sh).forEach(function (b) { b.classList.toggle('on', +b.dataset.i === i); });
       var pv = $('#pv', sh); var url = '/api/skills/' + s.id + '/file?path=' + encodeURIComponent(f.path);
-      var head = '<div class="pvh"><span>' + esc(f.path) + ' · ' + mb(f.size) + '</span><a class="b b--sm b--g" href="' + url + '&download=1">' + ic('dl') + 'File</a></div>';
-      if (kind(f.path) === 'img') { pv.innerHTML = head + '<img alt="' + esc(f.path) + '" src="' + url + '" />'; return; }
+      var head = '<div class="pvh"><span>' + esc(f.path) + ' · ' + mb(f.size) + '</span>' + ((f.parts || 1) > 1 ? '<button class="b b--sm b--g" id="fDl">' + ic('dl') + 'File</button>' : '<a class="b b--sm b--g" href="' + url + '&download=1">' + ic('dl') + 'File</a>') + '</div>';
+      if (kind(f.path) === 'img') { if ((f.parts || 1) === 1) { pv.innerHTML = head + '<img alt="' + esc(f.path) + '" src="' + url + '" />'; return; } pv.innerHTML = head + '<div class="loading">Loading ' + mb(f.size) + '…</div>'; try { var bl = await fileBlob(s, f); var im = document.createElement('img'); im.alt = f.path; im.src = URL.createObjectURL(bl); pv.innerHTML = head; pv.appendChild(im); } catch (e) { pv.innerHTML = head + '<div class="empty"><p>' + esc(e.message) + '</p></div>'; } return; }
       if (f.enc === 'b64') { pv.innerHTML = head + '<div class="empty"><p>This file can’t be shown here. Use “File” to download it.</p></div>'; return; }
       pv.innerHTML = head + '<div class="loading">Loading…</div>';
-      try { var r = await fetch(url, { credentials: 'same-origin' }); if (!r.ok) throw new Error('Could not open this file.'); var t = await r.text(); pv.innerHTML = head + (kind(f.path) === 'md' ? '<div class="md">' + md(t) + '</div>' : '<pre>' + esc(t) + '</pre>'); }
+      var cut = (f.parts || 1) > 1 || f.size > D.limits.send; if (cut) url += '&part=0';
+      try { var r = await fetch(url, { credentials: 'same-origin' }); if (!r.ok) throw new Error('Could not open this file.'); var t = await r.text(); if (cut) head += '<p class="hint" style="margin:-4px 0 12px">This file is big: showing the first ' + mb(D.limits.piece) + '. Download it to see all of it.</p>'; pv.innerHTML = head + (kind(f.path) === 'md' ? '<div class="md">' + md(t) + '</div>' : '<pre>' + esc(t) + '</pre>'); }
       catch (e) { pv.innerHTML = head + '<div class="empty"><p>' + esc(e.message) + '</p></div>'; }
     };
     $$('.tree button', sh).forEach(function (b) { b.onclick = function () { show(+b.dataset.i); }; });
