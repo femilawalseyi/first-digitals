@@ -100,11 +100,15 @@ body.is-golden .pt-av { box-shadow: 0 0 0 2px rgba(242, 201, 76, .35), 0 0 18px 
 body.is-golden .pt-hero__main::after { background: radial-gradient(circle, rgba(255, 200, 40, .2), transparent 65%); }
 .pt-hello { margin: 0 0 6px; font-size: clamp(24px, 4.4vw, 34px); font-weight: 800; letter-spacing: -.03em; line-height: 1.1; }
 .pt-sub { margin: 0; color: var(--muted); font-size: 15px; }
-.pt-badge { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 14px; padding: 6px 12px 6px 8px; border-radius: 999px;
-  background: linear-gradient(135deg, rgba(255, 230, 128, .16), rgba(242, 169, 0, .1)); border: 1px solid rgba(242, 201, 76, .45); color: #ffe08a; font-size: 12.5px; font-weight: 700; letter-spacing: .02em; }
-.pt-badge__dot { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--gold-grad); color: #3b2600; }
-.pt-stars { display: inline-flex; gap: 1px; color: #ffd84a; letter-spacing: 0; }
-.pt-stars svg { width: 13px; height: 13px; }
+/* client star (T67): no pill, no tick circle — just the stars and a plain label, lined up with the heading */
+.pt-badge { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 0; background: none; border: 0; border-radius: 0;
+  color: var(--text); font-size: 13px; font-weight: 600; letter-spacing: 0; line-height: 16px; }
+.pt-badge__dot { display: none; }
+.pt-badge__t { color: var(--muted); font-weight: 600; }
+.pt-badge .pt-stars { gap: 3px; }
+.pt-badge .pt-stars svg { width: 15px; height: 15px; }
+.pt-stars { display: inline-flex; align-items: center; gap: 1px; color: #ffd84a; letter-spacing: 0; line-height: 0; }
+.pt-stars svg { width: 13px; height: 13px; display: block; }
 .pt-hero__meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
 .pt-pill { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line); font-size: 13px; font-weight: 600; }
 .pt-pill b { color: var(--accent); }
@@ -580,6 +584,7 @@ body.is-golden .pt-callring__ic { animation-name: ptLivePulseG; }
 .pt-id { position: relative; z-index: 1; display: flex; align-items: center; gap: 20px; margin-bottom: 4px; }
 .pt-id__t { min-width: 0; }
 .pt-id__t .pt-badge { margin-bottom: 10px; }
+.pt-id__t .pt-badge + .pt-hello { margin-top: 0; }
 .pt-bigav { position: relative; flex: none; padding: 0; border: 0; background: none; border-radius: 50%; cursor: pointer; }
 .pt-av--xl { width: 112px; height: 112px; font-size: 36px; letter-spacing: .01em; box-shadow: 0 0 0 3px rgba(255, 255, 255, .08), 0 18px 40px rgba(0, 0, 0, .45); }
 body.is-golden .pt-av--xl { box-shadow: 0 0 0 3px #f2c94c, 0 0 0 6px rgba(242, 201, 76, .18), 0 0 34px rgba(242, 180, 30, .35); }

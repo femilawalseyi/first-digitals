@@ -372,8 +372,8 @@
       '<div class="pt-id"><button class="pt-bigav" type="button" id="ptBigAv" aria-label="' + (c.avatar ? 'Change my picture' : 'Add a picture') + '">' +
         '<span class="pt-av pt-av--xl">' + (c.avatar ? '<img src="' + esc(c.avatar) + '" alt="" />' : esc(initials(c.name))) + '</span><span class="pt-bigav__cam" aria-hidden="true">' + CAM + '</span></button>' +
       '<div class="pt-id__t">' +
-      (c.golden ? '<div class="pt-badge"><span class="pt-badge__dot">' + IC.check + '</span>Golden Client <span class="pt-stars">' + STAR + STAR + STAR + STAR + STAR + '</span></div>'
-        : (c.rating ? '<div class="pt-badge"><span class="pt-stars">' + new Array(c.rating + 1).join(STAR) + '</span></div>' : '')) +
+      (c.golden ? '<div class="pt-badge pt-badge--gold"><span class="pt-stars" aria-hidden="true">' + STAR + STAR + STAR + STAR + STAR + '</span><span class="pt-badge__t">Golden Client</span></div>'
+        : (c.rating ? '<div class="pt-badge" aria-label="' + c.rating + ' star client"><span class="pt-stars" aria-hidden="true">' + new Array(c.rating + 1).join(STAR) + '</span></div>' : '')) +
       '<h1 class="pt-hello">' + (sessionStorage.getItem('fdNew:' + c.id) ? 'Welcome, ' : 'Welcome back, ') + esc(c.firstName || c.name) + '</h1>' +
       '<p class="pt-sub">' + (p ? esc(p.title) + (p.startDate ? ' started ' + fmtDate(addDays(p.startDate, 0)) : '') : 'Your space is ready. Your project shows here once we start working together.') + '</p>' +
       '</div></div>' +
