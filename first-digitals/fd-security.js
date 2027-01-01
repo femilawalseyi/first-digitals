@@ -334,7 +334,9 @@ module.exports = function createSecurity(d) {
     '/js/security-admin.js': path.join(__dirname, 'private', 'js', 'security-admin.js'),
     '/css/admin.css': path.join(__dirname, 'private', 'css', 'admin.css'),
     '/css/admin-ui.css': path.join(__dirname, 'private', 'css', 'admin-ui.css'),
-    '/css/fd-studio.css': path.join(__dirname, 'private', 'css', 'fd-studio.css')
+    '/css/fd-studio.css': path.join(__dirname, 'private', 'css', 'fd-studio.css'),
+    '/js/fd-skills.js': path.join(__dirname, 'private', 'js', 'fd-skills.js'),
+    '/css/fd-skills.css': path.join(__dirname, 'private', 'css', 'fd-skills.css')
   };
   const STAFF_FILES = { // admin, or a signed-in team member (shared workspaces, the Leads tab, the Browser)
     '/js/fd-leads.js': path.join(__dirname, 'private', 'js', 'fd-leads.js'),
@@ -350,7 +352,8 @@ module.exports = function createSecurity(d) {
     seo: { file: path.join(__dirname, 'private', 'seo-desk', 'index.html'), staff: false, noindex: true },
     leads: { file: path.join(__dirname, 'private', 'leads-system', 'index.html'), staff: true },
     browser: { file: path.join(__dirname, 'private', 'browser', 'index.html'), staff: true },
-    workspaces: { file: path.join(__dirname, 'private', 'workspaces', 'index.html'), staff: true }
+    workspaces: { file: path.join(__dirname, 'private', 'workspaces', 'index.html'), staff: true },
+    skills: { file: path.join(__dirname, 'private', 'skills', 'index.html'), staff: false, noindex: true }
   };
   const LOGIN_PAGE = path.join(__dirname, 'private', 'admin-login.html');
   void P;
@@ -382,6 +385,7 @@ module.exports = function createSecurity(d) {
     app.get(['/leads-system', '/leads-system/', '/leads-system/index.html'], page('leads'));
     app.get(['/browser', '/browser/', '/browser/index.html'], page('browser'));
     app.get(['/workspaces', '/workspaces/', '/workspaces/index.html'], page('workspaces'));
+    app.get(['/skills', '/skills/', '/skills/index.html'], page('skills'));
     app.get(Object.keys(FILES), (req, res, next) => {
       if (!verify(cookies(req).fd_session)) return res.status(404).type('text/plain').send('Not found');
       privateHeaders(res, false); res.sendFile(FILES[req.path], { cacheControl: false });

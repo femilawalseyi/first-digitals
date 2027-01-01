@@ -32,6 +32,7 @@
     panelFor('browser', '/browser/?embed=1#search', 'Browser');
     panelFor('foundleads', '/browser/?embed=1#saved', 'Found online');
     panelFor('leadsys', '/leads-system?embed=1', 'Leads System'); // Task 59
+    panelFor('skills', '/skills?embed=1', 'Design skills'); // Task 64
     return true;
   }
   if (!build()) { var n = 0; var t = setInterval(function () { if (build() || ++n > 80) clearInterval(t); }, 150); }
