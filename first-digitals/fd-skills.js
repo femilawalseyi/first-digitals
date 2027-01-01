@@ -50,6 +50,7 @@ function createStorage(o) {
       async getBin(k) { const r = await q('SELECT b FROM fd_app.skill_bytes WHERE k = $1', [k]); return r.rows[0] ? r.rows[0].b : null; },
       async binKeys(p) { const r = await q("SELECT k, octet_length(b) AS n FROM fd_app.skill_bytes WHERE k LIKE $1 ESCAPE '\\'", [like(p)]); return new Map(r.rows.map((x) => [x.k, Number(x.n)])); },
       async delBins(p) { await q("DELETE FROM fd_app.skill_bytes WHERE k LIKE $1 ESCAPE '\\'", [like(p)]); },
+      async delBin(k) { await q('DELETE FROM fd_app.skill_bytes WHERE k = $1', [k]); },
       end: () => pool.end().catch(() => {}) };
   }
   const dir = o.dir || (process.env.STORAGE_DIR ? path.join(process.env.STORAGE_DIR, 'skills') : process.env.VERCEL ? '/tmp/fd-skills' : path.join(__dirname, 'data', 'skills'));
@@ -67,6 +68,7 @@ function createStorage(o) {
     async putBins(l) { fs.mkdirSync(bdir, { recursive: true }); for (const [k, b] of l) { const f = path.join(bdir, enc(k) + '.bin'); fs.writeFileSync(f + '.tmp', b); fs.renameSync(f + '.tmp', f); } },
     async getBin(k) { try { return fs.readFileSync(path.join(bdir, enc(k) + '.bin')); } catch (_) { return null; } },
     async binKeys(p) { const m = new Map(); for (const k of list(bdir, '.bin')) if (k.startsWith(p)) { try { m.set(k, fs.statSync(path.join(bdir, enc(k) + '.bin')).size); } catch (_) {} } return m; },
+    async delBin(k) { try { fs.unlinkSync(path.join(bdir, enc(k) + '.bin')); } catch (_) {} },
     async delBins(p) { for (const k of list(bdir, '.bin')) if (k.startsWith(p)) { try { fs.unlinkSync(path.join(bdir, enc(k) + '.bin')); } catch (_) {} } },
     end() {} };
   return api;
@@ -93,6 +95,52 @@ function firstPara(txt) {
   return p ? p.replace(/\s+/g, ' ').slice(0, 400) : '';
 }
 const piecesOf = (size) => Math.max(1, Math.ceil(size / LIM.piece));
+// With Cloudinary the bytes live there (files under 1 MB stay in the database, up to 40 MB in all).
+const LIM_CLOUD = { file: 500 * MB, skill: 1024 * MB, total: 2048 * MB };
+const SMALL = 1 * MB; const DB_ROOM = 40 * MB;
+
+// ---------- Cloudinary (private "authenticated" raw files, read back with signed links) ----------
+function makeCloud(o) {
+  o = o || {};
+  const name = String(o.name || '').trim(); const key = String(o.key || '').trim(); const secret = String(o.secret || '').trim();
+  if (!name || !key || !secret) return null;
+  const api = String(o.api || process.env.FD_CLOUDINARY_API || 'https://api.cloudinary.com').replace(/\/+$/, '');
+  const resB = String(o.res || process.env.FD_CLOUDINARY_RES || 'https://res.cloudinary.com').replace(/\/+$/, '');
+  const sha1 = (x) => crypto.createHash('sha1').update(x).digest();
+  const sign = (p) => sha1(Object.keys(p).filter((k) => p[k] !== undefined && p[k] !== '').sort().map((k) => k + '=' + p[k]).join('&') + secret).toString('hex');
+  const uploadUrl = api + '/v1_1/' + name + '/raw/upload';
+  const c = {
+    name, key, uploadUrl,
+    pid: (id, p, n) => 'fd-skills/' + id + '/' + phash(p) + '-' + n,
+    signUpload: (pid, ts) => sign({ public_id: pid, timestamp: ts, type: 'authenticated' }),
+    verify: (pid, version, sig) => typeof sig === 'string' && sig.length === 40 && sign({ public_id: pid, version: version }) === sig,
+    url(pid, version) { const sg = sha1(pid + secret).toString('base64').slice(0, 8).replace(/\+/g, '-').replace(/\//g, '_'); return resB + '/' + name + '/raw/authenticated/s--' + sg + '--/v' + (Number(version) || 1) + '/' + pid; },
+    async get(pid, version) {
+      for (let t = 0; t < 3; t++) {
+        try { const r = await fetch(c.url(pid, version)); if (r.ok) return Buffer.from(await r.arrayBuffer()); if (r.status === 404 || r.status === 401) return null; } catch (_) {}
+        await new Promise((ok) => setTimeout(ok, 400 * (t + 1)));
+      }
+      return null;
+    },
+    async put(pid, buf) {
+      const ts = Math.floor(Date.now() / 1000); const fd = new FormData();
+      fd.append('file', new Blob([buf]), 'piece'); fd.append('api_key', key); fd.append('timestamp', String(ts)); fd.append('public_id', pid); fd.append('type', 'authenticated'); fd.append('signature', c.signUpload(pid, ts));
+      const r = await fetch(uploadUrl, { method: 'POST', body: fd }); const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.version) throw new Error('Cloudinary said: ' + ((j.error && j.error.message) || ('HTTP ' + r.status)));
+      return j;
+    },
+    async delPrefix(prefix) {
+      let cursor = ''; const auth = 'Basic ' + Buffer.from(key + ':' + secret).toString('base64');
+      for (let i = 0; i < 20; i++) {
+        const body = new URLSearchParams({ prefix }); if (cursor) body.set('next_cursor', cursor);
+        const r = await fetch(api + '/v1_1/' + name + '/resources/raw/authenticated', { method: 'DELETE', headers: { Authorization: auth, 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() });
+        const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error('Cloudinary said: ' + ((j.error && j.error.message) || ('HTTP ' + r.status)));
+        if (!j.partial && !j.next_cursor) return; cursor = j.next_cursor || '';
+      }
+    }
+  };
+  return c;
+}
 
 // zip (stored, no compression): simple, fast, opens everywhere
 const CRC = (() => { const t = new Int32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c; } return t; })();
@@ -119,6 +167,11 @@ function readBody(req, max) {
 
 module.exports = function mount(app, d) {
   let storage = null; const S = () => storage || (storage = d.storage || createStorage());
+  const cloud = d.cloud !== undefined ? d.cloud : makeCloud({ name: d.cloudName, key: d.cloudKey, secret: d.cloudSecret });
+  const lim = () => (cloud ? Object.assign({}, LIM, LIM_CLOUD) : LIM);
+  const ckey = (id, p, n) => 'c:' + id + ':' + phash(p) + ':' + n;
+  const cloudDrop = (id) => (cloud ? cloud.delPrefix('fd-skills/' + id + '/').catch((e) => console.warn('[skills] cloudinary delete', id, e.message)) : Promise.resolve());
+  const dbBytes = (ix) => ix.skills.reduce((a, s) => a + s.files.reduce((b, f) => b + (f.cv ? f.cv.reduce((x, v, n) => x + (v ? 0 : Math.min(LIM.piece, f.size - n * LIM.piece)), 0) : f.size), 0), 0);
   const wrap = d.wrap;
   const admin = (fn) => wrap(async (req, res) => { if (!d.isAdmin(req)) return res.status(401).json({ error: 'Please sign in as the admin.' }); return fn(req, res); });
   const bad = (res, msg, code) => res.status(code || 400).json({ error: msg });
@@ -127,15 +180,16 @@ module.exports = function mount(app, d) {
   const used = (ix) => ix.skills.reduce((a, s) => a + (s.size || 0), 0);
   const fview = (f) => ({ path: f.path, size: f.size, enc: f.text === false || (f.text === undefined && f.enc === 'b64') ? 'b64' : 'utf8', parts: f.of || 1 });
   const view = (s) => ({ id: s.id, name: s.name, description: s.description, on: s.on !== false, note: s.note || '', source: s.source, file_count: s.files.length, size: s.size, created_at: s.created_at, updated_at: s.updated_at, files: s.files.map(fview) });
-  function summary(ix) { return { skills: ix.skills.map(view), used: used(ix), limits: LIM, storage: S().kind, key: ix.key_hash ? { on: true, hint: ix.key_hint, made_at: ix.key_at } : { on: false } }; }
+  function summary(ix) { return { skills: ix.skills.map(view), used: used(ix), limits: lim(), storage: S().kind, cloud: cloud ? { on: true, check: ix.cloud_check || null, small: SMALL, db_room: DB_ROOM, to_move: ix.skills.reduce((a, s) => a + s.files.reduce((b, f) => b + (f.of && f.size > SMALL ? f.cv ? f.cv.filter((v) => !v).length : f.of : 0), 0), 0) } : { on: false }, db_used: dbBytes(ix), key: ix.key_hash ? { on: true, hint: ix.key_hint, made_at: ix.key_at } : { on: false } }; }
 
   // bytes of one file (or one piece of it)
   async function pieceOf(s, f, n) {
     if (!f.of) { const row = await S().get(fkeyOld(s.id, f.path)); return row ? (row.enc === 'b64' ? Buffer.from(row.data, 'base64') : Buffer.from(row.data, 'utf8')) : null; }
+    if (f.cv && f.cv[n]) { if (!cloud) return null; return cloud.get(cloud.pid(s.id, f.path, n), f.cv[n]); }
     return S().getBin(bkey(s.id, f.path, n));
   }
   async function bytesOf(s, f) { const out = []; for (let n = 0; n < (f.of || 1); n++) { const b = await pieceOf(s, f, n); if (!b) return null; out.push(b); } return Buffer.concat(out); }
-  async function dropSkillData(id) { await S().delBins('b:' + id + ':'); await S().delPrefix('f:' + id + ':'); }
+  async function dropSkillData(id, keepCloud) { await S().delBins('b:' + id + ':'); await S().delPrefix('f:' + id + ':'); await S().delPrefix('c:' + id + ':'); if (!keepCloud) await cloudDrop(id); }
 
   // half-finished uploads left for 3 days are cleared now and then
   let lastSweep = 0;
@@ -151,20 +205,81 @@ module.exports = function mount(app, d) {
     const b = req.body || {}; const name = str(b.name, 120); if (!name) return bad(res, 'Give the skill a name.');
     const total = Math.max(0, Number(b.total) || 0); const ix = await index();
     const replace = b.replace_id ? ix.skills.find((s) => s.id === String(b.replace_id)) : null;
-    const room = LIM.total - used(ix) + (replace ? replace.size : 0);
-    if (total > LIM.skill) return bad(res, 'This skill is ' + Math.round(total / MB) + ' MB. One skill can be up to ' + LIM.skill / MB + ' MB. Split it into two folders.');
-    if (total > room) return bad(res, 'Not enough room: this skill is ' + Math.round(total / MB) + ' MB and ' + Math.max(0, Math.round(room / MB)) + ' MB is free (' + LIM.total / MB + ' MB in all). Delete a skill you no longer need first.');
+    const room = lim().total - used(ix) + (replace ? replace.size : 0);
+    if (total > lim().skill) return bad(res, 'This skill is ' + Math.round(total / MB) + ' MB. One skill can be up to ' + lim().skill / MB + ' MB. Split it into two folders.');
+    if (total > room) return bad(res, 'Not enough room: this skill is ' + Math.round(total / MB) + ' MB and ' + Math.max(0, Math.round(room / MB)) + ' MB is free (' + lim().total / MB + ' MB in all). Delete a skill you no longer need first.');
     const id = rid(); await S().put('u:' + id, { name, total, started_at: now(), touched_at: now() });
-    res.json({ ok: true, upload_id: id });
+    res.json({ ok: true, upload_id: id, cloud: cloud && !(ix.cloud_check && ix.cloud_check.ok === false) ? { url: cloud.uploadUrl, api_key: cloud.key } : null, small: SMALL, db_room: Math.max(0, DB_ROOM - dbBytes(ix)) });
+  }));
+
+  async function cloudRows(id) { const m = new Map(); for (const [k, v] of await S().getPrefix('c:' + id + ':')) if (v) m.set(k.slice(id.length + 3), v); return m; }
+
+  // Cloudinary: the page sends big pieces straight there. We sign each piece's name, then the page tells us it arrived.
+  app.post('/api/skills/upload/:id/sign', admin(async (req, res) => {
+    const id = String(req.params.id); if (!ID.test(id)) return bad(res, 'Unknown upload.', 404);
+    if (!cloud) return bad(res, 'Cloudinary is not connected.', 409);
+    const u = await S().get('u:' + id); if (!u) return bad(res, 'That upload has ended. Drop the folder again.', 404);
+    const list = Array.isArray((req.body || {}).pieces) ? req.body.pieces.slice(0, 200) : []; const ts = Math.floor(Date.now() / 1000);
+    const items = list.map((pc) => { const p = cleanPath(pc && pc.path); const n = Number(pc && pc.n); if (!p || junk(p) || !Number.isInteger(n) || n < 0 || n > 100000) return null; const pid = cloud.pid(id, p, n); return { path: p, n, public_id: pid, signature: cloud.signUpload(pid, ts) }; });
+    res.json({ ok: true, url: cloud.uploadUrl, api_key: cloud.key, timestamp: ts, type: 'authenticated', items });
+  }));
+  app.post('/api/skills/upload/:id/got', admin(async (req, res) => {
+    const id = String(req.params.id); if (!ID.test(id)) return bad(res, 'Unknown upload.', 404);
+    if (!cloud) return bad(res, 'Cloudinary is not connected.', 409);
+    const u = await S().get('u:' + id); if (!u) return bad(res, 'That upload has ended. Drop the folder again.', 404);
+    const list = Array.isArray((req.body || {}).pieces) ? req.body.pieces.slice(0, 200) : []; let saved = 0; const refused = [];
+    for (const pc of list) {
+      const p = cleanPath(pc && pc.path); const n = Number(pc && pc.n); const v = Number(pc && pc.version); const sz = Number(pc && pc.bytes);
+      if (!p || !Number.isInteger(n) || n < 0 || !(v > 0) || !(sz >= 0) || sz > LIM.piece) { refused.push({ path: p, n }); continue; }
+      const pid = cloud.pid(id, p, n);
+      if (pc.public_id !== pid || !cloud.verify(pid, pc.version, pc.signature)) { refused.push({ path: p, n }); continue; }
+      await S().put(ckey(id, p, n), { v, s: sz }); saved++;
+    }
+    if (Date.now() - Date.parse(u.touched_at || 0) > 60e3) { u.touched_at = now(); await S().put('u:' + id, u); }
+    res.json({ ok: true, saved, refused });
+  }));
+
+  // is Cloudinary taking and giving back private files? (tiny test file, removed right after)
+  let lastCheck = 0;
+  async function cloudCheck() {
+    if (!cloud) return { ok: false, error: 'Cloudinary is not connected.' };
+    const t0 = Date.now(); const pid = 'fd-skills/check/' + rid(); const data = Buffer.from('First Digitals skills check ' + now());
+    let out;
+    try {
+      const j = await cloud.put(pid, data); const back = await cloud.get(pid, j.version);
+      out = back && back.equals(data) ? { ok: true } : { ok: false, error: 'Saved, but could not read it back with a signed link.' };
+    } catch (e) { out = { ok: false, error: String(e.message || e).slice(0, 300) }; }
+    try { await cloud.delPrefix('fd-skills/check/'); } catch (e) { if (out.ok) out.note = 'Could not delete the test file: ' + String(e.message || e).slice(0, 200); }
+    out.at = now(); out.ms = Date.now() - t0;
+    const ix = await index(); ix.cloud_check = out; await S().put('index', ix); lastCheck = Date.now();
+    return out;
+  }
+  app.post('/api/skills/cloud-check', admin(async (req, res) => res.json(await cloudCheck())));
+
+  // skills saved in the database before Cloudinary: move their big files over, a few pieces at a time
+  app.post('/api/skills/move', admin(async (req, res) => {
+    if (!cloud) return res.json({ ok: true, moved: 0, left: 0 });
+    let ix = await index(); const t0 = Date.now(); let moved = 0; let bytes = 0;
+    const todo = () => { const out = []; for (const s of ix.skills) for (const f of s.files) if (f.of && f.size > SMALL) for (let n = 0; n < f.of; n++) if (!(f.cv && f.cv[n])) out.push([s.id, f.path, n]); return out; };
+    for (const [sid, p, n] of todo()) {
+      if (Date.now() - t0 > 8000 || bytes > 12 * MB) break;
+      const buf = await S().getBin(bkey(sid, p, n)); if (!buf) continue;
+      const j = await cloud.put(cloud.pid(sid, p, n), buf);
+      ix = await index(); const s = ix.skills.find((x) => x.id === sid); const f = s && s.files.find((x) => x.path === p);
+      if (!f) { await cloudDrop(sid); continue; }
+      f.cv = f.cv && f.cv.length === f.of ? f.cv : new Array(f.of).fill(0); f.cv[n] = Number(j.version);
+      await S().put('index', ix); await S().delBin(bkey(sid, p, n)); moved++; bytes += buf.length;
+    }
+    const left = todo(); res.json({ ok: true, moved, left: left.length, db_used: dbBytes(ix) });
   }));
 
   // which pieces of these files are already saved (to carry on a stopped upload)
   app.post('/api/skills/upload/:id/check', admin(async (req, res) => {
     const id = String(req.params.id); if (!ID.test(id)) return bad(res, 'Unknown upload.', 404);
     const u = await S().get('u:' + id); if (!u) return bad(res, 'That upload has ended.', 404);
-    const have = await S().binKeys('b:' + id + ':'); const files = Array.isArray((req.body || {}).files) ? req.body.files : [];
+    const have = await S().binKeys('b:' + id + ':'); const cmap = await cloudRows(id); const files = Array.isArray((req.body || {}).files) ? req.body.files : [];
     const missing = []; let saved = 0;
-    files.forEach((f, i) => { const p = cleanPath(f && f.path); if (!p) return; const of = Math.max(1, Math.min(100000, Number(f.of) || 1)); for (let n = 0; n < of; n++) { const sz = have.get(bkey(id, p, n)); if (sz == null) missing.push([i, n]); else saved += sz; } });
+    files.forEach((f, i) => { const p = cleanPath(f && f.path); if (!p) return; const of = Math.max(1, Math.min(100000, Number(f.of) || 1)); for (let n = 0; n < of; n++) { const k = phash(p) + ':' + n; const sz = have.has('b:' + id + ':' + k) ? have.get('b:' + id + ':' + k) : cmap.has(k) ? cmap.get(k).s : null; if (sz == null) missing.push([i, n]); else saved += sz; } });
     u.touched_at = now(); await S().put('u:' + id, u);
     res.json({ ok: true, missing, saved });
   }));
@@ -193,32 +308,33 @@ module.exports = function mount(app, d) {
   app.post('/api/skills/upload/:id/finish', admin(async (req, res) => {
     const id = String(req.params.id); if (!ID.test(id)) return bad(res, 'Unknown upload.', 404);
     const u = await S().get('u:' + id); if (!u) return bad(res, 'That upload has ended. Drop the folder again.', 404);
-    const b = req.body || {}; const have = await S().binKeys('b:' + id + ':');
+    const b = req.body || {}; const have = await S().binKeys('b:' + id + ':'); const cmap = await cloudRows(id);
     const seen = new Set(); const files = []; const missing = []; const skipped = []; let size = 0;
     for (const f of Array.isArray(b.files) ? b.files : []) {
       const p = cleanPath(f && f.path); const sz = Math.max(0, Number(f && f.size) || 0);
       if (!p || junk(p) || seen.has(p)) continue;
-      if (sz > LIM.file) { skipped.push({ path: p, why: 'bigger than ' + LIM.file / MB + ' MB' }); continue; }
-      const of = piecesOf(sz); let got = 0; let ok = true;
-      for (let n = 0; n < of; n++) { const x = have.get(bkey(id, p, n)); if (x == null) { ok = false; missing.push(p); break; } got += x; }
+      if (sz > lim().file) { skipped.push({ path: p, why: 'bigger than ' + lim().file / MB + ' MB' }); continue; }
+      const of = piecesOf(sz); let got = 0; let ok = true; let cv = null;
+      for (let n = 0; n < of; n++) { const k = phash(p) + ':' + n; let x = have.get('b:' + id + ':' + k); if (x == null && cmap.has(k)) { const c = cmap.get(k); x = c.s; cv = cv || new Array(of).fill(0); cv[n] = c.v; } if (x == null) { ok = false; missing.push(p); break; } got += x; }
       if (!ok) continue;
       if (got !== sz) { missing.push(p); continue; }
-      seen.add(p); files.push({ path: p, size: sz, of, text: !!(f && f.text) }); size += sz;
+      seen.add(p); const rec = { path: p, size: sz, of, text: !!(f && f.text) }; if (cv) rec.cv = cv; files.push(rec); size += sz;
     }
     if (missing.length) return res.status(409).json({ error: 'Some files did not arrive yet. Carrying on…', missing: missing.slice(0, 50), missing_count: missing.length });
     if (!files.length) { await dropSkillData(id); await S().del('u:' + id); return bad(res, 'Nothing in that folder could be kept.'); }
     if (files.length > LIM.files) return bad(res, 'That skill has more than ' + LIM.files + ' files.');
-    if (size > LIM.skill) return bad(res, 'That skill is bigger than ' + LIM.skill / MB + ' MB.');
+    if (size > lim().skill) return bad(res, 'That skill is bigger than ' + lim().skill / MB + ' MB.');
     const ix = await index(); const replace = b.replace_id ? ix.skills.find((s) => s.id === String(b.replace_id)) : null;
-    if (size > LIM.total - used(ix) + (replace ? replace.size : 0)) return bad(res, 'Your skills space is full (' + LIM.total / MB + ' MB). Delete a skill you no longer need first.');
+    if (size > lim().total - used(ix) + (replace ? replace.size : 0)) return bad(res, 'Your skills space is full (' + lim().total / MB + ' MB). Delete a skill you no longer need first.');
     files.sort((a, c) => a.path.localeCompare(c.path));
+    { const mine = files.reduce((a, f) => a + (f.cv ? f.cv.reduce((x, v, n) => x + (v ? 0 : Math.min(LIM.piece, f.size - n * LIM.piece)), 0) : f.size), 0); if (cloud && mine > 0 && dbBytes(ix) - (replace ? dbBytes({ skills: [replace] }) : 0) + mine > LIM.total) return bad(res, 'Cloudinary did not take these files and the database space (' + LIM.total / MB + ' MB) is full.'); }
     let desc = str(b.description, 600); let name = str(b.name, 120) || u.name;
     const main = files.find((f) => /^SKILL\.md$/i.test(f.path)) || files.find((f) => /(^|\/)SKILL\.md$/i.test(f.path)) || files.find((f) => /(^|\/)README\.md$/i.test(f.path)) || files.find((f) => /\.md$/i.test(f.path));
     const skill = { id, name, description: desc, on: replace ? replace.on !== false : true, note: replace ? replace.note || '' : '', source: b.source === 'zip' ? 'zip' : 'folder', main: main ? main.path : '', files, size, created_at: replace ? replace.created_at : now(), updated_at: now() };
     if (main && main.size < 2 * MB && (!desc || !b.name)) { const buf = await bytesOf(skill, main); if (buf) { const t = buf.toString('utf8'); const fm = frontMatter(t); if (!b.name && fm.name) skill.name = str(fm.name, 120); if (!desc) skill.description = str(fm.description, 600) || firstPara(t); } }
     const ix2 = await index(); // read again right before writing
     ix2.skills = ix2.skills.filter((s) => !replace || s.id !== replace.id); ix2.skills.unshift(skill);
-    await S().put('index', ix2); await S().del('u:' + id);
+    await S().put('index', ix2); await S().del('u:' + id); await S().delPrefix('c:' + id + ':');
     if (replace) await dropSkillData(replace.id);
     res.json({ ok: true, skill: view(skill), replaced: !!replace, used: used(ix2), skipped });
   }));
@@ -280,7 +396,8 @@ module.exports = function mount(app, d) {
   });
   const onOnly = (ix) => ix.skills.filter((s) => s.on !== false);
   const fileUrl = (s, f) => '/api/skills/ai/' + s.id + '/file?path=' + encodeURIComponent(f.path);
-  app.get('/api/skills/ai', aiGate(async (req, res, ix) => res.json({ skills: onOnly(ix).map((s) => Object.assign(view(s), { files: s.files.map((f) => Object.assign(fview(f), { url: fileUrl(s, f) })) })), how: { bundle: '/api/skills/ai/bundle (text files inline, as JSON)', zip: '/api/skills/ai/zip (all skills that are on, up to 4 MB)', file: '<url> for a file; big files: <url>&part=0 … part=parts-1, joined in order' } })));
+  app.post('/api/skills/ai/cloud-check', aiGate(async (req, res) => { if (Date.now() - lastCheck < 300e3) { const ix = await index(); return res.json(Object.assign({ again_in_s: Math.ceil((300e3 - (Date.now() - lastCheck)) / 1000) }, ix.cloud_check || {})); } res.json(await cloudCheck()); }));
+  app.get('/api/skills/ai', aiGate(async (req, res, ix) => res.json({ storage: { bytes: cloud ? 'cloudinary (files under 1 MB in the database)' : S().kind, check: ix.cloud_check || null }, skills: onOnly(ix).map((s) => Object.assign(view(s), { files: s.files.map((f) => Object.assign(fview(f), { url: fileUrl(s, f) })) })), how: { bundle: '/api/skills/ai/bundle (text files inline, as JSON)', zip: '/api/skills/ai/zip (all skills that are on, up to 4 MB)', file: '<url> for a file; big files: <url>&part=0 … part=parts-1, joined in order' } })));
   app.get('/api/skills/ai/bundle', aiGate(async (req, res, ix) => {
     const out = []; let total = 0;
     for (const s of onOnly(ix)) {
@@ -295,4 +412,5 @@ module.exports = function mount(app, d) {
   app.get('/api/skills/ai/:id([a-f0-9]{18})/file', aiGate(async (req, res, ix) => { const s = onOnly(ix).find((x) => x.id === String(req.params.id)); if (!s) return bad(res, 'No such skill (or it is turned off).', 404); return sendFile(req, res, s, false); }));
 };
 module.exports.createStorage = createStorage;
-module.exports._t = { cleanPath, junk, frontMatter, firstPara, makeZip, crc32, LIM, piecesOf };
+module.exports.makeCloud = makeCloud;
+module.exports._t = { cleanPath, junk, frontMatter, firstPara, makeZip, crc32, LIM, LIM_CLOUD, SMALL, DB_ROOM, piecesOf };

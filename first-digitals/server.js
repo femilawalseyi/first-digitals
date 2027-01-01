@@ -1654,7 +1654,7 @@ require('./seo.js')(app, { readStore, mutateStore, wrap, isAdmin: (req) => !!ver
 require('./chat-calls.js')(app, { readStore, mutateStore, wrap, newId, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session), portal: () => portalApi, HAS_CLOUDINARY, CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET, UPLOADS }); // Task 56: WhatsApp-style calls
 require('./web-tools.js')(app, { readStore, mutateStore, wrap, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session), PUBLIC }); // Task 53: Browser + free resources
 require('./fd-leads.js')(app, { readStore, mutateStore, wrap, newId, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session), push, SESSION_SECRET, PUBLIC }); // Task 59: First Digitals Leads System
-require('./fd-skills.js')(app, { wrap, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session) }); // Task 64: design skills the admin drops in
+require('./fd-skills.js')(app, { wrap, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session), cloudName: CLOUDINARY_CLOUD_NAME, cloudKey: CLOUDINARY_API_KEY, cloudSecret: CLOUDINARY_API_SECRET }); // Task 64: design skills the admin drops in
 require('./workspaces.js')(app, { readStore, mutateStore, wrap, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session), push: (o) => app.locals.fdPushWorkers && app.locals.fdPushWorkers([o.workerId], { title: o.title, body: o.body, url: o.url, tag: 'ws' }), IS_VERCEL, HAS_CLOUDINARY, CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET, UPLOADS, multer });
 
 // ---- Assistant learning (Task 25): separate storage, allow-listed reading, safety test before use ----

@@ -15,7 +15,7 @@
     file: '<path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5"/>', img: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/>', md: '<path d="M4 6h16v12H4z"/><path d="M7 15V9l2.5 3L12 9v6M16 9v6M14 13l2 2 2-2"/>'
   };
   function ic(n) { return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + (P[n] || '') + '</svg>'; }
-  function mb(b) { return b >= 1048576 ? (b / 1048576).toFixed(b >= 10485760 ? 0 : 1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B'; }
+  function mb(b) { if (b >= 1073741824) return (b / 1073741824).toFixed(b % 1073741824 ? 1 : 0) + ' GB'; return b >= 1048576 ? (b / 1048576).toFixed(b >= 10485760 ? 0 : 1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B'; }
   function ago(t) { var s = (Date.now() - Date.parse(t)) / 1000; if (!(s >= 0)) return ''; if (s < 60) return 'just now'; if (s < 3600) return Math.floor(s / 60) + ' min ago'; if (s < 86400) return Math.floor(s / 3600) + ' h ago'; if (s < 86400 * 30) return Math.floor(s / 86400) + ' days ago'; return new Date(t).toLocaleDateString(); }
   function say(t) { var l = $('#live'); if (l) l.textContent = t; }
   function toast(t, k) { var o = $('.toast'); if (o) o.remove(); var el = document.createElement('div'); el.className = 'toast ' + (k || ''); el.setAttribute('role', 'status'); el.textContent = t; document.body.appendChild(el); setTimeout(function () { el.remove(); }, 3800); }
@@ -39,6 +39,25 @@
   }
 
   // ---------------- page ----------------
+  function where() {
+    var C = D.cloud || {};
+    if (!C.on) return 'Saved in your database';
+    if (C.check && C.check.ok === false) return '<span class="bad">Cloudinary is not taking files right now (' + esc(C.check.error || 'no reason given') + '), so new skills are saved in your database for now.</span> <button class="lnk" type="button" id="reCheck">Check again</button>';
+    if (moving || C.to_move > 0) return 'Moving older skills to Cloudinary… ' + (C.to_move || 0) + ' piece' + (C.to_move === 1 ? '' : 's') + ' left' + (C.moveErr ? ' <span class="bad">(' + esc(C.moveErr) + ')</span>' : '');
+    return 'Kept in Cloudinary (private) · small files in your database';
+  }
+  var moving = false;
+  function redrawWhere() { var w = $('#where'); if (!w) return; w.innerHTML = where(); var rc = $('#reCheck'); if (rc) rc.onclick = async function () { rc.disabled = true; rc.textContent = 'Checking…'; try { D.cloud.check = await api('/cloud-check', { method: 'POST' }); } catch (e) { toast(e.message, 'bad'); } redrawWhere(); afterLoad(); }; }
+  async function afterLoad() {
+    var C = D && D.cloud; if (!C || !C.on) return; redrawWhere();
+    if (!C.check || (C.check.ok === false && Date.now() - Date.parse(C.check.at || 0) > 600000)) { try { C.check = await api('/cloud-check', { method: 'POST' }); } catch (_) {} redrawWhere(); }
+    if (C.check && C.check.ok && C.to_move > 0 && !moving) {
+      moving = true; redrawWhere();
+      try { for (var i = 0; i < 500; i++) { var r = await api('/move', { method: 'POST' }); C.to_move = r.left; D.db_used = r.db_used; redrawWhere(); if (!r.left || !r.moved) break; } C.moveErr = ''; }
+      catch (e) { C.moveErr = e.message; }
+      moving = false; redrawWhere();
+    }
+  }
   async function load() { try { D = await api(''); draw(); } catch (e) { main.innerHTML = '<div class="empty"><h3>Could not open your skills</h3><p>' + esc(e.message) + '</p><button class="b" onclick="location.reload()">Try again</button></div>'; } }
   function draw() {
     var L = D.limits; var pct = Math.min(100, 100 * D.used / L.total);
@@ -46,7 +65,7 @@
     main.innerHTML =
       '<a class="backb" href="/admin">' + ic('back') + 'Admin</a>' +
       '<div class="hero"><div><h1>Design skills</h1><p>Drop skill folders here. Each one teaches the AI a design style or a way of working, and it uses the skills that are on when it redesigns your website and apps.</p></div>' +
-      '<div class="use"><div>' + D.skills.length + ' skill' + (D.skills.length === 1 ? '' : 's') + (D.skills.length ? ' · ' + on + ' on' : '') + ' · ' + mb(D.used) + ' of ' + mb(L.total) + '</div><div class="use__bar"><i style="width:' + pct + '%"></i></div></div></div>' +
+      '<div class="use"><div>' + D.skills.length + ' skill' + (D.skills.length === 1 ? '' : 's') + (D.skills.length ? ' · ' + on + ' on' : '') + ' · ' + mb(D.used) + ' of ' + mb(L.total) + '</div><div class="use__bar"><i style="width:' + pct + '%"></i></div><div class="use__where" id="where">' + where() + '</div></div></div>' +
       '<div class="drop" id="drop"><div class="drop__in"><div class="drop__ic">' + ic('up') + '</div><h2>Drop skill folders here</h2>' +
       '<p>Drop one folder, several folders, or a folder full of skills. A <b>.zip</b> or <b>.skill</b> file works too. A skill is a folder with a SKILL.md and anything it needs: guides, examples, fonts, images.</p>' +
       '<div class="row"><button class="b b--p" id="pickF" type="button">' + ic('folder') + 'Choose a folder</button><button class="b" id="pickZ" type="button">' + ic('zip') + 'Choose .zip files</button></div>' +
@@ -56,7 +75,7 @@
       '<div class="sec"><h2>Your skills</h2></div>' +
       (D.skills.length ? '<div class="grid">' + D.skills.map(card).join('') + '</div>' : '<div class="empty"><h3>No skills yet</h3><p>Drop your first skill folder above.</p></div>') +
       aiCard();
-    wire(); drawQ();
+    wire(); drawQ(); redrawWhere();
   }
   function card(s) {
     return '<article class="card' + (s.on ? '' : ' off') + '" data-id="' + s.id + '"><div class="card__h"><span class="card__ic">' + ic('spark') + '</span><div style="min-width:0"><h3>' + esc(s.name) + '</h3><div class="meta">' + s.file_count + ' file' + (s.file_count === 1 ? '' : 's') + ' · ' + mb(s.size) + ' · ' + (s.created_at === s.updated_at ? 'added ' : 'updated ') + ago(s.updated_at) + '</div></div></div>' +
@@ -222,6 +241,7 @@
       var live = it.state === 'up' || it.state === 'wait' || it.state === 'prep';
       return '<div class="qi"><b>' + esc(it.g.name) + '</b><span class="row" style="gap:8px;flex-wrap:nowrap"><span class="st' + (it.state === 'done' ? ' ok' : it.state === 'bad' ? ' bad' : '') + '">' + esc(st) + '</span>' + (live ? '<button class="b b--sm b--g" data-stop="' + k + '" aria-label="Stop uploading ' + esc(it.g.name) + '" title="Stop">' + ic('x') + '</button>' : '') + '</span>' +
         (live ? '<div class="bar"><i style="width:' + p + '%"></i></div>' : '') + (it.resumed ? '<div class="sk" style="color:var(--ok)">Carrying on: ' + mb(it.resumed) + ' was already saved.</div>' : '') +
+        (it.noCloud ? '<div class="sk">Cloudinary did not take these files (' + esc(it.cloudWhy) + '), so they went to your database instead.</div>' : '') +
         (it.skipped.length ? '<div class="sk">Left out: ' + esc(it.skipped.slice(0, 4).join(', ')) + (it.skipped.length > 4 ? ' and ' + (it.skipped.length - 4) + ' more' : '') + '</div>' : '') + '</div>';
     }).join('');
     $$('[data-stop]', q).forEach(function (b) { b.onclick = async function () { var it = Q[+b.dataset.stop]; if (!it) return; var big = it.total > 26214400 && it.state === 'up'; var c = await dialog('Stop uploading "' + it.g.name + '"?', big ? 'Keep what is saved so you can carry on later by dropping the same folder, or throw it away.' : 'The files sent so far will be thrown away.', big ? [{ label: 'Keep going', value: null }, { label: 'Throw away', value: 'drop' }, { label: 'Stop, carry on later', value: 'keep', cls: 'b--p' }] : [{ label: 'Keep going', value: null }, { label: 'Stop', value: 'drop', cls: 'b--p' }]); if (!c) return; it.stop = c; if (it.state === 'wait') { it.state = 'bad'; it.msg = 'Stopped'; drawQ(); } }; });
@@ -250,10 +270,58 @@
       it.retry = true; drawQ(); await sleep(Math.min(30000, 1500 * Math.pow(2, t)));
     }
   }
+  // Cloudinary: big pieces go straight there (the site signs each piece's name), then the site is told they arrived
+  async function postJson(it, url, body) {
+    for (var t = 0; ; t++) {
+      if (it.stop) throw new Error('stopped');
+      var r = null; try { r = await fetch('/api/skills' + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' }); } catch (_) {}
+      if (r && r.ok) { it.retry = false; return r.json(); }
+      if (r && r.status === 401) { location.reload(); throw new Error('Please sign in again.'); }
+      if (r && r.status < 500 && r.status !== 408 && r.status !== 429) { var e = await r.json().catch(function () { return {}; }); var er = new Error(e.error || 'The upload was refused.'); er.code = r.status; throw er; }
+      if (t >= 7) throw new Error('lost');
+      it.retry = true; drawQ(); await sleep(Math.min(30000, 1500 * Math.pow(2, t)));
+    }
+  }
+  async function signFor(it, id, list) {
+    var j = await postJson(it, '/upload/' + id + '/sign', { pieces: list.map(function (x) { return { path: x.f.path, n: x.n }; }) });
+    list.forEach(function (x, i) { x.sig = j.items[i]; x.cl = { url: j.url, api_key: j.api_key, timestamp: j.timestamp }; });
+  }
+  function cloudOff(it, why) { if (it.noCloud) return; it.noCloud = true; it.cloudWhy = String(why || '').slice(0, 160); drawQ(); fetch('/api/skills/cloud-check', { method: 'POST', credentials: 'same-origin' }).catch(function () {}); }
+  async function sendCloud(it, id, x) {
+    if (it.noCloud) return sendPart(it, id, [x]);
+    try { if (!x.sig || Date.now() / 1000 - x.cl.timestamp > 3000) await signFor(it, id, [x]); } catch (e) { if (e.code === 409) { cloudOff(it, e.message); return sendPart(it, id, [x]); } throw e; }
+    if (!x.sig) { cloudOff(it, 'no signature'); return sendPart(it, id, [x]); }
+    var blob = new Blob([await x.f.slice(x.start, x.start + x.len)]);
+    for (var t = 0; ; t++) {
+      if (it.stop) throw new Error('stopped');
+      if (it.noCloud) return sendPart(it, id, [x]);
+      var fd = new FormData(); fd.append('file', blob, 'piece'); fd.append('api_key', x.cl.api_key); fd.append('timestamp', String(x.cl.timestamp)); fd.append('public_id', x.sig.public_id); fd.append('type', 'authenticated'); fd.append('signature', x.sig.signature);
+      var r = null; try { r = await fetch(x.cl.url, { method: 'POST', body: fd }); } catch (_) {}
+      if (r && r.ok) {
+        var j = await r.json().catch(function () { return {}; });
+        if (!j.version) { cloudOff(it, 'Cloudinary gave an odd answer'); return sendPart(it, id, [x]); }
+        it.retry = false; it.cloudOk = true;
+        var g = await postJson(it, '/upload/' + id + '/got', { pieces: [{ path: x.f.path, n: x.n, public_id: j.public_id, version: j.version, signature: j.signature, bytes: j.bytes }] });
+        if (!g.saved) { cloudOff(it, 'the site could not confirm the piece'); return sendPart(it, id, [x]); }
+        return;
+      }
+      if (r && r.status < 500 && r.status !== 408 && r.status !== 420 && r.status !== 429) {
+        var e = await r.json().catch(function () { return {}; }); var msg = (e.error && e.error.message) || ('HTTP ' + r.status);
+        if (/stale|expired/i.test(msg) && t < 2) { await signFor(it, id, [x]); continue; }
+        cloudOff(it, msg); return sendPart(it, id, [x]);
+      }
+      // nothing back from Cloudinary: if the site itself answers, Cloudinary is the problem, so use the database
+      if (!r && !it.cloudOk && t >= 2) { var site = await fetch('/api/skills', { credentials: 'same-origin' }).then(function (q) { return q.ok; }, function () { return false; }); if (site) { cloudOff(it, 'could not reach Cloudinary'); return sendPart(it, id, [x]); } }
+      if (t >= 7) throw new Error('lost');
+      it.retry = true; drawQ(); await sleep(Math.min(30000, 1500 * Math.pow(2, t)));
+    }
+  }
   function saveKey(it) { return 'fdsk:' + it.g.name + ':' + it.total + ':' + it.g.files.length; }
   async function upOne(it) {
     var PIECE = D.limits.piece, REQ = D.limits.request, ROUND = D.limits.round; var id = null; var key = saveKey(it); var files = it.g.files;
     files.forEach(function (f) { f.of = Math.max(1, Math.ceil(f.size / PIECE)); });
+    var C = D.cloud || {}; var useCloud = !!(C.on && !(C.check && C.check.ok === false)); var dbAcc = 0; var dbRoom = Math.max(0, (C.db_room || 0) - (D.db_used || 0));
+    files.forEach(function (f) { f.cl = false; if (useCloud && (f.size > C.small || dbAcc + f.size > dbRoom)) f.cl = true; else dbAcc += f.size; });
     it.state = 'prep'; it.msg = 'Getting ready…'; drawQ();
     try {
       // carry on a stopped upload of this same folder?
@@ -269,9 +337,10 @@
       var rounds = []; var cur = []; var cb = 0; todo.forEach(function (x) { if (cur.length && cb + x.len > ROUND) { rounds.push(cur); cur = []; cb = 0; } cur.push(x); cb += x.len; }); if (cur.length) rounds.push(cur);
       var doneB = it.done; it.rounds = Math.max(1, Math.ceil(it.total / ROUND)); it.round = Math.floor(doneB / ROUND) + 1; it.state = 'up'; drawQ();
       for (var r = 0; r < rounds.length; r++) {
-        var reqs = []; var rq = []; var rb = 0;
-        rounds[r].forEach(function (x) { if (rq.length && (rb + x.len + 300 > REQ || rq.length >= 400)) { reqs.push(rq); rq = []; rb = 0; } rq.push(x); rb += x.len + 300; }); if (rq.length) reqs.push(rq);
-        var next = 0; var worker = async function () { while (next < reqs.length) { var mine = reqs[next++]; await sendPart(it, id, mine); it.done += mine.reduce(function (a, x) { return a + x.len; }, 0); drawQ(); } };
+        var reqs = []; var rq = []; var rb = 0; var cloudX = rounds[r].filter(function (x) { return x.f.cl; });
+        if (cloudX.length && !it.noCloud) { try { await signFor(it, id, cloudX); } catch (e) { if (e.code === 409) cloudOff(it, e.message); else throw e; } }
+        rounds[r].filter(function (x) { return !x.f.cl; }).forEach(function (x) { if (rq.length && (rb + x.len + 300 > REQ || rq.length >= 400)) { reqs.push(rq); rq = []; rb = 0; } rq.push(x); rb += x.len + 300; }); if (rq.length) reqs.push(rq);
+        var jobs = reqs.concat(cloudX.map(function (x) { return x; })); var next = 0; var worker = async function () { while (next < jobs.length) { var mine = jobs[next++]; if (Array.isArray(mine)) { await sendPart(it, id, mine); it.done += mine.reduce(function (a, x) { return a + x.len; }, 0); } else { await sendCloud(it, id, mine); it.done += mine.len; } it.round = Math.min(it.rounds, Math.floor(it.done / ROUND) + 1); drawQ(); } };
         await Promise.all([worker(), worker(), worker()]);
         it.round = Math.min(it.rounds, Math.floor(it.done / ROUND) + 1); drawQ();
       }
@@ -285,7 +354,7 @@
         if (res.ok) { fin = j; break; }
         if (res.status !== 409) throw new Error(j.error || 'Could not save the skill.');
         var ck2 = await api('/upload/' + id + '/check', { method: 'POST', body: { files: files.map(function (f) { return { path: f.path, of: f.of }; }) } });
-        it.state = 'up'; for (var q2 = 0; q2 < ck2.missing.length; q2++) { var m2 = ck2.missing[q2]; var f2 = files[m2[0]]; await sendPart(it, id, [{ f: f2, n: m2[1], start: m2[1] * PIECE, len: Math.max(0, Math.min(PIECE, f2.size - m2[1] * PIECE)) }]); }
+        it.state = 'up'; for (var q2 = 0; q2 < ck2.missing.length; q2++) { var m2 = ck2.missing[q2]; var f2 = files[m2[0]]; var x2 = { f: f2, n: m2[1], start: m2[1] * PIECE, len: Math.max(0, Math.min(PIECE, f2.size - m2[1] * PIECE)) }; if (f2.cl && !it.noCloud) await sendCloud(it, id, x2); else await sendPart(it, id, [x2]); }
       }
       if (!fin) throw new Error('Some files did not arrive. Drop the same folder again to carry on.');
       (fin.skipped || []).forEach(function (s2) { it.skipped.push(s2.path + ' (' + s2.why + ')'); });
@@ -378,5 +447,5 @@
 
   // stop the browser opening a file dropped outside the box
   ['dragover', 'drop'].forEach(function (t) { window.addEventListener(t, function (e) { if (!e.target.closest || !e.target.closest('#drop')) e.preventDefault(); }); });
-  load();
+  load().then(afterLoad);
 })();
