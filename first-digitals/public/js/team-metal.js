@@ -44,16 +44,16 @@
   var FS = '#version 300 es\nprecision highp float;out vec4 o;uniform vec2 res;uniform float t;uniform float light;uniform float zoom;uniform float calm;' +
     'float h1(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5453);}' +
     'float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}' +
-    'float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<6;i++){v+=a*ns(p);p=p*2.02+3.1;a*=mix(.5,.36,calm);}return v;}' +
+    'float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<6;i++){v+=a*ns(p);p=p*2.02+3.1;a*=mix(.5,.24,calm);}return v;}' +
     'float height(vec2 uv){float tt=t*.08;vec2 q=vec2(fbm(uv*1.5+tt),fbm(uv*1.5-tt+7.3));return fbm(uv*1.8+2.*q+vec2(0.,tt));}' +
     'void main(){vec2 uv=zoom*(gl_FragCoord.xy-.5*res)/res.y;float e=.0016;float h=height(uv),hx=height(uv+vec2(e,0)),hy=height(uv+vec2(0,e));' +
     'vec3 n=normalize(vec3((h-hx)/e,(h-hy)/e,1.));vec3 ld=normalize(vec3(.6*sin(t*.3),.5,.9));vec3 hv=normalize(ld+vec3(0,0,1));' +
-    'float diff=clamp(dot(n,ld),0.,1.);float spec=pow(max(dot(n,hv),0.),80.);float fres=pow(1.-n.z,4.);' +
+    'float diff=clamp(dot(n,ld),0.,1.);diff=mix(diff,.5+.32*diff,calm*.7);float spec=pow(max(dot(n,hv),0.),mix(80.,18.,calm));float fres=pow(1.-n.z,4.);' +
     'vec3 lo=mix(vec3(.05,.055,.07),vec3(.60,.63,.68),light);vec3 hi=mix(vec3(.55,.58,.66),vec3(.98,.98,1.),light);' +
     'vec3 chrome=mix(lo,hi,diff);' +
     'vec3 irid=.55+.45*cos(6.283*(h*1.4+fres*.6+t*.02+vec3(0.,.33,.66)));' +
-    'vec3 col=chrome+irid*(fres*.6+.12)*mix(.55,.35,light)*mix(1.,.55,calm)+spec*mix(1.,.8,light)*mix(1.,.6,calm);' +
-    'float hot=smoothstep(.55,1.,spec+fres*.5);col=mix(col,vec3(1.,.23,.16),hot*mix(.45,.25,calm));' +
+    'vec3 col=chrome+irid*(fres*.6+.12)*mix(.55,.35,light)*mix(1.,.55,calm)+spec*mix(1.,.8,light)*mix(1.,.28,calm);' +
+    'float hot=smoothstep(.55,1.,spec+fres*.5);col=mix(col,vec3(1.,.23,.16),hot*mix(.45,0.,calm));' +
     'o=vec4(pow(clamp(col,0.,1.),vec3(.9)),1.);}';
 
   /* one independent metal surface. opts: cls, zoom, calm, scale(host) -> render scale */
@@ -131,7 +131,7 @@
     var bar = document.getElementById('tmBar');
     if (!bar || bar.hidden || !bar.querySelector('[data-tab]')) return;
     if (bar.querySelector(':scope > .lm-barmetal') && bar.querySelector(':scope > .lm-barveil')) return;
-    if (barMetal === undefined) barMetal = Metal({ cls: 'lm-barmetal', zoom: .5, calm: 1, scale: function () { return dpr(1.25); } });
+    if (barMetal === undefined) barMetal = Metal({ cls: 'lm-barmetal', zoom: .34, calm: 1, scale: function () { return .5; } });
     var layer = bar.querySelector(':scope > .lm-barmetal');
     if (!layer) {
       if (barMetal) { barMetal.place(bar); layer = barMetal.canvas; }

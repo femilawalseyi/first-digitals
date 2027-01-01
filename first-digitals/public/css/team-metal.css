@@ -161,11 +161,11 @@ html[data-theme="light"] {
 .tm-bar.lm-metalbar { background: #2a2b30; -webkit-backdrop-filter: none; backdrop-filter: none; }
 html[data-theme="light"] .tm-bar.lm-metalbar { background: #cfd3d9; }
 .tm-bar > .lm-barmetal, .tm-bar > .lm-barveil { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; pointer-events: none; }
-.tm-bar > .lm-barmetal { z-index: 0; display: block; }
+.tm-bar > .lm-barmetal { z-index: 0; display: block; image-rendering: auto; }
 .tm-bar > .lm-barveil { z-index: 1;
-  background: linear-gradient(180deg, rgba(255, 255, 255, .12) 0%, rgba(255, 255, 255, 0) 38%), linear-gradient(180deg, rgba(8, 8, 10, .28), rgba(8, 8, 10, .5)); }
+  background: linear-gradient(180deg, rgba(255, 255, 255, .12) 0%, rgba(255, 255, 255, 0) 38%), linear-gradient(180deg, rgba(10, 10, 12, .34), rgba(10, 10, 12, .54)); }
 html[data-theme="light"] .tm-bar > .lm-barveil {
-  background: linear-gradient(180deg, rgba(255, 255, 255, .6) 0%, rgba(255, 255, 255, .14) 42%, rgba(255, 255, 255, .3) 100%); }
+  background: linear-gradient(180deg, rgba(255, 255, 255, .72) 0%, rgba(255, 255, 255, .38) 45%, rgba(255, 255, 255, .5) 100%); }
 .tm-bar.lm-metalbar::before { background: linear-gradient(135deg, rgba(255, 255, 255, .8), rgba(255, 255, 255, .14) 34%, rgba(255, 255, 255, .06) 64%, rgba(255, 255, 255, .5)); }
 .tm-bar.lm-metalbar button { z-index: 2; color: rgba(255, 255, 255, .82); text-shadow: 0 1px 2px rgba(0, 0, 0, .65); }
 .tm-bar.lm-metalbar button svg { filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .6)); }
