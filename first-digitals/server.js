@@ -118,6 +118,7 @@ function normalizeStore(raw) {
     fdLeads: raw.fdLeads && typeof raw.fdLeads === 'object' ? raw.fdLeads : undefined, // Task 59: First Digitals Leads System
     fdLeadsW: raw.fdLeadsW && typeof raw.fdLeadsW === 'object' && !Array.isArray(raw.fdLeadsW) ? raw.fdLeadsW : undefined, // Task 61: each worker's own Leads System
     security: raw.security && typeof raw.security === 'object' ? raw.security : undefined, // Task 60: admin sessions, devices, wrong tries
+    coachStats: raw.coachStats && typeof raw.coachStats === 'object' && !Array.isArray(raw.coachStats) ? raw.coachStats : undefined, // Task 65: coach link analytics
     alerts: { ...base.alerts, ...(raw.alerts || {}) }
   };
 }
@@ -573,6 +574,7 @@ app.post('/api/inquiries', wrap(async (req, res) => {
       createdAt: new Date().toISOString()
     };
     s.inquiries.unshift(entry);
+    if (app.locals.fdCoachAdd) app.locals.fdCoachAdd(s, req, 'brief', entry.name, entry.service); // Task 65
     alertSnapshot = s.alerts || {};
     return entry;
   });
@@ -1184,6 +1186,7 @@ app.post('/api/spots/claim', wrap(async (req, res) => {
       status: 'active', claimedAt: new Date().toISOString(), mail: {}
     };
     s.spotClaims.push(claim);
+    if (app.locals.fdCoachAdd) app.locals.fdCoachAdd(s, req, 'claim', claim.name); // Task 65
     const position = positionOf(s, claim.id);
     claim.firstNumber = position;
     claim.notifiedNumber = position;
@@ -1654,6 +1657,7 @@ require('./seo.js')(app, { readStore, mutateStore, wrap, isAdmin: (req) => !!ver
 require('./chat-calls.js')(app, { readStore, mutateStore, wrap, newId, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session), portal: () => portalApi, HAS_CLOUDINARY, CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET, UPLOADS }); // Task 56: WhatsApp-style calls
 require('./web-tools.js')(app, { readStore, mutateStore, wrap, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session), PUBLIC }); // Task 53: Browser + free resources
 require('./fd-leads.js')(app, { readStore, mutateStore, wrap, newId, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session), push, SESSION_SECRET, PUBLIC }); // Task 59: First Digitals Leads System
+require('./coach-stats.js')(app, { readStore, mutateStore, wrap, newId, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session) }); // Task 65: coach link analytics
 require('./fd-skills.js')(app, { wrap, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session), cloudName: CLOUDINARY_CLOUD_NAME, cloudKey: CLOUDINARY_API_KEY, cloudSecret: CLOUDINARY_API_SECRET }); // Task 64: design skills the admin drops in
 require('./workspaces.js')(app, { readStore, mutateStore, wrap, isAdmin: (req) => !!verifyToken(parseCookies(req).fd_session), push: (o) => app.locals.fdPushWorkers && app.locals.fdPushWorkers([o.workerId], { title: o.title, body: o.body, url: o.url, tag: 'ws' }), IS_VERCEL, HAS_CLOUDINARY, CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET, UPLOADS, multer });
 

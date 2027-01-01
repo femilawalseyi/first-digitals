@@ -328,6 +328,7 @@ module.exports = function createSecurity(d) {
     '/js/media-compress.js': path.join(__dirname, 'private', 'js', 'media-compress.js'),
     '/js/portal-admin.js': path.join(__dirname, 'private', 'js', 'portal-admin.js'),
     '/js/spots-admin.js': path.join(__dirname, 'private', 'js', 'spots-admin.js'),
+    '/js/coach-admin.js': path.join(__dirname, 'private', 'js', 'coach-admin.js'),
     '/js/team-admin-hr.js': path.join(__dirname, 'private', 'js', 'team-admin-hr.js'),
     '/js/team-admin.js': path.join(__dirname, 'private', 'js', 'team-admin.js'),
     '/js/ws-admin.js': path.join(__dirname, 'private', 'js', 'ws-admin.js'),

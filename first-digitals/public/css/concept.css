@@ -3155,3 +3155,8 @@ html.az-claim-open { overflow: hidden; }
 .about__lede, .az-full-sub, .contact__lede { text-wrap: pretty; }
 /* v55: hero offer labels were 9–10px (hard to read): lift them to 11px */
 .az-mini-crimson__top, .az-mini-crimson__bot span { font-size: 11px !important; letter-spacing: .01em; }
+/* Coaches plan price (v56) */
+.az-pricing-ink p.az-price { display: flex; align-items: baseline; gap: 8px; margin: 2px 0 12px; font-size: 14px; line-height: 1; }
+.az-pricing-ink p.az-price strong { font-size: clamp(34px, 4vw, 46px); font-weight: 800; letter-spacing: -.03em; color: #fff; }
+.az-pricing-ink p.az-price span { color: rgba(255, 255, 255, .68); font-weight: 600; }
+@media (max-width: 640px) { .az-pricing-ink p.az-price { margin-bottom: 10px; font-size: 13px; } .az-pricing-ink p.az-price strong { font-size: 34px; } }

@@ -1304,7 +1304,7 @@ const BRAND_DEFAULT = {
     { name: 'Video editing and branded content for coaches', coaches: true }
   ],
   coaches: 'For coaches, educators and course creators: editing of spoken lessons and course videos (clean cuts, captions, steady pacing), brand and visual consistency (thumbnails, caption styles, lower thirds) and branded social content (carousels, quote cards, launch visuals).',
-  pricing: 'Every project is priced by custom quote. There are no fixed packages on the site. After reviewing the brief and agreeing the formats and deliverables, we discuss scope options and share a clear quote that lists what is included before any work starts.',
+  pricing: 'The coaches offer is $1,500 per month. Every other project is priced by custom quote. After reviewing the brief and agreeing the formats and deliverables, we discuss scope options and share a clear quote that lists what is included before any work starts.',
   process: ['Send a project brief: what they create, links to their channel or site, and what they need help with.', 'Review and scope discussion: we read the brief and follow up to agree the right mix of deliverables.', 'Project quote and next steps: once deliverables are clear, we share a straightforward quote and outline what is included before work starts.']
 };
 function brandOf(w) {
@@ -1334,7 +1334,7 @@ function brandAnswer(intent, w, f, detail) {
   }
   if (intent === 'brand_services') {
     if (/\bcoach/.test(raw)) {
-      return { text: `The coaches offer is video editing and branded content. ${b.coaches}${spots ? `\n\n${pl(spots.left, 'spot')} of ${spots.total || spots.left} ${spots.left === 1 ? 'is' : 'are'} still open.` : ''} Pricing is by custom quote after the brief.`, chips: ['How many spots are left?', 'How do we price projects?'] };
+      return { text: `The coaches offer is video editing and branded content. ${b.coaches}${spots ? `\n\n${pl(spots.left, 'spot')} of ${spots.total || spots.left} ${spots.left === 1 ? 'is' : 'are'} still open.` : ''} It costs $1,500 per month; the exact deliverables are agreed after the brief.`, chips: ['How many spots are left?', 'How do we price projects?'] };
     }
     if (/\bhow many\b/.test(raw)) return { text: `${b.name} has ${pl(sv.length, 'service')}: ${listAnd(sv)}. Plus two dedicated offers: ${listAnd(b.offers.map((o) => o.name))}.`, chips: ['Tell me about the coaches offer', 'How do we price projects?'] };
     const hit = servicesHit(raw, b);

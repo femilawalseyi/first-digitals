@@ -1202,6 +1202,12 @@ html[data-theme="light"] .az-faq-more a:hover {
 html[data-theme="light"] .az-footer__services {
   border-top-color: rgba(12, 6, 6, 0.051);
 }
+html[data-theme="light"] .az-pricing-ink p.az-price strong {
+  color: #fff;
+}
+html[data-theme="light"] .az-pricing-ink p.az-price span {
+  color: rgba(255, 255, 255, .68);
+}
 
 /* ---- hand-tuned tokens and fixes ---- */
 html[data-theme="light"] { color-scheme: light; }
