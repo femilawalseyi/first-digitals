@@ -149,14 +149,14 @@ html[data-theme="light"] .lm-theme .lm-moon { display: none; }
 }
 /* ============ phone tab bar: liquid metal (Today, Work, Chats, Reviews, AI) ============ */
 :root {
-  --drop: linear-gradient(160deg, #ffffff 0%, #e4e7eb 20%, #9aa0a9 46%, #f4f6f8 68%, #b3b8c0 86%, #eef0f3 100%);
-  --drop-shadow: inset 0 1px 0 #fff, inset 0 -2px 3px rgba(0, 0, 0, .28), 0 3px 10px rgba(0, 0, 0, .5), 0 0 0 .5px rgba(0, 0, 0, .4);
-  --drop-ink: #e0281d;
+  --drop: linear-gradient(160deg, #70757f 0%, #2a2c32 30%, #50545d 56%, #1a1b1f 80%, #3d4149 100%);
+  --drop-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), inset 0 -2px 3px rgba(0, 0, 0, .4), 0 0 0 1px rgba(255, 255, 255, .42), 0 4px 12px rgba(0, 0, 0, .55);
+  --drop-ink: #ffffff;
 }
 html[data-theme="light"] {
   --drop: linear-gradient(160deg, #6a707a 0%, #24262c 32%, #4a4f58 58%, #17181c 82%, #3a3e46 100%);
   --drop-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), inset 0 -2px 3px rgba(0, 0, 0, .35), 0 3px 10px rgba(20, 24, 34, .3), 0 0 0 .5px rgba(0, 0, 0, .5);
-  --drop-ink: #ff5b4d;
+  --drop-ink: #ffffff;
 }
 .tm-bar.lm-metalbar { background: #2a2b30; -webkit-backdrop-filter: none; backdrop-filter: none; }
 html[data-theme="light"] .tm-bar.lm-metalbar { background: #cfd3d9; }
@@ -175,7 +175,7 @@ html[data-theme="light"] .tm-bar.lm-metalbar button svg { filter: drop-shadow(0 
 .tm-bar.lm-metalbar button.is-on { color: #fff; font-weight: 700; }
 html[data-theme="light"] .tm-bar.lm-metalbar button.is-on { color: #0f1013; }
 .tm-bar.lm-metalbar button.is-on .tm-bar__ic { color: var(--drop-ink); background: var(--drop); background-size: 220% 220%; box-shadow: var(--drop-shadow); animation: lmDrop 7s var(--ease) infinite; }
-.tm-bar.lm-metalbar button.is-on .tm-bar__ic svg { filter: none; }
+.tm-bar.lm-metalbar button.is-on .tm-bar__ic svg { filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .5)); }
 .tm-bar.lm-metalbar button:not(.is-on):active .tm-bar__ic { background: rgba(255, 255, 255, .14); }
 html[data-theme="light"] .tm-bar.lm-metalbar button:not(.is-on):active .tm-bar__ic { background: rgba(0, 0, 0, .08); }
 .tm-bar.lm-metalbar .tm-badge { z-index: 3; border-color: transparent; text-shadow: none; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .85), 0 2px 6px rgba(0, 0, 0, .4); }
