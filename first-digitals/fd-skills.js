@@ -8,6 +8,8 @@
 
 const crypto = require('crypto');
 const fs = require('fs');
+const zlib = require('zlib');
+const gunzip = (b, raw) => { const out = zlib.gunzipSync(b, { maxOutputLength: LIM.piece + 1 }); if (raw != null && out.length !== raw) throw new Error('size'); return out; };
 const path = require('path');
 
 const MB = 1024 * 1024;
@@ -179,13 +181,14 @@ module.exports = function mount(app, d) {
   async function index() { const x = (await S().get('index')) || {}; x.skills = Array.isArray(x.skills) ? x.skills : []; return x; }
   const used = (ix) => ix.skills.reduce((a, s) => a + (s.size || 0), 0);
   const fview = (f) => ({ path: f.path, size: f.size, enc: f.text === false || (f.text === undefined && f.enc === 'b64') ? 'b64' : 'utf8', parts: f.of || 1 });
-  const view = (s) => ({ id: s.id, name: s.name, description: s.description, on: s.on !== false, note: s.note || '', source: s.source, file_count: s.files.length, size: s.size, created_at: s.created_at, updated_at: s.updated_at, files: s.files.map(fview) });
+  function upStats(x, u, size) { x = x && typeof x === 'object' ? x : {}; const secs = Math.max(0, Math.round((Date.now() - Date.parse(u.started_at || now())) / 1000)); const num = (v) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.round(Number(v)) : undefined); return { secs, send_secs: num(x.secs), sent: num(x.sent), size, cloud: !!x.cloud, resumed: num(x.resumed), zip: num(x.zip), agent: str(x.agent, 120) }; }
+  const view = (s) => ({ id: s.id, name: s.name, description: s.description, on: s.on !== false, note: s.note || '', source: s.source, file_count: s.files.length, size: s.size, created_at: s.created_at, updated_at: s.updated_at, upload: s.upload || null, files: s.files.map(fview) });
   function summary(ix) { return { skills: ix.skills.map(view), used: used(ix), limits: lim(), storage: S().kind, cloud: cloud ? { on: true, check: ix.cloud_check || null, small: SMALL, db_room: DB_ROOM, to_move: ix.skills.reduce((a, s) => a + s.files.reduce((b, f) => b + (f.of && f.size > SMALL ? f.cv ? f.cv.filter((v) => !v).length : f.of : 0), 0), 0) } : { on: false }, db_used: dbBytes(ix), key: ix.key_hash ? { on: true, hint: ix.key_hint, made_at: ix.key_at } : { on: false } }; }
 
   // bytes of one file (or one piece of it)
   async function pieceOf(s, f, n) {
     if (!f.of) { const row = await S().get(fkeyOld(s.id, f.path)); return row ? (row.enc === 'b64' ? Buffer.from(row.data, 'base64') : Buffer.from(row.data, 'utf8')) : null; }
-    if (f.cv && f.cv[n]) { if (!cloud) return null; return cloud.get(cloud.pid(s.id, f.path, n), f.cv[n]); }
+    if (f.cv && f.cv[n]) { if (!cloud) return null; const b = await cloud.get(cloud.pid(s.id, f.path, n), f.cv[n]); if (b && f.cz && f.cz[n]) { try { return gunzip(b); } catch (_) { return null; } } return b; }
     return S().getBin(bkey(s.id, f.path, n));
   }
   async function bytesOf(s, f) { const out = []; for (let n = 0; n < (f.of || 1); n++) { const b = await pieceOf(s, f, n); if (!b) return null; out.push(b); } return Buffer.concat(out); }
@@ -229,11 +232,11 @@ module.exports = function mount(app, d) {
     const u = await S().get('u:' + id); if (!u) return bad(res, 'That upload has ended. Drop the folder again.', 404);
     const list = Array.isArray((req.body || {}).pieces) ? req.body.pieces.slice(0, 200) : []; let saved = 0; const refused = [];
     for (const pc of list) {
-      const p = cleanPath(pc && pc.path); const n = Number(pc && pc.n); const v = Number(pc && pc.version); const sz = Number(pc && pc.bytes);
-      if (!p || !Number.isInteger(n) || n < 0 || !(v > 0) || !(sz >= 0) || sz > LIM.piece) { refused.push({ path: p, n }); continue; }
+      const p = cleanPath(pc && pc.path); const n = Number(pc && pc.n); const v = Number(pc && pc.version); const z = !!(pc && pc.z); const sz = z ? Number(pc.raw) : Number(pc && pc.bytes);
+      if (!p || !Number.isInteger(n) || n < 0 || !(v > 0) || !(sz >= 0) || sz > LIM.piece || (z && !(Number(pc.bytes) <= LIM.piece))) { refused.push({ path: p, n }); continue; }
       const pid = cloud.pid(id, p, n);
       if (pc.public_id !== pid || !cloud.verify(pid, pc.version, pc.signature)) { refused.push({ path: p, n }); continue; }
-      await S().put(ckey(id, p, n), { v, s: sz }); saved++;
+      await S().put(ckey(id, p, n), z ? { v, s: sz, z: 1 } : { v, s: sz }); saved++;
     }
     if (Date.now() - Date.parse(u.touched_at || 0) > 60e3) { u.touched_at = now(); await S().put('u:' + id, u); }
     res.json({ ok: true, saved, refused });
@@ -297,7 +300,9 @@ module.exports = function mount(app, d) {
       if (!(len >= 0) || len > LIM.piece || !Number.isInteger(n) || n < 0 || n > 100000 || off + len > body.length) return bad(res, 'That part looks broken.');
       const bytes = body.subarray(off, off + len); off += len;
       if (!p || junk(p)) { skipped.push({ path: String((pc && pc.path) || '').slice(0, 200), why: 'not allowed' }); continue; }
-      rows.push([bkey(id, p, n), Buffer.from(bytes)]);
+      let plain = Buffer.from(bytes);
+      if (pc.z) { try { plain = gunzip(plain, Number(pc.raw)); } catch (_) { return bad(res, 'That part looks broken.'); } }
+      rows.push([bkey(id, p, n), plain]);
     }
     if (off !== body.length) return bad(res, 'That part looks broken.');
     await S().putBins(rows);
@@ -314,11 +319,11 @@ module.exports = function mount(app, d) {
       const p = cleanPath(f && f.path); const sz = Math.max(0, Number(f && f.size) || 0);
       if (!p || junk(p) || seen.has(p)) continue;
       if (sz > lim().file) { skipped.push({ path: p, why: 'bigger than ' + lim().file / MB + ' MB' }); continue; }
-      const of = piecesOf(sz); let got = 0; let ok = true; let cv = null;
-      for (let n = 0; n < of; n++) { const k = phash(p) + ':' + n; let x = have.get('b:' + id + ':' + k); if (x == null && cmap.has(k)) { const c = cmap.get(k); x = c.s; cv = cv || new Array(of).fill(0); cv[n] = c.v; } if (x == null) { ok = false; missing.push(p); break; } got += x; }
+      const of = piecesOf(sz); let got = 0; let ok = true; let cv = null; let cz = null;
+      for (let n = 0; n < of; n++) { const k = phash(p) + ':' + n; let x = have.get('b:' + id + ':' + k); if (x == null && cmap.has(k)) { const c = cmap.get(k); x = c.s; cv = cv || new Array(of).fill(0); cv[n] = c.v; if (c.z) { cz = cz || new Array(of).fill(0); cz[n] = 1; } } if (x == null) { ok = false; missing.push(p); break; } got += x; }
       if (!ok) continue;
       if (got !== sz) { missing.push(p); continue; }
-      seen.add(p); const rec = { path: p, size: sz, of, text: !!(f && f.text) }; if (cv) rec.cv = cv; files.push(rec); size += sz;
+      seen.add(p); const rec = { path: p, size: sz, of, text: !!(f && f.text) }; if (cv) rec.cv = cv; if (cz) rec.cz = cz; files.push(rec); size += sz;
     }
     if (missing.length) return res.status(409).json({ error: 'Some files did not arrive yet. Carrying on…', missing: missing.slice(0, 50), missing_count: missing.length });
     if (!files.length) { await dropSkillData(id); await S().del('u:' + id); return bad(res, 'Nothing in that folder could be kept.'); }
@@ -330,7 +335,7 @@ module.exports = function mount(app, d) {
     { const mine = files.reduce((a, f) => a + (f.cv ? f.cv.reduce((x, v, n) => x + (v ? 0 : Math.min(LIM.piece, f.size - n * LIM.piece)), 0) : f.size), 0); if (cloud && mine > 0 && dbBytes(ix) - (replace ? dbBytes({ skills: [replace] }) : 0) + mine > LIM.total) return bad(res, 'Cloudinary did not take these files and the database space (' + LIM.total / MB + ' MB) is full.'); }
     let desc = str(b.description, 600); let name = str(b.name, 120) || u.name;
     const main = files.find((f) => /^SKILL\.md$/i.test(f.path)) || files.find((f) => /(^|\/)SKILL\.md$/i.test(f.path)) || files.find((f) => /(^|\/)README\.md$/i.test(f.path)) || files.find((f) => /\.md$/i.test(f.path));
-    const skill = { id, name, description: desc, on: replace ? replace.on !== false : true, note: replace ? replace.note || '' : '', source: b.source === 'zip' ? 'zip' : 'folder', main: main ? main.path : '', files, size, created_at: replace ? replace.created_at : now(), updated_at: now() };
+    const skill = { id, name, description: desc, on: replace ? replace.on !== false : true, note: replace ? replace.note || '' : '', source: b.source === 'zip' ? 'zip' : 'folder', main: main ? main.path : '', files, size, upload: upStats(b.stats, u, size), created_at: replace ? replace.created_at : now(), updated_at: now() };
     if (main && main.size < 2 * MB && (!desc || !b.name)) { const buf = await bytesOf(skill, main); if (buf) { const t = buf.toString('utf8'); const fm = frontMatter(t); if (!b.name && fm.name) skill.name = str(fm.name, 120); if (!desc) skill.description = str(fm.description, 600) || firstPara(t); } }
     const ix2 = await index(); // read again right before writing
     ix2.skills = ix2.skills.filter((s) => !replace || s.id !== replace.id); ix2.skills.unshift(skill);
