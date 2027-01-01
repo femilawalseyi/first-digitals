@@ -1,4 +1,4 @@
-/* First Digitals website · light / dark version (Task 64)
+/* First Digitals website + client space · light / dark version (Task 64)
    Load in <head> (not deferred) so the right look is set before the page paints.
    First visit follows the device setting; the visitor's own choice is remembered on this device.
    Adds a sun / moon switch to the header of the home page and the service pages. */
@@ -37,6 +37,12 @@
     if (home) {
       var before = home.querySelector('.fd-login, .fd-me, .az-mobile-burger');
       home.insertBefore(button(), before || null);
+    } else if (document.querySelector('.pt-top')) {
+      var top = document.querySelector('.pt-top');   // client space + start-a-project page
+      top.insertBefore(button(), top.querySelector('.pt-top__right'));
+    } else if (document.querySelector('.cv-acts')) {
+      var acts = document.querySelector('.cv-acts');  // contract page: next to the logo, before the buttons
+      acts.parentNode.insertBefore(button(), acts);
     } else {
       var inner = document.querySelector('.nav .nav__inner');
       if (inner) inner.insertBefore(button(), inner.querySelector('.nav__burger') || null);
