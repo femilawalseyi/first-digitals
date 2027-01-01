@@ -170,19 +170,60 @@
 
   // small .zip reader (stored + deflate). It reads the .zip piece by piece from the disk, so a 200 MB .zip
   // never has to sit in memory; deflated files are unpacked by the browser's own DecompressionStream.
+  // small built-in inflate (raw deflate, RFC 1951) for tiny zip entries: much faster than a DecompressionStream each
+  var inflateRaw = (function () {
+    var LB = [3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258], LE = [0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0];
+    var DB = [1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577], DE = [0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13];
+    var CL = [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15];
+    function tree(lens, n) { var cnt = new Uint16Array(16), offs = new Uint16Array(16), sym = new Uint16Array(n), i; for (i = 0; i < n; i++) cnt[lens[i]]++; cnt[0] = 0; for (i = 1; i < 16; i++) offs[i] = offs[i - 1] + cnt[i - 1]; for (i = 0; i < n; i++) if (lens[i]) sym[offs[lens[i]]++] = i; return { cnt: cnt, sym: sym }; }
+    var FL = null, FD = null;
+    return function (src, outLen) {
+      var out = new Uint8Array(outLen), op = 0, ip = 0, bb = 0, bc = 0;
+      function bits(n) { while (bc < n) { if (ip >= src.length) throw new Error('bad'); bb |= src[ip++] << bc; bc += 8; } var v = bb & ((1 << n) - 1); bb >>>= n; bc -= n; return v; }
+      function dec(t) { var code = 0, first = 0, index = 0; for (var len = 1; len < 16; len++) { code |= bits(1); var c = t.cnt[len]; if (code - c < first) return t.sym[index + (code - first)]; index += c; first += c; first <<= 1; code <<= 1; } throw new Error('bad'); }
+      if (!FL) { var l = new Uint8Array(288), k; for (k = 0; k < 144; k++) l[k] = 8; for (; k < 256; k++) l[k] = 9; for (; k < 280; k++) l[k] = 7; for (; k < 288; k++) l[k] = 8; FL = tree(l, 288); var d = new Uint8Array(30).fill(5); FD = tree(d, 30); }
+      var last = 0;
+      while (!last) {
+        last = bits(1); var type = bits(2);
+        if (type === 0) { bb = 0; bc = 0; if (ip + 4 > src.length) throw new Error('bad'); var len = src[ip] | (src[ip + 1] << 8); ip += 4; if (ip + len > src.length || op + len > outLen) throw new Error('bad'); out.set(src.subarray(ip, ip + len), op); ip += len; op += len; continue; }
+        var lt, dt;
+        if (type === 1) { lt = FL; dt = FD; }
+        else if (type === 2) {
+          var hl = bits(5) + 257, hd = bits(5) + 1, hc = bits(4) + 4, cl = new Uint8Array(19), i2;
+          for (i2 = 0; i2 < hc; i2++) cl[CL[i2]] = bits(3);
+          var ct = tree(cl, 19), lens = new Uint8Array(hl + hd), n = 0;
+          while (n < hl + hd) { var sy = dec(ct); if (sy < 16) lens[n++] = sy; else { var prev = 0, rep; if (sy === 16) { if (!n) throw new Error('bad'); prev = lens[n - 1]; rep = 3 + bits(2); } else if (sy === 17) rep = 3 + bits(3); else rep = 11 + bits(7); if (n + rep > hl + hd) throw new Error('bad'); while (rep--) lens[n++] = prev; } }
+          lt = tree(lens.subarray(0, hl), hl); dt = tree(lens.subarray(hl), hd);
+        } else throw new Error('bad');
+        for (;;) {
+          var s = dec(lt); if (s < 256) { if (op >= outLen) throw new Error('bad'); out[op++] = s; continue; } if (s === 256) break;
+          s -= 257; if (s > 28) throw new Error('bad'); var L = LB[s] + bits(LE[s]); var ds = dec(dt); if (ds > 29) throw new Error('bad'); var D = DB[ds] + bits(DE[ds]);
+          if (D > op || op + L > outLen) throw new Error('bad'); for (var q = 0; q < L; q++, op++) out[op] = out[op - D];
+        }
+      }
+      if (op !== outLen) throw new Error('bad'); return out;
+    };
+  })();
   async function unzip(file) {
     var rd = function (a, b) { return file.slice(a, b).arrayBuffer(); };
+    if (file.size <= 64 * 1048576) { var mem = await file.arrayBuffer(); file = new Blob([mem]); rd = function (a, b) { return Promise.resolve(mem.slice(a, b)); }; } // small zip: read it once
     var size = file.size; var from = Math.max(0, size - 66000); var tail = new DataView(await rd(from, size)); var e = -1;
     for (var i = tail.byteLength - 22; i >= 0; i--) if (tail.getUint32(i, true) === 0x06054b50) { e = i; break; }
     if (e < 0) throw new Error('this is not a .zip file we can open. Unzip it and drop the folder instead.');
     var n = tail.getUint16(e + 10, true); var cdSize = tail.getUint32(e + 12, true); var cdOff = tail.getUint32(e + 16, true);
-    if (cdOff === 0xffffffff || n === 0xffff) throw new Error('this .zip is too big to open here (over 4 GB). Unzip it and drop the folder instead.');
+    var u64 = function (dv, o) { return dv.getUint32(o, true) + dv.getUint32(o + 4, true) * 4294967296; };
+    if (n === 0xffff || cdOff === 0xffffffff || cdSize === 0xffffffff) { // zip64: more than 65,535 files or over 4 GB
+      if (e < 20 || tail.getUint32(e - 20, true) !== 0x07064b50) { if (n === 0xffff && cdOff !== 0xffffffff) n = -1; else throw new Error('this .zip looks broken.'); }
+      else { var z64 = new DataView(await rd(u64(tail, e - 20 + 8), u64(tail, e - 20 + 8) + 56)); if (z64.getUint32(0, true) !== 0x06064b50) throw new Error('this .zip looks broken.'); n = u64(z64, 32); cdSize = u64(z64, 40); cdOff = u64(z64, 48); }
+    }
     var cdBuf = await rd(cdOff, cdOff + cdSize); var v = new DataView(cdBuf); var u8 = new Uint8Array(cdBuf); var off = 0; var out = []; var td = new TextDecoder();
-    for (var k = 0; k < n; k++) {
+    for (var k = 0; n < 0 ? off < cdBuf.byteLength : k < n; k++) {
       if (v.getUint32(off, true) !== 0x02014b50) throw new Error('the .zip looks broken.');
       var method = v.getUint16(off + 10, true); var csize = v.getUint32(off + 20, true); var usize = v.getUint32(off + 24, true);
       var nl = v.getUint16(off + 28, true); var xl = v.getUint16(off + 30, true); var cl = v.getUint16(off + 32, true); var lho = v.getUint32(off + 42, true);
-      var name = td.decode(u8.subarray(off + 46, off + 46 + nl)); off += 46 + nl + xl + cl;
+      var name = td.decode(u8.subarray(off + 46, off + 46 + nl));
+      if (usize === 0xffffffff || csize === 0xffffffff || lho === 0xffffffff) { for (var xo = off + 46 + nl, xe = xo + xl; xo + 4 <= xe;) { var xid = v.getUint16(xo, true), xs = v.getUint16(xo + 2, true); if (xid === 1) { var q = xo + 4; if (usize === 0xffffffff) { usize = u64(v, q); q += 8; } if (csize === 0xffffffff) { csize = u64(v, q); q += 8; } if (lho === 0xffffffff) lho = u64(v, q); break; } xo += 4 + xs; } }
+      off += 46 + nl + xl + cl;
       if (/\/$/.test(name)) continue;
       (function (name, method, csize, usize, lho) {
         var ds = null; var cache = null;
@@ -191,13 +232,14 @@
           var d0 = await start();
           if (method === 0) return asBlob ? file.slice(d0, d0 + csize) : rd(d0, d0 + csize);
           if (method !== 8) throw new Error(name + ' uses a kind of zip we cannot open.');
+          if (usize <= 262144) { var cz0 = new Uint8Array(await rd(d0, d0 + csize)); try { var pl = inflateRaw(cz0, usize); return asBlob ? new Blob([pl]) : pl.buffer; } catch (_) {} }
           if (typeof DecompressionStream === 'undefined') throw new Error('this browser cannot open .zip files. Unzip it and drop the folder instead.');
           var out2 = new Response(file.slice(d0, d0 + csize).stream().pipeThrough(new DecompressionStream('deflate-raw'))); return asBlob ? out2.blob() : out2.arrayBuffer();
         };
         // a compressed file is unpacked ONCE (shared by all pieces being sent, kept as a Blob the browser can park on disk), let go when every piece was read
         var dec = function () { return cache || (cache = whole(true).catch(function (e) { cache = null; throw e; })); }; var given = 0;
         out.push({ path: name, size: usize, get: function () { return whole(false); },
-          slice: async function (a, b) { if (method === 0) { var d0 = await start(); return rd(d0 + a, d0 + Math.min(b, usize)); } var bl = await dec(); var r = await bl.slice(a, Math.min(b, usize)).arrayBuffer(); given += r.byteLength; if (given >= usize) { cache = null; given = 0; } return r; } });
+          slice: async function (a, b) { if (method === 0) { var d0 = await start(); return rd(d0 + a, d0 + Math.min(b, usize)); } if (usize <= 262144) { var sm = await whole(false); return sm.slice(a, Math.min(b, usize)); } var bl = await dec(); var r = await bl.slice(a, Math.min(b, usize)).arrayBuffer(); given += r.byteLength; if (given >= usize) { cache = null; given = 0; } return r; } });
       })(name, method, csize, usize, lho);
     }
     return out;
@@ -210,7 +252,7 @@
     try { return new TextDecoder('utf-8', { fatal: true }).decode(u); } catch (_) { return null; }
   }
   // is this file text? small files are looked at; big ones go by their ending
-  async function isText(f) { if (f.text !== undefined) return f.text; if (f.size > 1048576) return (f.text = TEXT.test(f.path)); try { f.text = asText(f.path, await f.get()) != null; } catch (_) { f.text = false; } return f.text; }
+  async function isText(f) { if (f.text !== undefined) return f.text; if (TEXT.test(f.path)) return (f.text = true); if (PACKED.test(f.path) || f.size > 65536) return (f.text = false); try { f.text = asText(f.path, await f.get()) != null; } catch (_) { f.text = false; } return f.text; }
   async function metaOf(g) {
     var m = g.files.find(function (f) { return /^SKILL\.md$/i.test(f.path); }) || g.files.find(function (f) { return /^README\.md$/i.test(f.path); });
     if (!m || m.size > 2097152) return { name: g.name };
@@ -226,6 +268,7 @@
       var same = D.skills.find(function (s) { return s.name.toLowerCase() === g.name.toLowerCase(); });
       if (same) { var c = await dialog('"' + g.name + '" is already here', 'Replace the old one with this folder, or keep both?', [{ label: 'Skip', value: 'skip' }, { label: 'Keep both', value: 'both' }, { label: 'Replace', value: 'rep', cls: 'b--p' }]); if (!c || c === 'skip') continue; if (c === 'rep') it.replace = same.id; }
       if (!g.files.length) { it.state = 'bad'; it.msg = 'Every file is too big'; }
+      else if (g.files.length > D.limits.files) { it.state = 'bad'; it.msg = 'This skill has ' + g.files.length.toLocaleString() + ' files. One skill can have up to ' + D.limits.files.toLocaleString() + ': split it into two folders.'; }
       else if (it.total > D.limits.skill) { it.state = 'bad'; it.msg = 'This skill is ' + mb(it.total) + '. One skill can be up to ' + mb(D.limits.skill) + ': split it into two folders.'; }
       Q.push(it);
     }
@@ -257,10 +300,10 @@
   }
   var PACKED = /\.(jpe?g|png|gif|webp|avif|heic|heif|mp4|mov|m4v|webm|mkv|avi|mpe?g|mp3|m4a|aac|ogg|oga|opus|flac|zip|skill|gz|tgz|bz2|xz|7z|rar|zst|br|woff2?|pdf|docx|xlsx|pptx|key|numbers|pages|jar|apk|dmg|iso)$/i;
   async function packPiece(it, x) {
-    var raw = await x.f.slice(x.start, x.start + x.len);
+    var raw = x.read ? await x.read() : await x.f.slice(x.start, x.start + x.len);
     var out = { buf: raw, z: false };
-    if (typeof CompressionStream !== 'undefined' && raw.byteLength >= 4096 && !PACKED.test(x.f.path) && !x.f.noZip) {
-      try { var gz = await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer(); if (gz.byteLength <= raw.byteLength * 0.9) out = { buf: gz, z: true }; else if (x.n === 0) x.f.noZip = true; } catch (_) {}
+    if (typeof CompressionStream !== 'undefined' && raw.byteLength >= 4096 && !(x.read ? x.incomp : PACKED.test(x.f.path)) && !x.f.noZip) {
+      try { var gz = await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer(); if (gz.byteLength <= raw.byteLength * 0.9) out = { buf: gz, z: true }; else if (x.n === 0 && !x.read) x.f.noZip = true; } catch (_) {}
     }
     it.sent = (it.sent || 0) + out.buf.byteLength; return out;
   }
@@ -351,44 +394,41 @@
   }
   function saveKey(it) { return 'fdsk:' + it.g.name + ':' + it.total + ':' + it.g.files.length; }
   async function upOne(it) {
-    var PIECE = D.limits.piece, REQ = D.limits.request, ROUND = D.limits.round; var id = null; var key = saveKey(it); var files = it.g.files;
-    files.forEach(function (f) { f.of = Math.max(1, Math.ceil(f.size / PIECE)); });
-    var C = D.cloud || {}; var useCloud = !!(C.on && !(C.check && C.check.ok === false)); var dbAcc = 0; var dbRoom = Math.max(0, (C.db_room || 0) - (D.db_used || 0));
-    files.forEach(function (f) { f.cl = false; if (useCloud && (f.size > C.small || dbAcc + f.size > dbRoom)) f.cl = true; else dbAcc += f.size; });
-    it.state = 'prep'; it.msg = 'Getting ready…'; drawQ();
+    var P = D.limits.piece, ROUND = D.limits.round; var id = null;
+    // every file end to end, sorted by name, cut into 3.5 MB packs: thousands of small files become a few packs
+    var seenP = {}; var files = it.g.files.filter(function (f) { if (seenP[f.path]) return false; seenP[f.path] = 1; return true; });
+    files.sort(function (a, b) { return a.path < b.path ? -1 : a.path > b.path ? 1 : 0; });
+    var off = 0; files.forEach(function (f) { f.off = off; off += f.size; }); var total = off; var K = Math.max(1, Math.ceil(total / P)); it.total = total;
+    var key = 'fdsk2:' + it.g.name + ':' + total + ':' + files.length;
+    var C = D.cloud || {}; var dbRoom = Math.max(0, (C.db_room || 0) - (D.db_used || 0));
+    var useCloud = !!(C.on && !(C.check && C.check.ok === false)) && (total > (C.small_skill || 8388608) || total > dbRoom);
+    var PF = { path: '@pack' };
+    var pack = function (k) { var x = { f: PF, n: k, start: k * P, len: Math.max(0, Math.min(P, total - k * P)) }; x.read = function () { return packBytes(files, x.start, x.start + x.len, x); }; return x; };
+    it.state = 'prep'; it.msg = 'Getting ready… ' + files.length.toLocaleString() + ' files'; drawQ();
     try {
-      // carry on a stopped upload of this same folder?
       var missing = null; var old = null; try { old = localStorage.getItem(key); } catch (_) {}
-      if (old) { try { var ck = await api('/upload/' + old + '/check', { method: 'POST', body: { files: files.map(function (f) { return { path: f.path, of: f.of }; }) } }); id = old; missing = ck.missing; it.resumed = ck.saved; } catch (_) { id = null; } }
-      if (!id) { id = (await api('/upload', { method: 'POST', body: { name: it.g.name, total: it.total, replace_id: it.replace || undefined } })).upload_id; try { localStorage.setItem(key, id); } catch (_) {} }
-      var todo = [];
-      if (missing) missing.forEach(function (m) { var f = files[m[0]]; if (f) todo.push({ f: f, n: m[1], start: m[1] * PIECE, len: Math.min(PIECE, f.size - m[1] * PIECE) }); });
-      else files.forEach(function (f) { for (var n = 0; n < f.of; n++) todo.push({ f: f, n: n, start: n * PIECE, len: Math.min(PIECE, f.size - n * PIECE) }); });
-      todo.forEach(function (x) { if (x.len < 0) x.len = 0; });
-      var left = todo.reduce(function (a, x) { return a + x.len; }, 0); it.done = Math.max(0, it.total - left);
-      // rounds of 25 MB, each made of requests under ~4 MB, three at a time
-      var rounds = []; var cur = []; var cb = 0; todo.forEach(function (x) { if (cur.length && cb + x.len > ROUND) { rounds.push(cur); cur = []; cb = 0; } cur.push(x); cb += x.len; }); if (cur.length) rounds.push(cur);
-      var doneB = it.done; it.rounds = Math.max(1, Math.ceil(it.total / ROUND)); it.round = Math.floor(doneB / ROUND) + 1; it.state = 'up'; drawQ();
-      // one steady stream: small files in ~4 MB requests to the site, big pieces straight to Cloudinary, several at once
-      var reqs = []; var rq = []; var rb = 0; var cloudX = todo.filter(function (x) { return x.f.cl; });
-      todo.filter(function (x) { return !x.f.cl; }).forEach(function (x) { if (rq.length && (rb + x.len + 300 > REQ || rq.length >= 400)) { reqs.push(rq); rq = []; rb = 0; } rq.push(x); rb += x.len + 300; }); if (rq.length) reqs.push(rq);
-      if (cloudX.length && !it.noCloud) { try { for (var sg = 0; sg < cloudX.length; sg += 200) await signFor(it, id, cloudX.slice(sg, sg + 200)); } catch (e) { if (e.code === 409) cloudOff(it, e.message); else throw e; } }
-      it.samples = [[Date.now(), it.done]]; it.gotQ = []; it.gotBusy = null; it.t0 = Date.now(); it.sent = 0; it.rawSent = left0(todo); it.usedCloud = cloudX.length > 0 && !it.noCloud;
-      var jobs = reqs.concat(cloudX); var next = 0;
-      var worker = async function (cloudOnly) {
-        while (next < jobs.length) {
-          var mine = jobs[next++];
-          if (Array.isArray(mine)) { await sendPart(it, id, mine); it.done += mine.reduce(function (a, x) { return a + x.len; }, 0); }
-          else { await sendCloud(it, id, mine); it.done += mine.len; }
-          tick(it); drawQ();
+      if (old) { try { var ck = await api('/upload/' + old + '/check', { method: 'POST', body: { files: [{ path: '@pack', of: K }] } }); id = old; missing = ck.missing; it.resumed = ck.saved; } catch (_) { id = null; } }
+      if (!id) { id = (await api('/upload', { method: 'POST', body: { name: it.g.name, total: total, replace_id: it.replace || undefined } })).upload_id; try { localStorage.setItem(key, id); } catch (_) {} }
+      var todo = missing ? missing.map(function (m) { return pack(m[1]); }) : Array.from({ length: K }, function (_, k) { return pack(k); });
+      it.done = Math.max(0, total - left0(todo)); it.rounds = Math.max(1, Math.ceil(total / ROUND)); it.round = Math.floor(it.done / ROUND) + 1; it.state = 'up'; drawQ();
+      if (useCloud && todo.length && !it.noCloud) { try { for (var sg = 0; sg < todo.length; sg += 200) await signFor(it, id, todo.slice(sg, sg + 200)); } catch (e) { if (e.code === 409) cloudOff(it, e.message); else throw e; } }
+      it.samples = [[Date.now(), it.done]]; it.gotQ = []; it.gotBusy = null; it.t0 = Date.now(); it.sent = 0; it.rawSent = left0(todo); it.usedCloud = useCloud && !it.noCloud;
+      var next = 0;
+      var worker = async function () {
+        while (next < todo.length) {
+          var x = todo[next++];
+          if (useCloud) await sendCloud(it, id, x); else await sendPart(it, id, [x]);
+          it.done += x.len; tick(it); drawQ();
         }
       };
-      var nw = cloudX.length && !it.noCloud ? 5 : 3; var ws = []; for (var w = 0; w < nw; w++) ws.push(worker());
+      var ws = []; for (var w = 0; w < (useCloud && !it.noCloud ? 5 : 3); w++) ws.push(worker());
       await Promise.all(ws); await flushGot(it, id, true);
-      it.round = Math.min(it.rounds, Math.floor(it.done / ROUND) + 1); drawQ();
-      it.state = 'prep'; it.msg = 'Putting it together…'; drawQ();
-      for (var i = 0; i < files.length; i++) await isText(files[i]);
-      var body = { name: it.g.name, source: it.g.source, replace_id: it.replace || undefined, stats: { secs: Math.round((Date.now() - (it.t0 || Date.now())) / 1000), sent: it.sent || 0, cloud: !!it.usedCloud && !it.noCloud, resumed: it.resumed || 0, zip: it.g.zipSize || undefined, agent: (navigator.userAgent || '').slice(0, 120) }, files: files.map(function (f) { return { path: f.path, size: f.size, text: !!f.text }; }) };
+      it.state = 'prep'; it.msg = 'Putting it together… ' + files.length.toLocaleString() + ' files'; drawQ();
+      for (var i = 0; i < files.length; i++) { await isText(files[i]); if (i % 500 === 499) await sleep(0); }
+      var chunks = Math.max(1, Math.ceil(files.length / 2000));
+      var sendList = async function () { for (var c = 0; c < chunks; c++) await postJson(it, '/upload/' + id + '/files', { i: c, files: files.slice(c * 2000, (c + 1) * 2000).map(function (f) { return { path: f.path, size: f.size, text: !!f.text }; }) }); };
+      await sendList();
+      var body = { fmt: 2, total: total, packs: K, chunks: chunks, name: it.g.name, source: it.g.source, replace_id: it.replace || undefined, stats: { secs: Math.round((Date.now() - (it.t0 || Date.now())) / 1000), sent: it.sent || 0, cloud: !!it.usedCloud && !it.noCloud, resumed: it.resumed || 0, zip: it.g.zipSize || undefined, agent: (navigator.userAgent || '').slice(0, 120) } };
       var fin = null;
       for (var tries = 0; tries < 3 && !fin; tries++) {
         await flushGot(it, id, true);
@@ -396,8 +436,9 @@
         var j = await res.json().catch(function () { return {}; });
         if (res.ok) { fin = j; break; }
         if (res.status !== 409) throw new Error(j.error || 'Could not save the skill.');
-        var ck2 = await api('/upload/' + id + '/check', { method: 'POST', body: { files: files.map(function (f) { return { path: f.path, of: f.of }; }) } });
-        it.state = 'up'; for (var q2 = 0; q2 < ck2.missing.length; q2++) { var m2 = ck2.missing[q2]; var f2 = files[m2[0]]; var x2 = { f: f2, n: m2[1], start: m2[1] * PIECE, len: Math.max(0, Math.min(PIECE, f2.size - m2[1] * PIECE)) }; if (f2.cl && !it.noCloud) await sendCloud(it, id, x2); else await sendPart(it, id, [x2]); }
+        if (j.list_missing) { await sendList(); continue; }
+        var ck2 = await api('/upload/' + id + '/check', { method: 'POST', body: { files: [{ path: '@pack', of: K }] } });
+        it.state = 'up'; for (var q2 = 0; q2 < ck2.missing.length; q2++) { var x2 = pack(ck2.missing[q2][1]); if (useCloud && !it.noCloud) await sendCloud(it, id, x2); else await sendPart(it, id, [x2]); }
       }
       if (!fin) throw new Error('Some files did not arrive. Drop the same folder again to carry on.');
       (fin.skipped || []).forEach(function (s2) { it.skipped.push(s2.path + ' (' + s2.why + ')'); });
@@ -411,6 +452,24 @@
       else { it.msg = e.message; if (id && it.total <= 26214400) { api('/upload/' + id, { method: 'DELETE' }).catch(function () {}); try { localStorage.removeItem(key); } catch (_) {} } }
     }
   }
+  // the bytes of one pack: slices of every file that falls in [a, b)
+  async function packBytes(files, a, b, x) {
+    var lo = 0, hi = files.length - 1, first = files.length;
+    while (lo <= hi) { var m = (lo + hi) >> 1; if (files[m].off + files[m].size > a) { first = m; hi = m - 1; } else lo = m + 1; }
+    var want = []; var packed = 0;
+    for (var i = first; i < files.length && files[i].off < b; i++) {
+      var f = files[i]; if (!f.size) continue;
+      var s0 = Math.max(0, a - f.off), e0 = Math.min(f.size, b - f.off); if (e0 <= s0) continue;
+      want.push([f, s0, e0]); if (PACKED.test(f.path)) packed += e0 - s0;
+    }
+    // many small files: read 48 at a time instead of one after another
+    var parts = new Array(want.length); var nx = 0;
+    var rdr = async function () { while (nx < want.length) { var j = nx++; parts[j] = await want[j][0].slice(want[j][1], want[j][2]); } };
+    var rs = []; for (var r = 0; r < Math.min(48, want.length); r++) rs.push(rdr()); await Promise.all(rs);
+    x.incomp = packed > 0.8 * (b - a);
+    return new Blob(parts).arrayBuffer();
+  }
+
 
   // big skills are put into a .zip right here in the browser, file by file (the host sends up to 4 MB at a time)
   async function fileBlob(s, f, onBytes) {
@@ -420,20 +479,33 @@
   }
   var CRCT = (function () { var t = new Int32Array(256); for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c; } return t; })();
   function crc32(u, c) { c = c == null ? -1 : c; for (var i = 0; i < u.length; i++) c = CRCT[(c ^ u[i]) & 255] ^ (c >>> 8); return c; }
-  async function zipInBrowser(s) {
+  async function filesOf(s) {
+    if (s.files) return s.files;
+    var out = []; for (var pg = 0, pages = 1; pg < pages; pg++) { var j = await api('/' + s.id + '/files?page=' + pg); pages = j.pages; out = out.concat(j.files); }
+    s.files = out; return out;
+  }
+  async function zipInBrowser(s) { await filesOf(s);
     var parts = []; var cen = []; var off = 0; var got = 0; var te = new TextEncoder();
     var note = function () { toast('Preparing "' + s.name + '"… ' + Math.floor(100 * got / Math.max(1, s.size)) + '%'); };
-    note();
+    note(); var lastNote = Date.now();
+    // packed skills: fetch the packs once, cut the files out of them
+    var stream = null;
+    if (s.packed) { var pk = []; for (var k = 0; k < s.packed.packs; k++) { var r0 = await fetch('/api/skills/' + s.id + '/pack/' + k, { credentials: 'same-origin' }); if (!r0.ok) throw new Error('Could not get part ' + (k + 1) + ' of ' + s.packed.packs); var b0 = await r0.blob(); pk.push(b0); got += b0.size; if (Date.now() - lastNote > 700) { note(); lastNote = Date.now(); } } stream = new Blob(pk); }
     for (var i = 0; i < s.files.length; i++) {
-      var f = s.files[i]; var blob = await fileBlob(s, f, function (n) { got += n; }); var u = new Uint8Array(await blob.arrayBuffer()); var crc = (crc32(u) ^ -1) >>> 0; var name = te.encode(f.path);
+      var f = s.files[i]; var blob = stream && f.off !== undefined ? stream.slice(f.off, f.off + f.size) : await fileBlob(s, f, function (n) { got += n; }); var u = new Uint8Array(await blob.arrayBuffer()); var crc = (crc32(u) ^ -1) >>> 0; var name = te.encode(f.path);
       var lh = new DataView(new ArrayBuffer(30)); lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint32(14, crc, true); lh.setUint32(18, u.length, true); lh.setUint32(22, u.length, true); lh.setUint16(26, name.length, true);
       parts.push(lh.buffer, name, blob);
       var ch = new DataView(new ArrayBuffer(46)); ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint32(16, crc, true); ch.setUint32(20, u.length, true); ch.setUint32(24, u.length, true); ch.setUint16(28, name.length, true); ch.setUint32(42, off, true);
-      cen.push(ch.buffer, name); off += 30 + name.length + u.length; if (i % 5 === 0) note();
+      cen.push(ch.buffer, name); off += 30 + name.length + u.length; if (!stream && Date.now() - lastNote > 700) { note(); lastNote = Date.now(); }
     }
     var cs = cen.reduce(function (a, b) { return a + b.byteLength; }, 0);
-    var end = new DataView(new ArrayBuffer(22)); end.setUint32(0, 0x06054b50, true); end.setUint16(8, s.files.length, true); end.setUint16(10, s.files.length, true); end.setUint32(12, cs, true); end.setUint32(16, off, true);
-    var url = URL.createObjectURL(new Blob(parts.concat(cen, [end.buffer]), { type: 'application/zip' }));
+    var nf = s.files.length; var tailParts = [];
+    if (nf > 65535) { // more entries than a plain zip can count: add the zip64 end records
+      var z = new DataView(new ArrayBuffer(56)); z.setUint32(0, 0x06064b50, true); z.setUint32(4, 44, true); z.setUint16(12, 45, true); z.setUint16(14, 45, true); z.setUint32(24, nf, true); z.setUint32(32, nf, true); z.setUint32(40, cs, true); z.setUint32(48, off, true);
+      var lc = new DataView(new ArrayBuffer(20)); lc.setUint32(0, 0x07064b50, true); lc.setUint32(8, off + cs, true); lc.setUint32(16, 1, true); tailParts.push(z.buffer, lc.buffer);
+    }
+    var end = new DataView(new ArrayBuffer(22)); end.setUint32(0, 0x06054b50, true); end.setUint16(8, Math.min(nf, 0xffff), true); end.setUint16(10, Math.min(nf, 0xffff), true); end.setUint32(12, cs, true); end.setUint32(16, off, true);
+    var url = URL.createObjectURL(new Blob(parts.concat(cen, tailParts, [end.buffer]), { type: 'application/zip' }));
     var a = document.createElement('a'); a.href = url; a.download = (s.name.replace(/[^\w.-]+/g, '-') || 'skill') + '.zip'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
     toast('Downloaded "' + s.name + '"', 'ok');
   }
@@ -441,12 +513,13 @@
 
   // ---------------- looking inside a skill ----------------
   function kind(p) { return /\.(png|jpe?g|gif|webp|avif|ico|svg)$/i.test(p) ? 'img' : /\.mdx?$/i.test(p) ? 'md' : 'file'; }
-  function openSkill(s) {
+  async function openSkill(s) {
+    if (!s.files) { try { await filesOf(s); } catch (e) { toast(e.message, 'bad'); return; } }
     var last = document.activeElement;
     var scrim = document.createElement('div'); scrim.className = 'scrim'; var sh = document.createElement('aside'); sh.className = 'sheet'; sh.setAttribute('role', 'dialog'); sh.setAttribute('aria-modal', 'true'); sh.setAttribute('aria-label', s.name);
     var files = s.files.slice().sort(function (a, b) { var A = /^SKILL\.md$/i.test(a.path) ? 0 : a.path.indexOf('/') < 0 ? 1 : 2; var B = /^SKILL\.md$/i.test(b.path) ? 0 : b.path.indexOf('/') < 0 ? 1 : 2; return A - B || a.path.localeCompare(b.path); });
     sh.innerHTML = '<div class="sheet__h"><h2>' + esc(s.name) + '</h2>' + dlHtml(s, 'b--sm') + '<button class="b b--sm b--g" id="shX" aria-label="Close">' + ic('x') + '</button></div>' +
-      '<div class="sheet__b"><nav class="tree" aria-label="Files">' + files.map(function (f, i) { return '<button data-i="' + i + '" title="' + esc(f.path) + '">' + ic(kind(f.path)) + '<span>' + esc(f.path) + '</span><em>' + mb(f.size) + '</em></button>'; }).join('') + '</nav><div class="pv" id="pv"></div></div>';
+      '<div class="sheet__b"><nav class="tree" aria-label="Files">' + (files.length > 600 ? '<input class="tfind" type="search" placeholder="Find a file (' + files.length.toLocaleString() + ' files)" aria-label="Find a file" />' : '') + '<div class="tlist"></div></nav><div class="pv" id="pv"></div></div>';
     document.body.appendChild(scrim); document.body.appendChild(sh); document.body.style.overflow = 'hidden';
     var close = function () { scrim.remove(); sh.remove(); document.body.style.overflow = ''; document.removeEventListener('keydown', key); if (last) last.focus(); };
     var key = function (e) { if (e.key === 'Escape') close(); };
@@ -465,7 +538,9 @@
       try { var r = await fetch(url, { credentials: 'same-origin' }); if (!r.ok) throw new Error('Could not open this file.'); var t = await r.text(); if (cut) head += '<p class="hint" style="margin:-4px 0 12px">This file is big: showing the first ' + mb(D.limits.piece) + '. Download it to see all of it.</p>'; pv.innerHTML = head + (kind(f.path) === 'md' ? '<div class="md">' + md(t) + '</div>' : '<pre>' + esc(t) + '</pre>'); }
       catch (e) { pv.innerHTML = head + '<div class="empty"><p>' + esc(e.message) + '</p></div>'; }
     };
-    $$('.tree button', sh).forEach(function (b) { b.onclick = function () { show(+b.dataset.i); }; });
+    // long lists: show 600 at a time, the search box finds the rest
+    var drawTree = function (q) { q = (q || '').toLowerCase(); var h = []; var more = 0; for (var i = 0; i < files.length; i++) { if (q && files[i].path.toLowerCase().indexOf(q) < 0) continue; if (h.length >= 600) { more++; continue; } var f = files[i]; h.push('<button data-i="' + i + '" title="' + esc(f.path) + '">' + ic(kind(f.path)) + '<span>' + esc(f.path) + '</span><em>' + mb(f.size) + '</em></button>'); } $('.tlist', sh).innerHTML = h.join('') + (more ? '<p class="hint" style="padding:8px">' + more.toLocaleString() + ' more: type to find them</p>' : ''); $$('.tree button', sh).forEach(function (b) { b.onclick = function () { show(+b.dataset.i); }; }); };
+    drawTree(''); var tf = $('.tfind', sh); if (tf) { var tt = null; tf.oninput = function () { clearTimeout(tt); tt = setTimeout(function () { drawTree(tf.value.trim()); }, 150); }; }
     if (files.length) show(0);
   }
   // safe, small markdown: everything is escaped first
@@ -490,5 +565,6 @@
 
   // stop the browser opening a file dropped outside the box
   ['dragover', 'drop'].forEach(function (t) { window.addEventListener(t, function (e) { if (!e.target.closest || !e.target.closest('#drop')) e.preventDefault(); }); });
+  try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf('fdsk:') === 0) { var v = localStorage.getItem(k); localStorage.removeItem(k); if (/^[a-f0-9]{18}$/.test(v || '')) fetch('/api/skills/upload/' + v, { method: 'DELETE', credentials: 'same-origin' }).catch(function () {}); } }); } catch (_) {}
   load().then(afterLoad);
 })();
