@@ -50,4 +50,21 @@
     apply(cur());
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
+
+  // Task 65b: on the service pages the video sits only behind the top section in the light version.
+  // Measure that section so the video area ends (and fades) right below it.
+  function heroSize() {
+    var st = document.querySelector('.stage'), hero = document.getElementById('top');
+    if (!st || !hero) return;
+    var h = Math.round(hero.getBoundingClientRect().bottom + (window.pageYOffset || 0));
+    if (h > 0) root.style.setProperty('--fd-hero-h', h + 'px');
+  }
+  function watchHero() {
+    heroSize();
+    window.addEventListener('resize', heroSize);
+    window.addEventListener('load', heroSize);
+    var hero = document.getElementById('top');
+    if (hero && window.ResizeObserver) new ResizeObserver(heroSize).observe(hero);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchHero); else watchHero();
 })();
