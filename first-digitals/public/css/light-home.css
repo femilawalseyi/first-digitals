@@ -1254,4 +1254,11 @@ html[data-theme="light"] #faq .faq-item { background: #fff; border-color: rgba(1
 html[data-theme="light"] #faq .faq-item summary { color: #150d0c; }
 html[data-theme="light"] #faq .faq-item summary::after { border-color: rgba(12, 6, 6, .25); color: #150d0c; }
 html[data-theme="light"] #faq .faq-item[open] summary::after { background: var(--grad); border-color: transparent; color: #fff; }
+/* gold: deeper and edged so it stands out on light backgrounds */
+html[data-theme="light"] { --gold-grad: linear-gradient(135deg, #ffd23f 0%, #f5ae00 42%, #ffd45a 62%, #dc9000 100%); --gold-ink: #2e1d00; }
+html[data-theme="light"] .az-gold-btn { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 0 0 1px rgba(150, 92, 0, .38), 0 10px 22px -10px rgba(190, 120, 0, .75); }
+html[data-theme="light"] .az-gold-btn:hover { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 0 0 1px rgba(150, 92, 0, .38), 0 16px 28px -10px rgba(190, 120, 0, .85); }
+html[data-theme="light"] .az-spots { border-color: rgba(190, 125, 0, .5); }
+html[data-theme="light"] .az-spots__num { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 0 0 1px rgba(150, 92, 0, .38), 0 8px 18px -8px rgba(190, 120, 0, .7); }
+html[data-theme="light"] .az-spots__copy span { color: #8a5a00; }
 html[data-theme="light"] .az-frame--white { box-shadow: 0 24px 60px -36px rgba(12, 6, 6, .22), 0 0 0 1px rgba(12, 6, 6, .06); }
