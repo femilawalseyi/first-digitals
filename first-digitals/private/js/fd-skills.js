@@ -234,7 +234,7 @@
     q.innerHTML = Q.map(function (it, k) {
       var p = it.total ? Math.min(100, Math.floor(100 * it.done / it.total)) : 100; var st;
       if (it.state === 'wait') st = 'Waiting…';
-      else if (it.state === 'up') st = (it.rounds > 1 ? 'Part ' + Math.min(it.round, it.rounds) + ' of ' + it.rounds + ' · ' : 'Uploading · ') + mb(it.done) + ' of ' + mb(it.total) + ' · ' + p + '%' + (it.retry ? ' · connection dropped, trying again…' : '');
+      else if (it.state === 'up') st = (it.rounds > 1 ? 'Part ' + Math.min(it.round, it.rounds) + ' of ' + it.rounds + ' · ' : 'Uploading · ') + mb(it.done) + ' of ' + mb(it.total) + ' · ' + p + '%' + (it.retry ? ' · connection dropped, trying again…' : left(it));
       else if (it.state === 'prep') st = it.msg || 'Getting ready…';
       else if (it.state === 'done') st = (it.replace ? 'Replaced ✓' : 'Added ✓') + ' · ' + it.count + ' file' + (it.count === 1 ? '' : 's') + ' · ' + mb(it.total);
       else st = it.msg;
@@ -301,8 +301,8 @@
         var j = await r.json().catch(function () { return {}; });
         if (!j.version) { cloudOff(it, 'Cloudinary gave an odd answer'); return sendPart(it, id, [x]); }
         it.retry = false; it.cloudOk = true;
-        var g = await postJson(it, '/upload/' + id + '/got', { pieces: [{ path: x.f.path, n: x.n, public_id: j.public_id, version: j.version, signature: j.signature, bytes: j.bytes }] });
-        if (!g.saved) { cloudOff(it, 'the site could not confirm the piece'); return sendPart(it, id, [x]); }
+        (it.gotQ || (it.gotQ = [])).push({ path: x.f.path, n: x.n, public_id: j.public_id, version: j.version, signature: j.signature, bytes: j.bytes });
+        if (!it.gotBusy) flushGot(it, id).catch(function () {});
         return;
       }
       if (r && r.status < 500 && r.status !== 408 && r.status !== 420 && r.status !== 429) {
@@ -315,6 +315,26 @@
       if (t >= 7) throw new Error('lost');
       it.retry = true; drawQ(); await sleep(Math.min(30000, 1500 * Math.pow(2, t)));
     }
+  }
+  function tick(it) {
+    var t = Date.now(); it.round = Math.min(it.rounds, Math.floor(it.done / ROUND_B) + 1);
+    var sm = it.samples || (it.samples = []); sm.push([t, it.done]); while (sm.length > 2 && t - sm[0][0] > 20000) sm.shift();
+    var dt = (t - sm[0][0]) / 1000; if (dt >= 2) { it.speed = (it.done - sm[0][1]) / dt; }
+  }
+  var ROUND_B = 26214400;
+  function left(it) {
+    if (!it.speed || it.speed < 1) return ''; var s = (it.total - it.done) / it.speed;
+    return ' · ' + mb(it.speed) + '/s · ' + (s < 60 ? 'under a minute left' : 'about ' + Math.ceil(s / 60) + ' min left');
+  }
+  // tell the site which pieces reached Cloudinary: in batches, in the background, so sending never waits for it
+  function flushGot(it, id, all) {
+    if (it.gotBusy) return all ? it.gotBusy.then(function () { return flushGot(it, id, true); }) : it.gotBusy;
+    if (!it.gotQ || !it.gotQ.length) return Promise.resolve();
+    var batch = it.gotQ.splice(0, 200);
+    it.gotBusy = postJson(it, '/upload/' + id + '/got', { pieces: batch }).then(function (g) {
+      if (g && g.refused && g.refused.length) cloudOff(it, 'the site could not confirm ' + g.refused.length + ' piece' + (g.refused.length === 1 ? '' : 's'));
+    }, function (e) { it.gotQ = batch.concat(it.gotQ || []); throw e; }).finally(function () { it.gotBusy = null; });
+    return it.gotBusy.then(function () { return (all || (it.gotQ && it.gotQ.length >= 5)) ? flushGot(it, id, all) : null; });
   }
   function saveKey(it) { return 'fdsk:' + it.g.name + ':' + it.total + ':' + it.g.files.length; }
   async function upOne(it) {
@@ -336,19 +356,29 @@
       // rounds of 25 MB, each made of requests under ~4 MB, three at a time
       var rounds = []; var cur = []; var cb = 0; todo.forEach(function (x) { if (cur.length && cb + x.len > ROUND) { rounds.push(cur); cur = []; cb = 0; } cur.push(x); cb += x.len; }); if (cur.length) rounds.push(cur);
       var doneB = it.done; it.rounds = Math.max(1, Math.ceil(it.total / ROUND)); it.round = Math.floor(doneB / ROUND) + 1; it.state = 'up'; drawQ();
-      for (var r = 0; r < rounds.length; r++) {
-        var reqs = []; var rq = []; var rb = 0; var cloudX = rounds[r].filter(function (x) { return x.f.cl; });
-        if (cloudX.length && !it.noCloud) { try { await signFor(it, id, cloudX); } catch (e) { if (e.code === 409) cloudOff(it, e.message); else throw e; } }
-        rounds[r].filter(function (x) { return !x.f.cl; }).forEach(function (x) { if (rq.length && (rb + x.len + 300 > REQ || rq.length >= 400)) { reqs.push(rq); rq = []; rb = 0; } rq.push(x); rb += x.len + 300; }); if (rq.length) reqs.push(rq);
-        var jobs = reqs.concat(cloudX.map(function (x) { return x; })); var next = 0; var worker = async function () { while (next < jobs.length) { var mine = jobs[next++]; if (Array.isArray(mine)) { await sendPart(it, id, mine); it.done += mine.reduce(function (a, x) { return a + x.len; }, 0); } else { await sendCloud(it, id, mine); it.done += mine.len; } it.round = Math.min(it.rounds, Math.floor(it.done / ROUND) + 1); drawQ(); } };
-        await Promise.all([worker(), worker(), worker()]);
-        it.round = Math.min(it.rounds, Math.floor(it.done / ROUND) + 1); drawQ();
-      }
+      // one steady stream: small files in ~4 MB requests to the site, big pieces straight to Cloudinary, several at once
+      var reqs = []; var rq = []; var rb = 0; var cloudX = todo.filter(function (x) { return x.f.cl; });
+      todo.filter(function (x) { return !x.f.cl; }).forEach(function (x) { if (rq.length && (rb + x.len + 300 > REQ || rq.length >= 400)) { reqs.push(rq); rq = []; rb = 0; } rq.push(x); rb += x.len + 300; }); if (rq.length) reqs.push(rq);
+      if (cloudX.length && !it.noCloud) { try { for (var sg = 0; sg < cloudX.length; sg += 200) await signFor(it, id, cloudX.slice(sg, sg + 200)); } catch (e) { if (e.code === 409) cloudOff(it, e.message); else throw e; } }
+      it.samples = [[Date.now(), it.done]]; it.gotQ = []; it.gotBusy = null;
+      var jobs = reqs.concat(cloudX); var next = 0;
+      var worker = async function (cloudOnly) {
+        while (next < jobs.length) {
+          var mine = jobs[next++];
+          if (Array.isArray(mine)) { await sendPart(it, id, mine); it.done += mine.reduce(function (a, x) { return a + x.len; }, 0); }
+          else { await sendCloud(it, id, mine); it.done += mine.len; }
+          tick(it); drawQ();
+        }
+      };
+      var nw = cloudX.length && !it.noCloud ? 5 : 3; var ws = []; for (var w = 0; w < nw; w++) ws.push(worker());
+      await Promise.all(ws); await flushGot(it, id, true);
+      it.round = Math.min(it.rounds, Math.floor(it.done / ROUND) + 1); drawQ();
       it.state = 'prep'; it.msg = 'Putting it together…'; drawQ();
       for (var i = 0; i < files.length; i++) await isText(files[i]);
       var body = { name: it.g.name, source: it.g.source, replace_id: it.replace || undefined, files: files.map(function (f) { return { path: f.path, size: f.size, text: !!f.text }; }) };
       var fin = null;
       for (var tries = 0; tries < 3 && !fin; tries++) {
+        await flushGot(it, id, true);
         var res = await fetch('/api/skills/upload/' + id + '/finish', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' });
         var j = await res.json().catch(function () { return {}; });
         if (res.ok) { fin = j; break; }
