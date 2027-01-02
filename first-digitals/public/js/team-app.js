@@ -63,6 +63,7 @@
     reviews: '<path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>',
     ai: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
     send: '<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>',
+    arena: '<circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="17" r="2.2"/><circle cx="19" cy="17" r="2.2"/><path d="M12 7.2v3.6M10.4 12.9 6.6 15.4M13.6 12.9l3.8 2.5"/><circle cx="12" cy="12.4" r="1.6"/>',
     leads: '<rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="M22 6l-10 7L2 6"/>',
     clip: '<path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/>',
     check: '<path d="M20 6 9 17l-5-5"/>', back: '<path d="M15 18l-6-6 6-6"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -174,19 +175,23 @@
   // ============================================================
   // SHELL
   // ============================================================
-  var TAB_LABEL = { today: 'Today', work: 'Work', chats: 'Chats', reviews: 'Reviews', ai: 'AI', leads: 'Leads' };
+  var TAB_LABEL = { today: 'Today', work: 'Work', chats: 'Chats', reviews: 'Reviews', ai: 'AI', leads: 'Leads', arena: 'Arena' };
   // Task 59: the Leads System tab, only for workers the admin switched on (no code needed)
   async function checkLeads() {
     var on = false;
     try { var r = await fetch('/api/fdl/me', { credentials: 'same-origin' }); var j = await r.json(); on = j.kind === 'worker' && !j.denied; } catch (_) { return; }
     var had = TABS.indexOf('leads') >= 0;
     if (on === had) return;
-    TABS = on ? BASE_TABS.concat('leads') : BASE_TABS.slice();
-    if (!on && state.tab === 'leads') setTab('today'); else if (state.data) renderNav();
+    TABS = on ? BASE_TABS.concat('leads', 'arena') : BASE_TABS.slice(); // Task 68: the Arena uses the same switch
+    if (!on && (state.tab === 'leads' || state.tab === 'arena')) setTab('today'); else if (state.data) renderNav();
   }
   function renderLeadsSys() {
     if ($('#tmLeadsFrame')) return;
     main.innerHTML = '<div class="tm-leadsys"><iframe id="tmLeadsFrame" title="Leads System" src="/leads-system?embed=1" allow="clipboard-write"></iframe></div>';
+  }
+  function renderArena() {
+    if ($('#tmArenaFrame')) return;
+    main.innerHTML = '<div class="tm-leadsys"><iframe id="tmArenaFrame" title="Arena" src="/arena?embed=1" allow="clipboard-write; microphone; autoplay"></iframe></div>';
   }
   function badges() {
     var d = state.data || {}; var b = {};
@@ -231,7 +236,7 @@
     var changed = state.tab !== t; state.tab = t;
     if (location.hash !== '#' + t) history.replaceState(null, '', '#' + t);
     if (t !== 'chats') { clearInterval(timers.chat); timers.chat = 0; }
-    document.body.classList.toggle('tm-on-leads', t === 'leads');
+    document.body.classList.toggle('tm-on-leads', t === 'leads' || t === 'arena');
     renderNav(); renderPanel(opt);
     if (changed) window.scrollTo(0, 0);
   }
@@ -244,6 +249,7 @@
     else if (t === 'reviews') renderReviews();
     else if (t === 'ai') renderAI(opt);
     else if (t === 'leads') renderLeadsSys();
+    else if (t === 'arena') renderArena();
   }
   async function refresh(silent) {
     try {

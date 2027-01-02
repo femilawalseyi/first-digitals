@@ -434,6 +434,7 @@ a { color: inherit; }
   .tm-bar { left: 10px; right: 10px; bottom: calc(8px + env(safe-area-inset-bottom)); padding: 6px; border-radius: 24px; border: 1px solid rgba(255, 255, 255, .1);
     background: rgba(24, 20, 21, .92); box-shadow: 0 18px 44px rgba(0, 0, 0, .55), 0 0 0 1px rgba(0, 0, 0, .4); }
   .tm-bar button { padding: 6px 2px 5px; }
+  .tm-bar button { min-width: 0; } .tm-bar button > span:nth-child(2) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tm-bar__ic { max-width: 100%; } /* Task 68: 7 tabs fit */
 }
 /* menu icon alignment for the new item */
 .tm-menu button svg { flex: none; }

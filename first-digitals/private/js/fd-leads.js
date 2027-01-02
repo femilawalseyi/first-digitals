@@ -107,6 +107,7 @@
         return '<a href="#' + x[0] + '" class="' + (top === x[0] ? 'on' : '') + '"' + (top === x[0] ? ' aria-current="page"' : '') + '>' + ic(x[2]) + '<span>' + x[1] + '</span>' + (c ? '<span class="n">' + (c > 99 ? '99+' : c) + '</span>' : '') + '</a>';
       }).join('');
     }).join('');
+    if (!S.viewSpace) $('#nav').innerHTML += '<div class="nav__h">Agents</div><a href="/arena' + (/[?&]embed=1/.test(location.search) ? '?embed=1&from=leads' : '') + '"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="17" r="2.2"/><circle cx="19" cy="17" r="2.2"/><path d="M12 7.2v3.6M10.4 12.9 6.6 15.4M13.6 12.9l3.8 2.5"/><circle cx="12" cy="12.4" r="1.6"/></svg><span>Arena</span></a>'; // Task 68
     var cur = byId[top]; $('#mTitle').textContent = PAGE_T[r.page] || (cur ? cur[1] : 'Leads System');
     var mn = $('#menuN'); if (mn) { mn.hidden = !total; mn.textContent = total > 99 ? '99+' : total; }
     $('#right').innerHTML = S.me ? '<span class="me"><span class="av">' + esc(initials(S.me.name)) + '</span><span style="min-width:0"><b style="display:block">' + esc(S.me.name) + '</b><span class="tiny mut">' + (S.me.admin ? 'Admin' : 'Your own Leads System') + '</span></span></span>' + (S.me.kind === 'admin' || S.me.own_lock ? '<button class="b b--g b--ic" id="lockb" title="Lock now" aria-label="Lock the Leads System">' + ic('lock') + '</button>' : '') : '';

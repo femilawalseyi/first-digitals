@@ -15,6 +15,7 @@
     workspaces: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M10 9.5v5l4-2.5z"/></svg>',
     browser: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
     leadsys: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg>',
+    arena: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="17" r="2.2"/><circle cx="19" cy="17" r="2.2"/><path d="M12 7.2v3.6M10.4 12.9 6.6 15.4M13.6 12.9l3.8 2.5"/><circle cx="12" cy="12.4" r="1.6"/></svg>',
     site: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7M9 7h8v8"/></svg>'
   };
   var MAJORS = [
@@ -25,11 +26,12 @@
     { id: 'browser', label: 'Browser', tab: 'browser' },
     { id: 'leads', label: 'Leads', subs: [['requests', 'Requests', 'portal:requests'], ['spots', 'Spots', 'spots'], ['coachlink', 'Coach link', 'coachlink'], ['inquiries', 'Inquiries', 'inquiries'], ['found', 'Found online', 'foundleads']] },
     { id: 'leadsys', label: 'Leads System', tab: 'leadsys' },
+    { id: 'arena', label: 'Arena', tab: 'arena' },
     { id: 'website', label: 'Website', subs: [['portfolio', 'Portfolio', 'portfolio'], ['coaches', 'Coaches videos', 'coaches'], ['programs', 'Programs', 'programs'], ['logos', 'Logos', 'clients'], ['offers', 'Hero offers', 'offers'], ['skills', 'Design skills', 'skills']] },
     { id: 'settings', label: 'Settings', tab: 'settings' }
   ];
   // which big tab an old section button belongs to
-  var OF_TAB = { spots: ['leads', 'spots'], coachlink: ['leads', 'coachlink'], inquiries: ['leads', 'inquiries'], foundleads: ['leads', 'found'], browser: ['browser', ''], leadsys: ['leadsys', null], portfolio: ['website', 'portfolio'], coaches: ['website', 'coaches'], programs: ['website', 'programs'], clients: ['website', 'logos'], offers: ['website', 'offers'], skills: ['website', 'skills'], settings: ['settings', null], team: ['team', null], workspaces: ['workspaces', null] };
+  var OF_TAB = { spots: ['leads', 'spots'], coachlink: ['leads', 'coachlink'], inquiries: ['leads', 'inquiries'], foundleads: ['leads', 'found'], browser: ['browser', ''], leadsys: ['leadsys', null], arena: ['arena', null], portfolio: ['website', 'portfolio'], coaches: ['website', 'coaches'], programs: ['website', 'programs'], clients: ['website', 'logos'], offers: ['website', 'offers'], skills: ['website', 'skills'], settings: ['settings', null], team: ['team', null], workspaces: ['workspaces', null] };
 
   var st = { major: 'chats', subs: { leads: 'requests', website: 'portfolio' } };
   try { var saved = JSON.parse(localStorage.getItem(KEY) || 'null'); if (saved && saved.major) { st.major = saved.major; st.subs = Object.assign(st.subs, saved.subs || {}); } } catch (_) {}
@@ -96,14 +98,14 @@
   }
 
   // ---------- phone: 4 main tabs + "More" (Task 57: the 8 labels no longer squeeze into one bar) ----------
-  var EXTRA = ['browser', 'leads', 'website', 'settings'], more = null;
+  var EXTRA = ['browser', 'leads', 'arena', 'website', 'settings'], more = null;
   I.more = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>';
   function moreBtn() {
     var n = EXTRA.reduce(function (t, id) { return t + (badges[id] || 0); }, 0);
     return '<button type="button" class="fs-tab fs-more' + (EXTRA.indexOf(st.major) >= 0 ? ' is-on' : '') + '" data-more aria-label="More sections" aria-haspopup="dialog">' +
       '<span class="fs-tab__ic">' + I.more + (n ? '<span class="fs-dot">' + (n > 99 ? '99+' : n) + '</span>' : '') + '</span><span class="fs-tab__l">' + (EXTRA.indexOf(st.major) >= 0 ? majorOf(st.major).label : 'More') + '</span></button>';
   }
-  var MORE_SUB = { browser: 'Search the web for leads and media', leads: 'Requests, spots, coach link, inquiries, found online', leadsys: 'Cold email: leads, inboxes, campaigns, replies', website: 'Portfolio, programs, logos, offers, design skills', settings: 'Your details, alerts, app and log out' };
+  var MORE_SUB = { browser: 'Search the web for leads and media', leads: 'Requests, spots, coach link, inquiries, found online', leadsys: 'Cold email: leads, inboxes, campaigns, replies', arena: 'AI agent teams that research and rank leads', website: 'Portfolio, programs, logos, offers, design skills', settings: 'Your details, alerts, app and log out' };
   function drawMore() {
     more.innerHTML = '<div class="fs-more__bg" data-close></div><div class="fs-more__sheet" role="dialog" aria-label="More sections"><i class="fs-more__grab"></i>' +
       EXTRA.map(function (id) {

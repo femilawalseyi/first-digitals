@@ -80,7 +80,7 @@ body.has-fs .ta-nav button.is-on, body.has-fs .ta-subnav button.is-on { backgrou
   body.has-fs .dash__brand img { height: 26px; }
   .fs-nav { left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); height: 64px; padding: 6px; gap: 4px; grid-template-columns: repeat(5, 1fr); border-radius: 22px;
     background: rgba(18,14,12,.94); border: 1px solid rgba(255,255,255,.1); box-shadow: 0 18px 44px rgba(0,0,0,.55), 0 0 0 1px rgba(0,0,0,.4); }
-  .fs-nav .fs-tab[data-major="browser"], .fs-nav .fs-tab[data-major="leads"], .fs-nav .fs-tab[data-major="website"], .fs-nav .fs-tab[data-major="settings"] { display: none; }
+  .fs-nav .fs-tab[data-major="browser"], .fs-nav .fs-tab[data-major="leads"], .fs-nav .fs-tab[data-major="arena"], .fs-nav .fs-tab[data-major="website"], .fs-nav .fs-tab[data-major="settings"] { display: none; }
   .fs-tab { height: 52px; border-radius: 16px; font-size: 11px !important; letter-spacing: 0 !important; gap: 3px; color: var(--fs-mut); }
   .fs-tab .fs-tab__l { font-size: 11px !important; letter-spacing: 0 !important; overflow: hidden !important; text-overflow: ellipsis !important; max-width: 100%; }
   .fs-tab__ic { width: 22px; height: 22px; }

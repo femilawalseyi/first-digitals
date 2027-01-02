@@ -345,13 +345,16 @@ module.exports = function createSecurity(d) {
     '/js/browser.js': path.join(__dirname, 'private', 'js', 'browser.js'),
     '/css/browser.css': path.join(__dirname, 'private', 'css', 'browser.css'),
     '/js/workspaces.js': path.join(__dirname, 'private', 'js', 'workspaces.js'),
-    '/css/workspaces.css': path.join(__dirname, 'private', 'css', 'workspaces.css')
+    '/css/workspaces.css': path.join(__dirname, 'private', 'css', 'workspaces.css'),
+    '/js/fd-arena.js': path.join(__dirname, 'private', 'js', 'fd-arena.js'),
+    '/css/fd-arena.css': path.join(__dirname, 'private', 'css', 'fd-arena.css')
   };
   const PAGES = {
     admin: { file: path.join(__dirname, 'private', 'admin.html'), staff: false },
     insight: { file: path.join(__dirname, 'private', 'insight', 'index.html'), staff: false },
     seo: { file: path.join(__dirname, 'private', 'seo-desk', 'index.html'), staff: false, noindex: true },
     leads: { file: path.join(__dirname, 'private', 'leads-system', 'index.html'), staff: true },
+    arena: { file: path.join(__dirname, 'private', 'arena', 'index.html'), staff: true },
     browser: { file: path.join(__dirname, 'private', 'browser', 'index.html'), staff: true },
     workspaces: { file: path.join(__dirname, 'private', 'workspaces', 'index.html'), staff: true },
     skills: { file: path.join(__dirname, 'private', 'skills', 'index.html'), staff: false, noindex: true }
@@ -384,6 +387,7 @@ module.exports = function createSecurity(d) {
     app.get(['/insight', '/insight/', '/insight/index.html'], page('insight'));
     app.get(['/seo-desk', '/seo-desk/', '/admin/seo', '/seo-desk/index.html'], page('seo'));
     app.get(['/leads-system', '/leads-system/', '/leads-system/index.html'], page('leads'));
+    app.get(['/arena', '/arena/', '/arena/index.html'], page('arena'));
     app.get(['/browser', '/browser/', '/browser/index.html'], page('browser'));
     app.get(['/workspaces', '/workspaces/', '/workspaces/index.html'], page('workspaces'));
     app.get(['/skills', '/skills/', '/skills/index.html'], page('skills'));
@@ -412,6 +416,8 @@ module.exports = function createSecurity(d) {
     // Leads System AI calls sign in with a key, never a cookie, so another site cannot ride on a session (Task 61)
     if (/^\/api\/fdl\/mcp(\/|$)/.test(req.path)) return next();
     if (req.path.startsWith('/api/fdl/') && (req.headers['x-leads-key'] || /^Bearer\s+fdl_/.test(String(req.headers.authorization || '')))) return next();
+    // Task 68: outside agents talk to the Arena with an Arena key, never a cookie
+    if (req.path.startsWith('/api/arena/') && (req.headers['x-arena-key'] || /^Bearer\s+fda_/.test(String(req.headers.authorization || '')))) return next();
     const origin = String(req.headers.origin || '');
     const site = String(req.headers['sec-fetch-site'] || '');
     const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();

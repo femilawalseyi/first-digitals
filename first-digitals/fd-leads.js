@@ -1883,7 +1883,31 @@ module.exports = function fdLeads(app, d) {
   // the app page
   // the page itself (/leads-system) is served by fd-security.js: only to the admin or a signed-in team member
 
-  const api = { tick, render, categorize, parseCsv, verifyEmail, inWindow, tzParts, qp, buildMail, scout, mcp, SPACE };
+  // Task 68: the Arena shares the Leads System's sign-in (same code, same allowed workers) and sends approved leads here
+  const arena = {
+    who, unlocked,
+    hasAccess: (s, wid) => wid === 'admin' || !!GA(s).access[wid],
+    lists: async (space) => SPACE.run(space || 'admin', async () => { const F = G(await readStore()); return F.lists.map((l) => ({ id: l.id, name: l.name, count: F.leads.filter((x) => (x.list_ids || []).includes(l.id)).length })); }),
+    leadsOf: async (space, listId) => SPACE.run(space || 'admin', async () => { const F = G(await readStore()); return F.leads.filter((l) => !listId || (l.list_ids || []).includes(listId)).map((l) => Object.assign({ first_name: l.first_name, last_name: l.last_name, email: l.email, company: l.company, title: l.title }, l.custom || {})); }),
+    importRows: async (space, rows, listName, u) => SPACE.run(space || 'admin', async () => {
+      const result = { created: 0, updated: 0, skipped: 0, list_id: null };
+      await mutateStore((st) => {
+        const F = W(st); const l0 = { id: uid(), name: str(listName, 80), description: 'Approved in the Arena', created_at: iso() }; F.lists.push(l0); result.list_id = l0.id;
+        const byEmail = new Map(F.leads.map((l) => [l.email, l]));
+        for (const o of rows) {
+          const e = lc(o.email); if (!isEmail(e)) { result.skipped++; continue; }
+          let l = byEmail.get(e);
+          if (l) { l.custom = cleanCustom(o.custom_fields, l.custom); l.updated_at = iso(); result.updated++; }
+          else if (F.leads.length >= maxLeads()) { result.skipped++; continue; }
+          else { l = newLead(o, u); l.source = 'arena'; F.leads.push(l); byEmail.set(e, l); result.created++; }
+          l.list_ids = l.list_ids || []; if (!l.list_ids.includes(l0.id)) l.list_ids.push(l0.id);
+        }
+        act(F, u, `Arena: ${result.created} new and ${result.updated} updated leads into "${l0.name}"`);
+      });
+      return result;
+    }),
+  };
+  const api = { tick, render, categorize, parseCsv, verifyEmail, inWindow, tzParts, qp, buildMail, scout, mcp, SPACE, arena };
   app.locals.fdLeads = api;
   return api;
 };
