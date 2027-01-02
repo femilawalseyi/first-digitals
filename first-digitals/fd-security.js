@@ -417,6 +417,7 @@ module.exports = function createSecurity(d) {
     if (/^\/api\/fdl\/mcp(\/|$)/.test(req.path)) return next();
     if (req.path.startsWith('/api/fdl/') && (req.headers['x-leads-key'] || /^Bearer\s+fdl_/.test(String(req.headers.authorization || '')))) return next();
     // Task 68: outside agents talk to the Arena with an Arena key, never a cookie
+    if (/^\/api\/arena\/mcp(\/|$)/.test(req.path)) return next(); // Task 69: MCP with the agent key in the URL
     if (req.path.startsWith('/api/arena/') && (req.headers['x-arena-key'] || /^Bearer\s+fda_/.test(String(req.headers.authorization || '')))) return next();
     const origin = String(req.headers.origin || '');
     const site = String(req.headers['sec-fetch-site'] || '');
