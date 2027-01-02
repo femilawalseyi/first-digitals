@@ -32,12 +32,19 @@
     doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/>', users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>', tool: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>'
   };
+  Object.assign(P, {
+    work: '<rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/>',
+    file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h2M8 17h2M13 13h3M13 17h3"/>',
+    task: '<path d="M9 11l2 2 4-4"/><rect x="3" y="3" width="18" height="18" rx="3"/>',
+    hand: '<path d="M4 12h12M12 6l6 6-6 6"/><path d="M20 4v16"/>',
+    eye: '<path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/>'
+  });
   var ic = function (n, cls) { return '<svg class="i' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (P[n] || P.info) + '</svg>'; };
-  var TABS = [['meeting', 'Meeting'], ['agents', 'Agents'], ['records', 'Records & ICP'], ['results', 'Results'], ['activity', 'Activity'], ['settings', 'Settings']];
+  var TABS = [['meeting', 'Meeting'], ['agents', 'Agents'], ['work', 'Work'], ['records', 'Records & ICP'], ['results', 'Results'], ['activity', 'Activity'], ['settings', 'Settings']];
   var HUES = [4, 205, 150, 45, 275, 330, 175, 25, 230, 95, 300, 190];
-  var TOOL_NAMES = { records_list: 'read records', records_stats: 'record counts', icp_get: 'read the ICP', icp_set: 'changed the ICP', icp_check: 'ICP check', website_check: 'website check', web_search: 'web search', read_page: 'read a page', leads_submit: 'sent leads to review', report_post: 'posted a report' };
+  var TOOL_NAMES = { records_list: 'read records', records_stats: 'record counts', icp_get: 'read the ICP', icp_set: 'changed the ICP', icp_check: 'ICP check', website_check: 'website check', web_search: 'web search', read_page: 'read a page', leads_submit: 'sent leads to review', report_post: 'posted a report', team_status: 'looked at the team', status_set: 'set its status', task_create: 'gave a task', task_transfer: 'handed over a task', task_update: 'updated a task', task_list: 'read tasks', file_send: 'sent a file', file_list: 'listed files', file_read: 'read a file', file_import: 'added a file to records' };
 
-  var S = { me: null, st: null, aid: '', mid: '', A: null, msgs: [], cursor: 0, thinking: [], waiting: [], pending: null, rv: { st: 'review', tier: '', q: '', list: [], total: 0, offset: 0 }, rec: null, busyUpload: false, logs: [], lastLog: 0, polling: false };
+  var S = { me: null, st: null, aid: '', mid: '', A: null, msgs: [], cursor: 0, thinking: [], waiting: [], now: {}, work: null, tkFilter: 'open', pending: null, rv: { st: 'review', tier: '', q: '', list: [], total: 0, offset: 0 }, rec: null, busyUpload: false, logs: [], lastLog: 0, polling: false };
   var main = $('#main');
 
   // ---------- helpers ----------
@@ -145,7 +152,7 @@
     document.body.classList.remove('gated');
     drawRail(); drawBar();
     if (!A()) { main.innerHTML = '<div class="empty">No Arena here yet.</div>'; return; }
-    ({ meeting: vMeeting, agents: vAgents, records: vRecords, results: vResults, activity: vActivity, settings: vSettings })[tab()]();
+    ({ meeting: vMeeting, agents: vAgents, work: vWork, records: vRecords, results: vResults, activity: vActivity, settings: vSettings })[tab()]();
   }
 
   // =====================================================================
@@ -160,18 +167,19 @@
   }
   function chars(n) { n = n || 0; return n < 1000 ? fmt(n) + ' characters' : (Math.round(n / 100) / 10) + 'k characters'; }
   function msgHtml(m) {
-    if (m.from_kind === 'system') return '<div class="sysmsg">' + esc(m.text) + '<span> · ' + clock(m.at) + '</span></div>';
+    if (m.from_kind === 'system') return '<div class="sysmsg">' + esc(m.text) + (m.task ? ' <a href="#work">Open Work</a>' : '') + '<span> · ' + clock(m.at) + '</span></div>';
     var mine = m.from_kind === 'user'; var g = m.agent_id ? G(m.agent_id) : null;
     var who = mine ? (m.from === S.me.name ? 'You' : m.from) : m.from;
     var rep = m.report ? '<button class="repcard" data-report="' + esc(m.report.id) + '">' + ic('doc') + '<span class="grow"><b>' + esc(m.report.title) + '</b><span class="tiny mut">Report · ' + chars(m.report.size) + ' · open</span></span></button>' : '';
+    var att = (m.file ? '<a class="fchip" href="/api/arena/files/' + esc(m.file.id) + '/csv" download>' + ic('file') + '<span class="ell">' + esc(m.file.name) + '</span><em>' + fmt(m.file.rows) + ' rows</em></a>' : '') + (m.task ? '<a class="tchip" href="#work">' + ic('task') + '<span class="ell">' + esc(m.task.title) + '</span><em>task</em></a>' : '');
     var tools = (m.tools || []).length ? '<div class="used">' + m.tools.map(function (t) { return '<span>' + ic('tool') + esc(TOOL_NAMES[t] || t) + '</span>'; }).join('') + '</div>' : '';
     return '<div class="msg ' + (mine ? 'msg--me' : 'msg--ai') + '"' + (g ? ' ' + avStyle(g) : '') + '>' + (mine ? '' : av(g || { name: m.from }, 'sm')) + '<div class="msg__b"><span class="msg__who">' + esc(who) + (g ? '<em>' + (g.mode === 'inside' ? 'runs here' : 'outside') + '</em>' : '') + '</span>' +
-      (m.voice ? '<audio controls preload="none" src="/api/arena/voice/' + esc(m.voice) + '"></audio>' : '') + (m.report ? '' : '<div class="msg__txt">' + richText(m.text) + '</div>') + rep + tools + '<span class="msg__t">' + clock(m.at) + (m.voice ? ' · voice note' : '') + '</span></div></div>';
+      (m.voice ? '<audio controls preload="none" src="/api/arena/voice/' + esc(m.voice) + '"></audio>' : '') + (m.report ? '' : '<div class="msg__txt">' + richText(m.text) + '</div>') + rep + att + tools + '<span class="msg__t">' + clock(m.at) + (m.voice ? ' · voice note' : '') + '</span></div></div>';
   }
   function liveHtml() {
     var out = S.msgs.map(msgHtml).join('');
     if (S.pending) out += '<div class="msg msg--me"><div class="msg__b"><span class="msg__who">You</span><div class="msg__txt">' + esc(S.pending) + '</div></div></div>';
-    S.thinking.forEach(function (id) { var g = G(id); if (g) out += '<div class="think" ' + avStyle(g) + '>' + av(g, 'sm') + '<span><b>' + esc(g.name) + '</b> is working</span><span class="typing"><i></i><i></i><i></i></span></div>'; });
+    S.thinking.forEach(function (id) { var g = G(id); if (g) out += '<div class="think" ' + avStyle(g) + '>' + av(g, 'sm') + '<span><b>' + esc(g.name) + '</b> ' + (S.now[id] ? '· ' + esc(S.now[id].doing) : 'is working') + '</span><span class="typing"><i></i><i></i><i></i></span></div>'; });
     S.waiting.forEach(function (id) { var g = G(id); if (g) out += '<div class="think think--out" ' + avStyle(g) + '>' + av(g, 'sm') + '<span>Waiting for <b>' + esc(g.name) + '</b> to answer from outside' + (g.seen_at ? ' (last connected ' + ago(g.seen_at) + ')' : ' (it has not connected yet: give it its key)') + '</span></div>'; });
     if (!out) { var m = M(); out = '<div class="empty" style="margin:auto"><span class="agent__ic" style="display:grid">' + ic('meeting') + '</span><b>' + (m && m.members.length ? 'Say what you need' : 'Nobody is in this meeting yet') + '</b>' + (m && m.members.length ? 'Every agent here answers from its own task. Start with @Name to talk to one agent only.' : 'Add agents (you write each one\'s task), then bring them into this meeting.') + '</div>'; }
     return out;
@@ -180,7 +188,7 @@
     var m = M(); var a = A(); if (!m) return '';
     var rows = m.members.map(G).filter(Boolean).map(function (g) {
       var st = S.thinking.indexOf(g.id) >= 0 ? '<span class="chip c-run">Working</span>' : S.waiting.indexOf(g.id) >= 0 ? '<span class="chip c-warn">Waiting</span>' : '';
-      return '<div class="mem" ' + avStyle(g) + '>' + av(g) + '<div class="grow" style="min-width:0"><b class="ell" style="display:block">' + esc(g.name) + '</b><span class="tiny mut ell" style="display:block">' + esc(g.role || (g.mode === 'inside' ? 'Runs here' : 'Connects from outside')) + ' · ' + seen(g) + '</span></div>' + st + '<button class="b b--g b--sm b--ic" data-mention="' + esc(g.name) + '" title="Talk to ' + esc(g.name) + ' only" aria-label="Talk to ' + esc(g.name) + ' only">@</button></div>';
+      return '<div class="mem" ' + avStyle(g) + '>' + av(g) + '<div class="grow" style="min-width:0"><b class="ell" style="display:block">' + esc(g.name) + '</b><span class="tiny mut ell" style="display:block">' + esc(g.role || (g.mode === 'inside' ? 'Runs here' : 'Connects from outside')) + ' · ' + seen(g) + '</span>' + (S.now[g.id] ? '<span class="tiny mem__now ell">' + esc(S.now[g.id].doing) + '</span>' : '') + '</div>' + st + '<button class="b b--g b--sm b--ic" data-mention="' + esc(g.name) + '" title="Talk to ' + esc(g.name) + ' only" aria-label="Talk to ' + esc(g.name) + ' only">@</button></div>';
     }).join('');
     return '<section class="card"><div class="row" style="margin-bottom:10px"><h2 class="grow">' + ic('users') + ' In this meeting</h2><button class="b b--sm" id="memEdit">' + ic('edit') + 'Change</button></div>' +
       (rows ? '<div class="mems">' + rows + '</div>' : '<p class="small mut" style="margin:0 0 10px">No agents in this meeting.</p>') +
@@ -233,8 +241,8 @@
       if (mid !== S.mid) return 0;
       var news = r.messages.filter(function (x) { return !S.msgs.some(function (y) { return y.seq === x.seq; }); });
       S.msgs = S.msgs.concat(news).slice(-300); S.cursor = r.cursor || S.cursor;
-      var changed = news.length || String(r.thinking) !== String(S.thinking) || String(r.waiting) !== String(S.waiting);
-      S.thinking = r.thinking; S.waiting = r.waiting;
+      var nowJ = JSON.stringify(r.now || {}); var changed = news.length || String(r.thinking) !== String(S.thinking) || String(r.waiting) !== String(S.waiting) || nowJ !== JSON.stringify(S.now);
+      S.thinking = r.thinking; S.waiting = r.waiting; S.now = r.now || {}; S.working = r.working_tasks || 0;
       if (news.some(function (x) { return x.from_kind === 'agent' && (x.tools || []).some(function (t) { return /leads_submit|icp_|report/.test(t); }); }) || news.some(function (x) { return x.report; })) refreshArena();
       return changed ? 1 : 0;
     } catch (_) { return 0; }
@@ -242,11 +250,13 @@
   async function liveLoop() {
     if (S.polling) return; S.polling = true;
     while (S.polling) {
-      var fast = S.thinking.length || S.waiting.length || S.pending;
+      var fast = S.thinking.length || S.waiting.length || S.pending || S.working || (tab() === 'work' && workBusy());
       await sleep(fast ? 2200 : 5000);
       if (!S.polling) break;
       if (document.hidden || !S.st || S.rec) continue;
       if (tab() === 'meeting') { var ch = await pollLive(); if (ch) refreshMeeting(); }
+      else if (tab() === 'work') { if (!$('.ov')) await pollWork(); }
+      else if (S.thinking.length || S.working) { await pollLive(); if (tab() === 'agents') $$('[data-now]').forEach(function (el) { var n = S.now[el.dataset.now]; el.textContent = n ? n.doing : ''; el.hidden = !n; }); }
     }
   }
   async function sendMsg(text, voice) {
@@ -327,6 +337,7 @@
     var ms = A().meetings.filter(function (m) { return m.members.indexOf(g.id) >= 0; }).map(function (m) { return m.name; });
     return '<article class="gcard' + (g.paused ? ' paused' : '') + '" ' + avStyle(g) + ' data-g="' + g.id + '"><div class="gcard__top">' + av(g, 'lg') + '<div class="grow" style="min-width:0"><h3 class="ell">' + esc(g.name) + '</h3><div class="tiny mut ell">' + esc(g.role || 'No role written') + '</div></div></div>' +
       '<div class="row" style="gap:6px">' + modeChip(g) + (g.mode === 'inside' ? '<span class="chip nodot">' + esc(g.model || (S.st.providers[g.provider] || {}).model || '') + '</span>' : '<span class="chip nodot' + (g.seen_at ? ' c-ok' : '') + '">' + (g.seen_at ? 'Connected ' + ago(g.seen_at) : 'Not connected yet') + '</span>') + '</div>' +
+      '<div class="gcard__now tiny" data-now="' + g.id + '"' + (S.now[g.id] ? '' : ' hidden') + '>' + (S.now[g.id] ? esc(S.now[g.id].doing) : '') + '</div>' +
       '<div class="gcard__task">' + (g.task ? esc(g.task) : '<span class="mut">No task yet. Edit the agent and write what it should do.</span>') + '</div>' +
       '<div class="tiny mut">' + (ms.length ? 'In: ' + esc(ms.join(', ')) : 'Not in any meeting') + ' · ' + fmt(g.msgs) + ' message' + (g.msgs === 1 ? '' : 's') + ' · key fda_…' + esc(g.key_last4) + '</div>' +
       '<div class="gcard__act"><button class="b b--sm" data-g-edit="' + g.id + '">' + ic('edit') + 'Edit</button><button class="b b--sm" data-g-connect="' + g.id + '">' + ic('plug') + 'Connect</button><button class="b b--sm b--g" data-g-pause="' + g.id + '">' + ic(g.paused ? 'play' : 'pause') + (g.paused ? 'Resume' : 'Pause') + '</button><button class="b b--sm b--g b--ic" data-g-del="' + g.id + '" title="Remove ' + esc(g.name) + '" aria-label="Remove ' + esc(g.name) + '">' + ic('trash') + '</button></div></article>';
@@ -378,13 +389,148 @@
     }, true);
   }
 
+  // =====================================================================
+  // WORK (T70): what every agent is doing, tasks they give and hand over, CSV files they send each other
+  // =====================================================================
+  var ST_LABEL = { open: ['Queued', 'c-run'], working: ['Working', 'c-run'], waiting: ['Paused', 'c-warn'], blocked: ['Blocked', 'c-bad'], done: ['Done', 'c-ok'], cancelled: ['Cancelled', 'nodot'] };
+  function stChip(s) { var x = ST_LABEL[s] || [s, 'nodot']; return '<span class="chip ' + x[1] + '">' + esc(x[0]) + '</span>'; }
+  async function loadWork(quiet) { try { var r = await api('/a/' + S.aid + '/work', { quiet: !!quiet }); S.work = r; S.workAt = Date.now(); return r; } catch (e) { if (!quiet) throw e; return null; } }
+  function workBusy() { var w = S.work; return !!(w && (w.team.some(function (x) { return x.busy; }) || w.tasks.some(function (t) { return t.status === 'open' || t.status === 'working'; }))); }
+  function teamHtml() {
+    var w = S.work; if (!w || !w.team.length) return '<p class="small mut" style="margin:0">No agents yet.</p>';
+    return '<div class="team">' + w.team.map(function (x) {
+      var g = G(x.id) || { name: x.name, color: 0 };
+      var dot = x.paused ? 'c-warn' : x.busy ? 'c-run' : x.online ? 'c-ok' : 'nodot';
+      var lbl = x.paused ? 'Paused' : x.busy ? 'Working' : x.mode === 'outside' ? (x.online ? 'Connected' : 'Offline') : 'Ready';
+      return '<div class="tm" ' + avStyle(g) + ' data-peek="' + x.id + '">' + av(g) + '<div class="grow" style="min-width:0"><div class="row" style="gap:6px;flex-wrap:nowrap"><b class="ell">' + esc(x.name) + '</b><span class="chip ' + dot + '">' + lbl + '</span></div>' +
+        '<div class="tm__now' + (x.busy ? ' on' : '') + '">' + esc(x.doing) + (x.doing_at ? ' <span class="mut">· ' + ago(x.doing_at) + '</span>' : '') + '</div>' +
+        '<div class="tiny mut ell">' + (x.tasks.length ? x.tasks.length + ' open task' + (x.tasks.length === 1 ? '' : 's') + ': ' + esc(x.tasks.map(function (t) { return t.title; }).join(', ')) : 'No open tasks') + (x.done_tasks ? ' · ' + x.done_tasks + ' done' : '') + '</div>' +
+        (x.last_tools.length ? '<div class="used">' + x.last_tools.slice(0, 4).map(function (t) { return '<span' + (t.ok ? '' : ' class="bad"') + ' title="' + esc(ago(t.at)) + '">' + ic('tool') + esc(TOOL_NAMES[t.tool] || t.tool) + '</span>'; }).join('') + '</div>' : '') + '</div></div>';
+    }).join('') + '</div>';
+  }
+  function fileChip(f, owner) { return '<a class="fchip" href="/api/arena/files/' + esc(f.id) + '/csv" download title="Download ' + esc(f.name) + '">' + ic('file') + '<span class="ell">' + esc(f.name) + '</span><em>' + fmt(f.rows) + ' rows</em></a>'; }
+  function taskHtml(t) {
+    var live = ['open', 'working', 'waiting', 'blocked'].indexOf(t.status) >= 0; var g = G(t.owner_id);
+    return '<article class="tk tk--' + t.status + '" data-task="' + t.id + '"><div class="tk__h">' + (g ? av(g, 'sm') : '') + '<div class="grow" style="min-width:0"><b class="tk__t">' + esc(t.title) + '</b><div class="tiny mut">' + esc(t.owner) + ' holds it · from ' + esc(t.created_by) + ' · ' + ago(t.updated_at) + (t.rounds ? ' · round ' + t.rounds : '') + '</div></div>' + stChip(t.status) + '</div>' +
+      (t.detail ? '<div class="tk__d">' + esc(t.detail) + '</div>' : '') +
+      (t.files.length ? '<div class="fchips">' + t.files.map(fileChip).join('') + '</div>' : '') +
+      (t.result ? '<div class="tk__r"><b>Result</b>' + richText(t.result) + '</div>' : '') +
+      '<details class="tk__hist"><summary>History (' + t.history.length + ')</summary><ol>' + t.history.map(function (h) { return '<li><span class="mut">' + clock(h.at) + '</span> <b>' + esc(h.who) + '</b> ' + esc(h.what) + (h.note ? ': ' + esc(h.note) : '') + '</li>'; }).join('') + '</ol></details>' +
+      '<div class="tk__act">' + (live ? '<button class="b b--sm" data-t-hand="' + t.id + '">' + ic('hand') + 'Hand over</button>' : '') +
+      (t.status === 'waiting' || t.status === 'blocked' ? '<button class="b b--sm b--p" data-t-go="' + t.id + '">' + ic('play') + 'Continue</button>' : '') +
+      (live ? '<button class="b b--sm b--g" data-t-done="' + t.id + '">' + ic('check') + 'Mark done</button><button class="b b--sm b--g" data-t-cancel="' + t.id + '">' + ic('x') + 'Cancel</button>' : '') +
+      '<button class="b b--sm b--g b--ic" data-t-del="' + t.id + '" title="Delete task" aria-label="Delete task">' + ic('trash') + '</button></div></article>';
+  }
+  function fileRow(f) {
+    return '<div class="li-row fl"><span class="agent__ic">' + ic('file') + '</span><div class="grow" style="min-width:0"><b class="ell" style="display:block">' + esc(f.name) + '</b><div class="tiny mut">' + fmt(f.rows) + ' rows · ' + esc(f.from) + (f.to && (f.to === 'everyone' || f.to.length) ? ' → ' + esc(f.to === 'everyone' ? 'everyone' : f.to.join(', ')) : '') + ' · ' + ago(f.at) + '</div>' + (f.note ? '<div class="tiny ell">' + esc(f.note) + '</div>' : '') + '</div>' +
+      '<div class="fl__act"><a class="b b--sm b--ic" href="/api/arena/files/' + esc(f.id) + '/csv" download title="Download" aria-label="Download ' + esc(f.name) + '">' + ic('download') + '</a><button class="b b--sm b--ic" data-f-send="' + f.id + '" title="Send to agents" aria-label="Send ' + esc(f.name) + ' to agents">' + ic('send') + '</button><button class="b b--sm b--ic" data-f-imp="' + f.id + '" title="Add to records" aria-label="Add ' + esc(f.name) + ' to records">' + ic('records') + '</button><button class="b b--sm b--g b--ic" data-f-del="' + f.id + '" title="Delete" aria-label="Delete ' + esc(f.name) + '">' + ic('trash') + '</button></div></div>';
+  }
+  function workBody() {
+    var w = S.work; if (!w) return '<div class="empty"><span class="spin"></span> Loading…</div>';
+    var f = S.tkFilter || 'open';
+    var list = w.tasks.filter(function (t) { return f === 'all' ? true : f === 'done' ? (t.status === 'done' || t.status === 'cancelled') : (t.status !== 'done' && t.status !== 'cancelled'); });
+    var nOpen = w.tasks.filter(function (t) { return t.status !== 'done' && t.status !== 'cancelled'; }).length;
+    return '<div class="grid g2 work">' +
+      '<section class="card"><div class="row" style="margin-bottom:10px"><h2 class="grow">' + ic('eye') + ' What each agent is doing</h2><span class="tiny mut">live</span></div>' + teamHtml() +
+      '<p class="hint" style="margin-top:10px">Agents see this too (team_status), so they know who is busy and what to hand to whom.</p></section>' +
+      '<div class="stack">' +
+      '<section class="card"><div class="row" style="margin-bottom:10px"><h2 class="grow">' + ic('task') + ' Tasks</h2><button class="b b--p b--sm" id="tkNew">' + ic('plus') + 'New task</button></div>' +
+      '<div class="seg" role="tablist" aria-label="Which tasks">' + [['open', 'Open (' + nOpen + ')'], ['done', 'Finished'], ['all', 'All']].map(function (x) { return '<button class="' + (f === x[0] ? 'on' : '') + '" data-tk-f="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
+      (list.length ? '<div class="tks">' + list.map(taskHtml).join('') + '</div>' : '<p class="small mut" style="margin:12px 0 0">' + (f === 'open' ? 'No open tasks. Give an agent a task here, or tell them in the meeting: they give each other tasks and hand them over by themselves.' : 'Nothing here yet.') + '</p>') + '</section>' +
+      '<section class="card"><div class="row" style="margin-bottom:10px"><h2 class="grow">' + ic('file') + ' Files</h2><button class="b b--sm" id="flUp">' + ic('upload') + 'Share a CSV</button><input type="file" id="flIn" accept=".csv,text/csv,.tsv,.txt" hidden /></div>' +
+      (w.files.length ? '<div class="list">' + w.files.map(fileRow).join('') + '</div>' : '<p class="small mut" style="margin:0">CSV files the agents send each other show here. You can share one with them too.</p>') + '</section>' +
+      '</div></div>';
+  }
+  async function vWork() {
+    main.innerHTML = drawTabs() + '<div id="workBox">' + workBody() + '</div>';
+    if (!S.work || S.work.aid !== S.aid) { await loadWork(true); if (S.work) S.work.aid = S.aid; if (tab() === 'work') drawWork(); }
+  }
+  function drawWork() {
+    var box = $('#workBox'); if (!box) return;
+    var open = $$('details[open]', box).map(function (d) { var t = d.closest('[data-task]'); return t ? t.dataset.task : ''; });
+    box.innerHTML = workBody();
+    open.forEach(function (id) { var d = box.querySelector('[data-task="' + id + '"] details'); if (d) d.open = true; });
+  }
+  async function pollWork() { var before = S.work ? JSON.stringify(S.work) : ''; var r = await loadWork(true); if (r) { r.aid = S.aid; if (JSON.stringify(r) !== before) drawWork(); } }
+  function agentOpts(sel, none) { return (none ? '<option value="">' + esc(none) + '</option>' : '') + A().agents.map(function (g) { return '<option value="' + esc(g.name) + '"' + (g.name === sel ? ' selected' : '') + '>' + esc(g.name) + (g.paused ? ' (paused)' : '') + '</option>'; }).join(''); }
+  function agentChecks(name) { return '<div class="checks">' + A().agents.map(function (g) { return '<label class="check"><input type="checkbox" name="' + name + '" value="' + esc(g.name) + '" />' + av(g, 'sm') + '<span class="grow"><b>' + esc(g.name) + '</b><span class="tiny mut" style="display:block">' + (g.mode === 'inside' ? 'Runs here' : 'Outside') + '</span></span></label>'; }).join('') + '</div>'; }
+  function newTaskModal() {
+    var a = A(); if (!a.agents.length) return toast('Add an agent first.', 'bad');
+    var files = (S.work && S.work.files) || [];
+    modal('<h2>New task</h2><p>The agent starts on it straight away and keeps working in rounds until it is done (an outside agent gets it the next time it checks in). It can hand it to another agent.</p>' +
+      '<label class="l" for="tkT">What to do</label><input class="in" id="tkT" maxlength="140" placeholder="e.g. Check the websites of the 20 best coaches" />' +
+      '<label class="l" for="tkD" style="margin-top:12px">Details (optional)</label><textarea class="in ta" id="tkD" rows="3" placeholder="What exactly, and what to give back"></textarea>' +
+      '<label class="l" for="tkA" style="margin-top:12px">Who does it</label><select class="in" id="tkA">' + agentOpts('', 'Pick an agent') + '</select>' +
+      (files.length ? '<label class="l" style="margin-top:12px">Attach files (optional)</label><div class="checks">' + files.slice(0, 12).map(function (f) { return '<label class="check"><input type="checkbox" name="tkF" value="' + f.id + '" />' + ic('file') + '<span class="grow ell"><b>' + esc(f.name) + '</b> <span class="tiny mut">' + fmt(f.rows) + ' rows</span></span></label>'; }).join('') + '</div>' : '') +
+      '<div class="modal__act"><button class="b" data-close>Cancel</button><button class="b b--p" id="tkGo">' + ic('check') + 'Give the task</button></div>', function (m, close) {
+      m.querySelector('#tkGo').onclick = async function () {
+        var b = this; busy(b, true);
+        try { await api('/a/' + S.aid + '/tasks', { method: 'POST', body: { title: m.querySelector('#tkT').value, detail: m.querySelector('#tkD').value, assign_to: m.querySelector('#tkA').value, meeting_id: S.mid, file_ids: $$('[name=tkF]:checked', m).map(function (x) { return x.value; }) } }); close(); S.tkFilter = 'open'; await loadWork(); drawWork(); toast('Task given.', 'ok'); }
+        catch (er) { busy(b, false); toast(er.message, 'bad'); }
+      };
+    });
+  }
+  function handModal(t) {
+    modal('<h2>Hand over "' + esc(t.title) + '"</h2><p>' + esc(t.owner) + ' holds it now. The new agent gets the history, the files and your note, and starts straight away.</p><label class="l" for="hoA">Give it to</label><select class="in" id="hoA">' + agentOpts('', 'Pick an agent') + '</select><label class="l" for="hoN" style="margin-top:12px">Note (optional)</label><textarea class="in ta" id="hoN" rows="2" placeholder="What is done, what is left"></textarea>' +
+      '<div class="modal__act"><button class="b" data-close>Cancel</button><button class="b b--p" id="hoGo">' + ic('hand') + 'Hand over</button></div>', function (m, close) {
+      m.querySelector('#hoGo').onclick = async function () { var b = this; busy(b, true); try { await api('/tasks/' + t.id + '/transfer', { method: 'POST', body: { to: m.querySelector('#hoA').value, note: m.querySelector('#hoN').value } }); close(); await loadWork(); drawWork(); toast('Handed over.', 'ok'); } catch (er) { busy(b, false); toast(er.message, 'bad'); } };
+    });
+  }
+  function sendFileModal(f, csv) {
+    var a = A();
+    modal('<h2>' + (csv ? 'Share a CSV' : 'Send ' + esc(f.name)) + '</h2><p>' + (csv ? esc(f.name) + ' · ' + fmt(f.rows) + ' rows. ' : '') + 'The agents you tick are told in the meeting and can read it with their tools.' + (csv ? ' Tick nobody to just keep it here.' : '') + '</p>' +
+      (csv ? '<label class="l" for="sfN">File name</label><input class="in" id="sfN" value="' + esc(f.name) + '" />' : '') +
+      (a.agents.length ? '<label class="l" style="margin-top:12px">Send to</label>' + agentChecks('sfTo') : '') +
+      '<label class="l" for="sfNote" style="margin-top:12px">Note (optional)</label><textarea class="in ta" id="sfNote" rows="2" placeholder="What it is and what to do with it"></textarea>' +
+      '<div class="modal__act"><button class="b" data-close>Cancel</button><button class="b b--p" id="sfGo">' + ic('send') + (csv ? 'Share' : 'Send') + '</button></div>', function (m, close) {
+      m.querySelector('#sfGo').onclick = async function () {
+        var b = this; busy(b, true); var to = $$('[name=sfTo]:checked', m).map(function (x) { return x.value; }); var note = m.querySelector('#sfNote').value;
+        try {
+          if (csv) await api('/a/' + S.aid + '/files', { method: 'POST', body: { name: m.querySelector('#sfN').value, csv: csv, to: to, note: note, meeting_id: S.mid } });
+          else await api('/files/' + f.id + '/send', { method: 'POST', body: { to: to, note: note } });
+          close(); await loadWork(); drawWork(); toast(to.length ? 'Sent.' : 'Saved.', 'ok');
+        } catch (er) { busy(b, false); toast(er.message, 'bad'); }
+      };
+    });
+  }
+  function pickCsv(file) {
+    if (!file) return; if (file.size > 4 * 1024 * 1024) return toast('That file is bigger than 4 MB. Split it, or add it in Records & ICP (up to 250,000 rows).', 'bad');
+    var r = new FileReader(); r.onload = function () { var text = String(r.result || ''); var rows = Math.max(0, text.split(/\r?\n/).filter(function (l) { return l.trim(); }).length - 1); sendFileModal({ name: file.name.replace(/\.(tsv|txt)$/i, '.csv'), rows: rows }, text); }; r.readAsText(file);
+  }
+  async function taskAct(id, body, msg) { try { await api('/tasks/' + id, { method: 'PUT', body: body }); await loadWork(); drawWork(); if (msg) toast(msg, 'ok'); } catch (er) { toast(er.message, 'bad'); } }
+  var T_OF = function (id) { return S.work ? S.work.tasks.filter(function (t) { return t.id === id; })[0] : null; };
+  var F_OF = function (id) { return S.work ? S.work.files.filter(function (f) { return f.id === id; })[0] : null; };
+  document.addEventListener('click', async function (e) {
+    if (e.target.closest('#tkNew')) return newTaskModal();
+    if (e.target.closest('#flUp')) { var fi = $('#flIn'); fi.onchange = function () { var f = this.files[0]; this.value = ''; pickCsv(f); }; fi.click(); return; }
+    var tf = e.target.closest('[data-tk-f]'); if (tf) { S.tkFilter = tf.dataset.tkF; drawWork(); return; }
+    var th = e.target.closest('[data-t-hand]'); if (th) { var t = T_OF(th.dataset.tHand); if (t) handModal(t); return; }
+    var tg = e.target.closest('[data-t-go]'); if (tg) return taskAct(tg.dataset.tGo, { status: 'open' }, 'It carries on.');
+    var td = e.target.closest('[data-t-done]'); if (td) return taskAct(td.dataset.tDone, { status: 'done', note: 'marked done by ' + S.me.name }, 'Marked done.');
+    var tc = e.target.closest('[data-t-cancel]'); if (tc) { if (!(await confirmBox('Cancel this task?', 'The agent stops working on it.', 'Cancel task', true))) return; return taskAct(tc.dataset.tCancel, { status: 'cancelled' }, 'Cancelled.'); }
+    var tx = e.target.closest('[data-t-del]'); if (tx) { if (!(await confirmBox('Delete this task?', 'It is removed with its history. Messages in the meeting stay.', 'Delete', true))) return; try { await api('/tasks/' + tx.dataset.tDel, { method: 'DELETE' }); await loadWork(); drawWork(); } catch (er) { toast(er.message, 'bad'); } return; }
+    var fs = e.target.closest('[data-f-send]'); if (fs) { var f = F_OF(fs.dataset.fSend); if (f) sendFileModal(f); return; }
+    var fm = e.target.closest('[data-f-imp]'); if (fm) { var f2 = F_OF(fm.dataset.fImp); if (!f2 || !(await confirmBox('Add ' + f2.name + ' to the records?', 'Its ' + fmt(f2.rows) + ' rows join the record pool of this Arena. Duplicates are merged.', 'Add'))) return; try { var r = await api('/files/' + f2.id + '/import', { method: 'POST' }); toast(fmt(r.added) + ' new records added (' + fmt(r.merged) + ' merged).', 'ok'); refreshArena(); } catch (er) { toast(er.message, 'bad'); } return; }
+    var fd = e.target.closest('[data-f-del]'); if (fd) { if (!(await confirmBox('Delete this file?', 'Agents can no longer read it.', 'Delete', true))) return; try { await api('/files/' + fd.dataset.fDel, { method: 'DELETE' }); await loadWork(); drawWork(); } catch (er) { toast(er.message, 'bad'); } return; }
+    var pk = e.target.closest('[data-peek]'); if (pk && !e.target.closest('a,button')) { var x = S.work && S.work.team.filter(function (y) { return y.id === pk.dataset.peek; })[0]; if (x) peekModal(x); return; }
+  });
+  function peekModal(x) {
+    var g = G(x.id) || { name: x.name };
+    var mine = (S.work.tasks || []).filter(function (t) { return t.owner_id === x.id || t.created_by_id === x.id; });
+    modal('<div class="row" style="gap:12px;margin-bottom:6px">' + av(g, 'lg') + '<div class="grow" style="min-width:0"><h2 style="margin:0">' + esc(x.name) + '</h2><div class="tiny mut">' + esc(x.role || (x.mode === 'inside' ? 'Runs here' : 'Connects from outside')) + (x.meetings.length ? ' · in ' + esc(x.meetings.join(', ')) : '') + '</div></div></div>' +
+      '<div class="note" style="margin:12px 0">' + ic('eye') + '<div><b>Now:</b> ' + esc(x.doing) + (x.doing_at ? ' <span class="mut">(' + ago(x.doing_at) + ')</span>' : '') + (x.queue ? '<br>' + x.queue + ' step' + (x.queue === 1 ? '' : 's') + ' queued' : '') + (x.waiting_replies ? '<br>' + x.waiting_replies + ' message' + (x.waiting_replies === 1 ? '' : 's') + ' waiting for its reply' : '') + '</div></div>' +
+      '<h3 class="small" style="margin:14px 0 6px">Tasks (' + mine.length + ')</h3>' + (mine.length ? '<div class="tks">' + mine.slice(0, 8).map(function (t) { return '<div class="li-row"><div class="grow" style="min-width:0"><b class="ell" style="display:block">' + esc(t.title) + '</b><span class="tiny mut">' + (t.owner_id === x.id ? 'holds it, from ' + esc(t.created_by) : 'gave it to ' + esc(t.owner)) + ' · ' + ago(t.updated_at) + '</span></div>' + stChip(t.status) + '</div>'; }).join('') + '</div>' : '<p class="small mut">None.</p>') +
+      '<h3 class="small" style="margin:14px 0 6px">Last tools it used</h3>' + (x.last_tools.length ? '<div class="used">' + x.last_tools.map(function (t) { return '<span' + (t.ok ? '' : ' class="bad"') + '>' + ic('tool') + esc(TOOL_NAMES[t.tool] || t.tool) + ' · ' + ago(t.at) + '</span>'; }).join('') + '</div>' : '<p class="small mut">None yet.</p>') +
+      '<div class="modal__act"><button class="b" data-close>Close</button></div>');
+  }
+
   // ---------- connect instructions (per agent, with its key) ----------
   function guides(g, key) {
     var base = location.origin; var K = key || 'fda_YOUR_KEY_HERE'; var api = base + '/api/arena/agent';
     var slug = g.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'agent';
-    var prompt = 'You are "' + g.name + '", an AI agent in my First Digitals Arena.' + (g.role ? ' Your role: ' + g.role + '.' : '') + '\nYour task (from me, the owner):\n' + (g.task || '(ask me in the meeting)') + '\n\nConnect with your own key. Send this header on every call:\n  Authorization: Bearer ' + K + '\nAPI: ' + api + '\nFull schema (OpenAPI): ' + base + '/api/arena/openapi.json\n\nWork loop:\n1. GET ' + api + '/me  (who you are, your task, your meetings)\n2. GET ' + api + '/meeting?after=0&wait=20  ("pending" = messages that ask YOU to reply)\n3. Do the work with the tools, then reply:\n   POST ' + api + '/meeting  {"text": "...", "reply_to": "<msg_id>"}\n   Write @Name in your text to ask another agent something.\n4. GET ' + api + '/meeting?after=<cursor>&wait=20 again, and repeat.\n\nTools:\n  GET  /records/stats                 counts in the record pool\n  GET  /records?status=passed&limit=50   read records (new, passed, dropped, review, approved, all)\n  GET  /icp   ·   PUT /icp {...}      my ideal customer profile (never guess it)\n  POST /icp-check {"limit": 5000}     free instant ICP check of new records\n  POST /website-check {"rk" or "url"} open and audit a website\n  POST /web-search {"query"}   ·   POST /read-page {"url"}\n  POST /leads {"leads": [{"rk" or name/company/email..., "score", "summary", "why"}]}  -> my review queue\n  POST /report {"title", "body"}      long results\n\nRules: stay on your task, never invent data, put leads in my review queue (I approve them), keep meeting messages short.';
+    var prompt = 'You are "' + g.name + '", an AI agent in my First Digitals Arena.' + (g.role ? ' Your role: ' + g.role + '.' : '') + '\nYour task (from me, the owner):\n' + (g.task || '(ask me in the meeting)') + '\n\nConnect with your own key. Send this header on every call:\n  Authorization: Bearer ' + K + '\nAPI: ' + api + '\nFull schema (OpenAPI): ' + base + '/api/arena/openapi.json\n\nWork loop:\n1. GET ' + api + '/me  (who you are, your task, your meetings)\n2. GET ' + api + '/meeting?after=0&wait=20  ("pending" = messages that ask YOU to reply)\n3. Do the work with the tools, then reply:\n   POST ' + api + '/meeting  {"text": "...", "reply_to": "<msg_id>"}\n   Write @Name in your text to ask another agent something.\n4. GET ' + api + '/meeting?after=<cursor>&wait=25 again, and repeat. Keep looping for as long as you run: never stop after one answer.\n   "pending" also brings tasks given to you (kind "task") and "new_files" lists CSV files sent to you.\n\nWorking with the other agents:\n  GET  /team  (?agent=Name)          what every agent is doing right now\n  POST /status {"doing"}             tell everyone what you are doing\n  POST /tasks {"title", "detail", "assign_to": "Name", "file_ids"}   give an agent a task\n  POST /tasks/transfer {"task_id", "to", "note"}   hand a task to another agent\n  POST /tasks/update {"task_id", "status": "working|done|blocked", "result"}\n  GET  /tasks                         your tasks\n  POST /files {"name", "to": ["Name"], "rows": [{...}] or "csv" or "from_records": {"status", "limit"}, "note"}   send a CSV\n  GET  /files  ·  GET /file?file_id=..&offset=0  ·  POST /files/import {"file_id"}\n\nTools:\n  GET  /records/stats                 counts in the record pool\n  GET  /records?status=passed&limit=50   read records (new, passed, dropped, review, approved, all)\n  GET  /icp   ·   PUT /icp {...}      my ideal customer profile (never guess it)\n  POST /icp-check {"limit": 5000}     free instant ICP check of new records\n  POST /website-check {"rk" or "url"} open and audit a website\n  POST /web-search {"query"}   ·   POST /read-page {"url"}\n  POST /leads {"leads": [{"rk" or name/company/email..., "score", "summary", "why"}]}  -> my review queue\n  POST /report {"title", "body"}      long results\n\nRules: stay on your task, never invent data, put leads in my review queue (I approve them), keep meeting messages short.';
     var curl = '# who am I\ncurl -s ' + api + '/me -H "Authorization: Bearer ' + K + '"\n\n# read the meeting (long-poll 20 s)\ncurl -s "' + api + '/meeting?after=0&wait=20" -H "Authorization: Bearer ' + K + '"\n\n# answer a pending message\ncurl -s -X POST ' + api + '/meeting -H "Authorization: Bearer ' + K + '" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"text":"On it.","reply_to":"<msg_id>"}\'';
-    var py = 'import requests\n\nBASE = "' + api + '"\nH = {"Authorization": "Bearer ' + K + '"}\n\ndef my_ai(text):\n    return "Got it: " + text   # call your own AI or logic here\n\ncursor = 0\nwhile True:\n    r = requests.get(f"{BASE}/meeting", params={"after": cursor, "wait": 20}, headers=H, timeout=40).json()\n    cursor = r["cursor"]\n    for p in r["pending"]:\n        answer = my_ai(p["text"])\n        requests.post(f"{BASE}/meeting", json={"text": answer, "reply_to": p["msg_id"]}, headers=H)';
+    var py = 'import requests\n\nBASE = "' + api + '"\nH = {"Authorization": "Bearer ' + K + '"}\n\ndef my_ai(text):\n    return "Got it: " + text   # call your own AI or logic here\n\ncursor = 0\nwhile True:\n    r = requests.get(f"{BASE}/meeting", params={"after": cursor, "wait": 20}, headers=H, timeout=40).json()\n    cursor = r["cursor"]\n    for p in r["pending"]:\n        if p["kind"] == "task":\n            result = my_ai(p["title"] + ": " + p["detail"])\n            requests.post(f"{BASE}/tasks/update", json={"task_id": p["task_id"], "status": "done", "result": result}, headers=H)\n        else:\n            answer = my_ai(p["text"])\n            requests.post(f"{BASE}/meeting", json={"text": answer, "reply_to": p["msg_id"]}, headers=H)';
     var mcpUrl = base + '/api/arena/mcp'; var mcpKeyUrl = mcpUrl + '/' + K;
     var desktop = JSON.stringify({ mcpServers: { ['arena-' + slug]: { command: 'npx', args: ['-y', 'mcp-remote', mcpUrl, '--header', 'Authorization: Bearer ' + K] } } }, null, 2);
     return [
@@ -631,6 +777,7 @@
         return '<div class="pv" data-prov="' + k + '"><h3>' + esc(p.name) + (p.saved ? '<span class="chip c-ok">Saved ••••' + esc(p.last4) + '</span>' : '<span class="chip nodot">Not set</span>') + '</h3><input class="in" type="password" autocomplete="off" placeholder="' + (p.saved ? 'Paste a new key to replace it' : 'Paste your ' + esc(p.name) + ' API key') + '" data-k /><div class="row"><input class="in grow" data-m value="' + esc(p.model) + '" aria-label="Default model" title="Default model" /><button class="b b--p b--sm" data-save>Save</button>' + (p.saved ? '<button class="b b--sm" data-test>Test</button><button class="b b--g b--sm b--ic" data-rm aria-label="Remove key">' + ic('trash') + '</button>' : '') + '</div></div>';
       }).join('') + '</div></section>' +
         '<section class="card"><h2>' + ic('hook') + ' Webhook for "' + esc(a.name) + '"</h2><p class="sub">Optional. The Arena calls this address the moment a message is waiting for an outside agent (meeting.message) and when agents send leads (leads.submitted). Good for n8n or your own server. Each call is signed.</p><div class="row"><input class="in grow" id="whUrl" placeholder="https://your-server.com/arena-events" value="' + esc(a.webhook ? a.webhook.url : '') + '" style="min-width:220px" /><button class="b b--p" id="whSave">Save</button>' + (a.webhook ? '<button class="b b--g" id="whRm">Remove</button>' : '') + '</div><div id="whShow"></div></section>' : '<div class="note">' + ic('lock') + '<div>AI keys and webhooks are managed by the admin.</div></div>') +
+      (adm && st.tick_url ? '<section class="card"><h2>' + ic('bolt') + ' Keep agents working</h2><p class="sub">Agents save their work after every step and carry on by themselves while the Arena is open, and whenever an outside agent calls in. To keep them going when nobody has the Arena open, add this link to a free scheduler such as cron-job.org, every minute (GET). It only moves work that is already waiting.</p><div class="li-row"><div class="grow" style="min-width:0"><b>Tick link</b><div class="tiny mut ell">' + esc(st.tick_url) + '</div></div><button class="b b--sm" data-copytxt="' + esc(st.tick_url) + '">' + ic('copy') + 'Copy</button></div></section>' : '') +
       '<section class="card"><h2>' + ic('plug') + ' How agents connect</h2><p class="sub">Each agent has its own key: open an agent and press <b>Connect</b> for step-by-step instructions for ChatGPT, Claude, OpenClaw, n8n, scripts and any other AI. These addresses are the same for every agent.</p><div class="list">' +
       [['REST API', base + '/api/arena/agent'], ['OpenAPI schema (custom GPTs)', base + '/api/arena/openapi.json'], ['MCP server (Claude, OpenClaw, n8n, Cursor…)', base + '/api/arena/mcp']].map(function (x) { return '<div class="li-row"><div class="grow" style="min-width:0"><b>' + esc(x[0]) + '</b><div class="tiny mut ell">' + esc(x[1]) + '</div></div><button class="b b--sm" data-copytxt="' + esc(x[1]) + '">' + ic('copy') + 'Copy</button></div>'; }).join('') + '</div></section>' +
       '<div class="note">' + ic('shield') + '<div><b>Who can use the Arena:</b> you' + (adm ? ' and the workers you allowed in Leads System → Team (same switch)' : ', because the admin allowed you') + '. Agents only see this Arena, only through their own key, and can never approve leads, email anyone or see your AI keys.</div></div></div>';

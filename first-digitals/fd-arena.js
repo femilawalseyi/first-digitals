@@ -18,7 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const B = require('./arena-brain.js');
 
-const LIM = { records: 250000, rowsPerChunk: 5000, arenas: 12, agents: 60, meetings: 20, voice: 2.8 * 1024 * 1024, logKeep: 6000, msg: 8000, task: 6000, depth: 3, repliesPerAsk: 30, loops: 3, actions: 4, leadsPerCall: 200 };
+const LIM = { records: 250000, rowsPerChunk: 5000, arenas: 12, agents: 60, meetings: 20, voice: 2.8 * 1024 * 1024, logKeep: 6000, msg: 8000, task: 6000, depth: 3, repliesPerAsk: 30, loops: 3, actions: 4, leadsPerCall: 200, taskRounds: 8, tasks: 400, files: 300, fileRows: 50000, fileBytes: 4 * 1024 * 1024 };
 const PROVIDERS = {
   openai: { name: 'OpenAI', model: 'gpt-4o-mini', models: ['gpt-4o-mini', 'gpt-4.1-mini', 'gpt-4o', 'gpt-4.1'] },
   anthropic: { name: 'Claude', model: 'claude-haiku-4-5', models: ['claude-haiku-4-5', 'claude-sonnet-4-5', 'claude-opus-4-1'] },
@@ -33,7 +33,7 @@ const txt = (v, n) => String(v == null ? '' : v).replace(/\r\n?/g, '\n').replace
 const int = (v, lo, hi, d) => { const n = parseInt(v, 10); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
 const safeEq = (a, b) => { const x = Buffer.from(String(a || '')); const y = Buffer.from(String(b || '')); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 const fmt = (n) => Number(n || 0).toLocaleString('en-US');
-const ID = { a: /^a[a-f0-9]{10}$/, g: /^g[a-f0-9]{10}$/, m: /^m[a-f0-9]{10}$/, rk: /^[a-f0-9]{20}$/, rep: /^r[a-f0-9]{10}$/ };
+const ID = { a: /^a[a-f0-9]{10}$/, g: /^g[a-f0-9]{10}$/, m: /^m[a-f0-9]{10}$/, rk: /^[a-f0-9]{20}$/, rep: /^r[a-f0-9]{10}$/, t: /^t[a-f0-9]{10}$/, f: /^f[a-f0-9]{10}$/ };
 
 // ---------------- storage ----------------
 function cleanDbUrl(v) { return String(v || '').trim().replace(/^DATABASE_URL\s*=\s*/i, '').replace(/^['"]|['"]$/g, '').trim(); }
@@ -397,7 +397,7 @@ module.exports = function mountArena(app, opts) {
 
   const TOOLS = [
     { name: 'whoami', method: 'GET', path: '/me', ro: true, outside: true, desc: 'Who you are in the Arena: your name, the task your owner gave you, your meetings and the tools you can use. Call this first.', input: {},
-      run: async (g) => { const a = await getA(g.aid); const ms = await memberMeetings(g); return { agent: { id: g.id, name: g.name, role: g.role || '', task: g.task || '', mode: g.mode }, arena: { id: a.id, name: a.name }, meetings: ms.map((m) => ({ id: m.id, name: m.name })), permissions: Object.assign({ icp: true, review: true, web: true }, g.perms || {}), how: 'Poll meeting_read (GET /meeting?after=<cursor>&wait=20) and answer each item in "pending" with meeting_say (reply_to = its msg_id). Use the record / ICP / web tools to do the work and leads_submit to put leads in the owner\'s review queue.' }; } },
+      run: async (g) => { const a = await getA(g.aid); const ms = await memberMeetings(g); return { agent: { id: g.id, name: g.name, role: g.role || '', task: g.task || '', mode: g.mode }, arena: { id: a.id, name: a.name }, meetings: ms.map((m) => ({ id: m.id, name: m.name })), permissions: Object.assign({ icp: true, review: true, web: true }, g.perms || {}), how: 'Loop for as long as you are running: call meeting_read (GET /meeting?after=<cursor>&wait=25), handle everything in "pending" (messages: answer with meeting_say and reply_to = its msg_id; tasks: do them and report with task_update), then call meeting_read again. Never stop after one answer: the owner and the other agents may need you at any time. Work together: team_status shows what every agent is doing, task_create / task_transfer give or hand over work, file_send / file_read / file_import move CSV files between agents. Use the record / ICP / web tools to do the work and leads_submit to put leads in the owner\'s review queue.' }; } },
     { name: 'meeting_read', method: 'GET', path: '/meeting', ro: true, outside: true, desc: 'Read the meeting(s) you are in. Returns new messages since "after" (a cursor), and "pending": messages that ask YOU to reply. Use wait (seconds, up to 25) to long-poll.', input: { after: P.i('Cursor from the last call (0 for the recent history)'), wait: P.i('Seconds to wait for something new (0-25)'), meeting_id: P.s('Only this meeting') },
       run: async (g, a) => readForAgent(g, a) },
     { name: 'meeting_say', method: 'POST', path: '/meeting', outside: true, desc: 'Post a message in a meeting. Set reply_to to the msg_id you are answering. Mention another agent with @Name to ask them something. Set skip=true with reply_to to pass without a message.', input: { text: P.s('Your message (plain text, up to 8000 characters)'), reply_to: P.s('msg_id you are answering'), meeting_id: P.s('Meeting id (needed only if you are in more than one and not replying)'), skip: P.b('Pass on reply_to without posting') }, required: [],
@@ -422,6 +422,27 @@ module.exports = function mountArena(app, opts) {
       run: async (g, a) => submitLeads(g, a) },
     { name: 'report_post', method: 'POST', path: '/report', desc: 'Post a longer result (a report, a list, a plan, notes) for the owner. It shows as a card in the meeting and stays in Results.', input: { title: P.s('Title'), body: P.s('The report (plain text or Markdown, up to 40,000 characters)'), meeting_id: P.s('Meeting to show it in (optional)') }, required: ['title', 'body'],
       run: async (g, a, ctx) => postReport(g, a, ctx) },
+    // ---- T70: working together: peek, tasks (give / hand over / track), CSV files between agents ----
+    { name: 'team_status', method: 'GET', path: '/team', ro: true, desc: 'Peek at the team: what every agent is doing right now, its open tasks, its queue and its last tool uses. Give agent (a name) to see one agent in detail: its recent messages, tasks and files.', input: { agent: P.s('One agent\'s name (optional)') },
+      run: async (g, a) => teamStatus(g.aid, a.agent, g) },
+    { name: 'status_set', method: 'POST', path: '/status', desc: 'Tell the team and the owner what you are doing right now (shows in team_status and the Work tab). Send an empty text when you are done.', input: { doing: P.s('What you are doing, in a few words') },
+      run: async (g, a) => { const d = str(a.doing, 160); await setNow(g.id, d ? { doing: d, self: true } : null); return { ok: true, doing: d }; } },
+    { name: 'task_create', method: 'POST', path: '/tasks', desc: 'Create a task and give it to an agent (assign_to = its name; empty = you take it yourself). An inside agent starts right away and keeps working on it in rounds until it is done; an outside agent gets it in meeting_read "pending". Attach CSV files with file_ids.', input: { title: P.s('Short title'), detail: P.s('What exactly to do, and what to give back'), assign_to: P.s('Agent name (empty = yourself)'), file_ids: P.a('File ids to attach'), meeting_id: P.s('Meeting to show it in (optional)') }, required: ['title'],
+      run: async (g, a, ctx) => ({ ok: true, task: taskView(await taskCreate({ kind: 'agent', gid: g.id, name: g.name }, g, g.aid, a, { meeting: ctx && ctx.meeting }), await namesOf(g.aid)) }) },
+    { name: 'task_transfer', method: 'POST', path: '/tasks/transfer', desc: 'Hand a task you hold (or gave) to another agent, with a note on what is done and what is left. They start on it right away.', input: { task_id: P.s('Task id'), to: P.s('Agent name'), note: P.s('What is done, what is left'), file_ids: P.a('File ids to attach') }, required: ['task_id', 'to'],
+      run: async (g, a) => taskTransfer({ kind: 'agent', gid: g.id, name: g.name }, g, a) },
+    { name: 'task_update', method: 'POST', path: '/tasks/update', desc: 'Update a task you hold: status (working, waiting, blocked, done, cancelled), a progress note, the result when done, files. Whoever gave the task is told when it is done or blocked.', input: { task_id: P.s('Task id'), status: P.s('New status', { enum: ['open', 'working', 'waiting', 'blocked', 'done', 'cancelled'] }), note: P.s('Progress note'), result: P.s('The result, when done'), file_ids: P.a('File ids to attach') }, required: ['task_id'],
+      run: async (g, a, ctx) => taskUpdate({ kind: 'agent', gid: g.id, name: g.name }, g, a, ctx) },
+    { name: 'task_list', method: 'GET', path: '/tasks', ro: true, desc: 'List tasks: scope mine (held or given by you), open (everyone\'s open tasks) or all. agent = only that agent\'s tasks.', input: { scope: P.s('Which tasks', { enum: ['mine', 'open', 'all'] }), agent: P.s('Only this agent\'s tasks'), include_done: P.b('Also finished / cancelled ones') },
+      run: async (g, a) => taskList(g.aid, g, a) },
+    { name: 'file_send', method: 'POST', path: '/files', desc: 'Send a CSV file to other agents (to = names, or ["all"]). Build it from rows (a list of objects), csv (CSV text), from_records ({status, q, limit}: records from the pool) or file_id (forward a file). Attach it to a task with task_id. Up to 50,000 rows / 4 MB. The people you send it to are told.', input: { name: P.s('File name'), to: P.a('Agent names, or ["all"]'), note: P.s('What it is and what to do with it'), rows: P.a('Rows, as objects with the same keys', { type: 'object' }), csv: P.s('CSV text (first line = column names)'), from_records: { type: 'object', description: 'Records from the pool: { status: new|passed|review|approved|pool|all, q: search, limit: 1-20000 }', properties: { status: P.s('Which records', { enum: Object.keys(ST_GROUPS) }), q: P.s('Search'), limit: P.i('How many') } }, file_id: P.s('Forward this file'), task_id: P.s('Attach to this task'), meeting_id: P.s('Meeting (optional)') },
+      run: async (g, a, ctx) => fileSend({ kind: 'agent', gid: g.id, name: g.name }, g, g.aid, a, ctx) },
+    { name: 'file_list', method: 'GET', path: '/files', ro: true, desc: 'Files sent to you or by you (scope mine) or every file in the Arena (scope all). "new" = you have not read it yet.', input: { scope: P.s('Which files', { enum: ['mine', 'all'] }) },
+      run: async (g, a) => { const names = await namesOf(g.aid); let F = await filesOf(g.aid); if (str(a.scope, 5) !== 'all') F = F.filter((f) => f.all || (f.to || []).includes(g.id) || f.by.gid === g.id); return { files: F.slice(0, 60).map((f) => fileView(f, names, g.id)) }; } },
+    { name: 'file_read', method: 'GET', path: '/file', ro: true, desc: 'Read the rows of a CSV file (as objects), 100 at a time (limit up to 500, offset to page, q to search).', input: { file_id: P.s('File id'), offset: P.i('Skip this many rows'), limit: P.i('How many rows (1-500)'), q: P.s('Only rows containing this text') }, required: ['file_id'],
+      run: async (g, a) => fileRead(g, a) },
+    { name: 'file_import', method: 'POST', path: '/files/import', desc: 'Add the rows of a CSV file to the record pool (duplicates are merged), so records_list, icp_check and leads_submit can use them.', input: { file_id: P.s('File id') }, required: ['file_id'],
+      run: async (g, a) => fileImport({ kind: 'agent', gid: g.id, name: g.name }, g.aid, a.file_id) },
   ];
   const TOOL = Object.fromEntries(TOOLS.map((t) => [t.name, t]));
 
@@ -500,19 +521,19 @@ module.exports = function mountArena(app, opts) {
   // Inside agents asked to reply go in a queue (kv "mq:<mid>:..."), run by pump() under a lease. Outside agents get a waiting item
   // (kv "mw:<aid>:<gid>:<mid>:<msgid>") that shows in their "pending" until they reply or skip.
   // =====================================================================
-  const view = (x) => ({ seq: x.id, msg_id: (x.data || {}).id, meeting_id: x.cid, at: x.at, from: x.frm, from_kind: (x.data || {}).by || 'system', agent_id: (x.data || {}).gid || null, text: x.txt, reply_to: (x.data || {}).reply_to || null, voice: (x.data || {}).voice || null, report: (x.data || {}).report || null, tools: (x.data || {}).tools || null, depth: (x.data || {}).depth || 0 });
+  const view = (x) => ({ seq: x.id, msg_id: (x.data || {}).id, meeting_id: x.cid, at: x.at, from: x.frm, from_kind: (x.data || {}).by || 'system', agent_id: (x.data || {}).gid || null, text: x.txt, reply_to: (x.data || {}).reply_to || null, voice: (x.data || {}).voice || null, report: (x.data || {}).report || null, tools: (x.data || {}).tools || null, file: (x.data || {}).file || null, task: (x.data || {}).task || null, depth: (x.data || {}).depth || 0 });
   async function logMsg(m, from, text, extra) {
     const id = rid('x', 6); const data = Object.assign({ id, by: from.kind, gid: from.gid || null }, extra || {});
     await S.log(m.aid, m.id, [{ kind: 'meet', frm: str(from.name, 80), txt: txt(text, LIM.msg), data }]);
     return Object.assign({ id, txt: txt(text, LIM.msg), frm: from.name }, data);
   }
   // who has to answer this message
-  async function dispatch(m, msg, fromGid, isUser) {
+  async function dispatch(m, msg, fromGid, isUser, only) {
     const agents = (await agentsOf(m.aid)).filter((g) => m.members.includes(g.id) && g.id !== fromGid && !g.paused);
     const men = mentionsOf(msg.txt, agents);
     let targets;
-    if (isUser) targets = men.ids.length && !men.all ? men.ids : agents.map((g) => g.id);
-    else { if (!m.agent_talk || (msg.depth || 0) >= (m.max_depth || LIM.depth)) return []; targets = men.all ? agents.map((g) => g.id) : men.ids; }
+    if (isUser) targets = only || (men.ids.length && !men.all ? men.ids : agents.map((g) => g.id));
+    else { if (!m.agent_talk || (msg.depth || 0) >= (m.max_depth || LIM.depth)) return []; targets = only || (men.all ? agents.map((g) => g.id) : men.ids); }
     if (!isUser) { // cap the agent-to-agent chatter that one owner message can cause
       const ck = 'mr:' + m.id + ':' + msg.root; const n = Number(await S.get(ck)) || 0;
       if (n >= LIM.repliesPerAsk) return [];
@@ -529,76 +550,436 @@ module.exports = function mountArena(app, opts) {
     return pick.map((g) => g.name);
   }
   async function halted(mid, at) { const m = await getM(mid); return !m || (m.halt_at && Date.parse(m.halt_at) >= at); }
+
+  // =====================================================================
+  // THE ENGINE (v70). Work is saved after every step, so nothing is lost when one server call ends:
+  // the next poll, agent call, site visit or the tick link carries on from where it stopped.
+  // One inside agent runs one step at a time (a lease per agent). A step = one model call + the tools it asked for.
+  // Queue item (kv "mq:<mid>:<time>"): { gid, kind: reply|task, msg?, tid?, st: saved progress, tries, runs, at, next_at }.
+  // =====================================================================
+  const STEP_LEASE = 130000; const RUN_BUDGET = 240000; const SYS = { kind: 'system', name: 'Arena' };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const qKey = (mid) => `mq:${mid}:${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
+  async function enqueue(mid, it) { await S.put(qKey(mid), Object.assign({ tries: 0, runs: 0, at: Date.now(), next_at: 0 }, it)); }
+  async function setNow(gid, v) { if (v) await S.put('now:' + gid, Object.assign({ at: now() }, v)); else await S.del('now:' + gid); }
   async function pump(mid, budget) {
-    if (!(await S.lease('lease:m:' + mid, budget + 90000))) return { busy: true };
-    let ran = 0;
-    try {
-      const t0 = Date.now();
-      while (Date.now() - t0 < budget) {
-        const items = (await S.list('mq:' + mid + ':')).slice(0, 4);
-        if (!items.length) break;
-        const m = await getM(mid); if (!m) { for (const [k] of items) await S.del(k); break; }
-        await Promise.all(items.map(async ([k, it]) => {
-          if (it.tries >= 2 || (m.halt_at && Date.parse(m.halt_at) >= it.at)) { await S.del(k); return; }
-          it.tries++; await S.put(k, it);
-          try { await runInside(m, it); } catch (e) { await logMsg(m, { kind: 'system', name: 'Arena' }, `An agent could not answer: ${str(e.message, 200)}`).catch(() => 0); }
-          await S.del(k); ran++;
-        }));
+    const t0 = Date.now(); let ran = 0; budget = budget || RUN_BUDGET;
+    while (Date.now() - t0 < budget) {
+      const all = (await S.list('mq:' + mid + ':')).filter(([, it]) => it && it.gid);
+      if (!all.length) break;
+      const m = await getM(mid); if (!m) { for (const [k] of all) await S.del(k); break; }
+      const left = budget - (Date.now() - t0);
+      if (ran && left < 55000) break; // a step can take close to a minute: leave the rest to the next call (nothing is lost)
+      const tNow = Date.now(); const seen = new Set(); const pick = [];
+      for (const [k, it] of all) {
+        if (seen.has(it.gid)) continue; seen.add(it.gid); // oldest item first, one step at a time per agent
+        if ((it.next_at || 0) > tNow || pick.length >= 4) continue;
+        if (await S.lease('lease:ag:' + it.gid, STEP_LEASE)) pick.push([k, it]);
       }
-    } finally { await S.release('lease:m:' + mid); }
+      if (!pick.length) {
+        const soon = all.map(([, it]) => it.next_at || 0).filter((x) => x > tNow);
+        if (!soon.length || Math.min(...soon) - tNow > Math.min(8000, left - 1000)) break; // the rest is being worked on by another call
+        await sleep(Math.max(300, Math.min(...soon) - tNow)); continue;
+      }
+      await Promise.all(pick.map(async ([k, it]) => {
+        try { await step(m, k, it); }
+        catch (e) { await S.del(k).catch(() => 0); await setNow(it.gid, null).catch(() => 0); await logMsg(m, SYS, `An agent could not go on: ${str(e.message, 200)}`).catch(() => 0); }
+        finally { await S.release('lease:ag:' + it.gid).catch(() => 0); }
+        ran++;
+      }));
+    }
     return { ran };
+  }
+  const kicked = new Map();
+  async function kickArena(aid, budget) { // moves every meeting of this Arena that has work waiting (cheap when there is none)
+    const t = kicked.get(aid) || 0; if (Date.now() - t < 1500) return; kicked.set(aid, Date.now());
+    const M = (await meetingsOf(aid)).map((m) => m.id); const q = await S.list('mq:');
+    const mids = [...new Set(q.map(([k]) => k.split(':')[1]))].filter((x) => M.includes(x));
+    await Promise.all(mids.slice(0, 8).map((mid) => pump(mid, budget || RUN_BUDGET).catch(() => 0)));
   }
   const when = (iso) => { try { return new Date(iso).toISOString().slice(11, 16); } catch (_) { return ''; } };
   function toolGuide(g) {
     return TOOLS.filter((t) => !t.outside && (!t.perm || canDo(g, t.perm))).map((t) => `- ${t.name} ${JSON.stringify(Object.fromEntries(Object.entries(t.input).map(([k, v]) => [k, v.type + (v.enum ? ' ' + v.enum.join('|') : '')])))}: ${t.desc}`).join('\n');
   }
-  async function runInside(m, it) {
-    const g = await getG(it.gid); if (!g || g.paused || g.mode !== 'inside' || !m.members.includes(g.id)) return;
+  async function systemFor(m, g) {
     const a = await getA(m.aid); const agents = (await agentsOf(m.aid)).filter((x) => m.members.includes(x.id));
-    const others = agents.filter((x) => x.id !== g.id).map((x) => `- ${x.name}${x.role ? ' (' + x.role + ')' : ''}: ${B.clip(x.task || 'no task written', 160)}`).join('\n') || '- (no other agents yet)';
+    const T = await tasksOf(m.aid); const nowOf = {}; for (const x of agents) nowOf[x.id] = await S.get('now:' + x.id);
+    const others = agents.filter((x) => x.id !== g.id).map((x) => { const open = T.filter((t) => t.owner === x.id && LIVE_ST.includes(t.status)); const n = nowOf[x.id]; return `- ${x.name}${x.role ? ' (' + x.role + ')' : ''}${x.mode === 'outside' ? ' [connects from outside]' : ''}: ${B.clip(x.task || 'no task written', 160)}${n && n.doing ? ` | now: ${B.clip(n.doing, 80)}` : ''}${open.length ? ` | open tasks: ${open.map((t) => '"' + B.clip(t.title, 50) + '"').join(', ')}` : ''}`; }).join('\n') || '- (no other agents yet)';
+    const mine = T.filter((t) => t.owner === g.id && LIVE_ST.includes(t.status)).slice(0, 8);
+    const files = (await filesOf(m.aid)).filter((f) => f.all || (f.to || []).includes(g.id)).slice(0, 6);
     const icp = await icpOf(m.aid); const { total } = await countsOf(m.aid);
-    const system = `You are "${g.name}", an AI agent working for the owner of First Digitals in the Arena "${a.name}".${g.role ? ` Your role: ${g.role}.` : ''}
+    return `You are "${g.name}", an AI agent working for the owner of First Digitals in the Arena "${a.name}".${g.role ? ` Your role: ${g.role}.` : ''}
 YOUR TASK, exactly as the owner wrote it:
 """
 ${g.task || '(The owner has not written your task yet. Ask them what they need from you.)'}
 """
 You are in the meeting "${m.name}" with the owner and these agents:
 ${others}
+YOUR OPEN TASKS: ${mine.length ? mine.map((t) => `[${t.id}] "${t.title}" (${t.status}, from ${t.by.name})`).join('; ') : 'none'}
+FILES SENT TO YOU: ${files.length ? files.map((f) => `[${f.id}] ${f.name} (${fmt(f.rows)} rows, from ${f.by.name}${(f.read_by || []).includes(g.id) ? '' : ', NEW'})`).join('; ') : 'none'}
 Facts: the record pool has ${fmt(total)} records. The owner's ICP is ${B.icpEmpty(icp.icp) ? 'EMPTY (never guess it; ask the owner, and save it with icp_set only with what they said)' : icpText(icp.icp)}.
 How to work:
 - Stay on your task. Do the work with the tools; never invent people, emails, numbers or results.
 - Leads you find go to the owner's review queue with leads_submit. The owner approves them.
-- If something belongs to another agent's task, ask them with @Name in your message. Do not @mention agents without a reason.
+- Work as a team: give work that fits another agent's task to them with task_create (assign_to) or hand over a task you hold with task_transfer. Send data to another agent as a CSV with file_send (from_records, rows or csv), read files sent to you with file_read. See what the others are doing with team_status.
+- Longer work never has to fit in one reply: put what you will do next in "next" (or create a task for yourself). You then keep working on it in rounds in the background until you mark it done.
+- If you need something from another agent, ask them with @Name in your message. Do not @mention agents without a reason.
 - Keep meeting messages short and clear (under 180 words). Put long results in report_post.
 TOOLS (ask for them in "actions"; you get the results, then you can ask for more or reply):
-${toolGuide(g)}
-Answer ONLY with JSON: {"say": "your message to the meeting", "actions": [{"tool": "name", "args": {}}]}.
-Give actions (max ${LIM.actions}) when you need tools first; leave actions empty when your reply is final.`;
+${toolGuide(g)}`;
+  }
+  async function firstPrompt(m, g, it, task) {
     const hist = await S.logs(m.aid, { cid: m.id, kinds: ['meet'], limit: 30 });
     const transcript = hist.map((x) => `[${when(x.at)}] ${x.frm}${(x.data || {}).by === 'user' ? ' (owner)' : (x.data || {}).by === 'agent' ? ' (agent)' : ''}: ${B.clip(x.txt, 1200)}`).join('\n');
-    let user = `MEETING SO FAR:\n${transcript || '(empty)'}\n\n${it.msg.frm} said to you: "${it.msg.txt}"\nReply now as ${g.name}.`;
-    let say = ''; const used = [];
-    for (let loop = 0; loop < LIM.loops; loop++) {
-      const j = await askModel(g, system, user, 1500);
-      const acts = Array.isArray(j.actions) ? j.actions.filter((x) => x && x.tool).slice(0, LIM.actions) : [];
-      say = txt(j.say || j.message || j.reply || '', LIM.msg);
-      if (!acts.length || loop === LIM.loops - 1) break;
-      const results = [];
-      for (const x of acts) {
-        const t = TOOL[x.tool];
-        if (!t || t.outside) { results.push({ tool: x.tool, error: 'There is no such tool.' }); continue; }
-        if (t.perm && !canDo(g, t.perm)) { results.push({ tool: x.tool, error: 'The owner has not allowed you to use this tool.' }); continue; }
-        try { const r = await t.run(g, x.args && typeof x.args === 'object' ? x.args : {}, { by: g.name, inside: true, meeting: m.id }); results.push({ tool: x.tool, result: r }); used.push(x.tool); }
-        catch (e) { results.push({ tool: x.tool, error: e.message }); }
-      }
-      if (await halted(m.id, it.at)) return;
-      user += `\n\nYOUR EARLIER DRAFT: ${B.clip(say, 600) || '(none)'}\nTOOL RESULTS:\n${JSON.stringify(results).slice(0, 14000)}\nNow reply to the meeting (or ask for more tools).`;
+    if (task) {
+      const files = (task.files || []).map((f) => `[${f.id}] ${f.name} (${fmt(f.rows)} rows)`).join('; ');
+      return `MEETING SO FAR:\n${transcript || '(empty)'}\n\nYOU ARE WORKING ON TASK [${task.id}] "${task.title}" (from ${task.by.name}, round ${(task.rounds || 0) + 1} of ${LIM.taskRounds}).\nDetails: ${task.detail || '(none)'}\nFiles for it: ${files || 'none'}\nHistory: ${task.history.slice(-10).map((h) => `${when(h.at)} ${h.who}: ${h.what}${h.note ? ' - ' + B.clip(h.note, 300) : ''}`).join(' | ')}\n${task.result ? 'Result so far: ' + B.clip(task.result, 1500) + '\n' : ''}Do the next piece of this work with the tools.\nAnswer ONLY with JSON: {"say": "short progress note for the meeting, or empty", "actions": [{"tool": "name", "args": {}}], "status": "working | done | blocked | waiting", "result": "when done: what you produced"}.\nUse status "done" (with result) when the task is finished, "blocked" (say why) when you cannot go on, "waiting" when you wait for someone. If it belongs to another agent, use task_transfer.`;
     }
-    if (await halted(m.id, it.at)) return;
-    if (!say) say = used.length ? `Done (${[...new Set(used)].join(', ')}).` : 'I have nothing to add.';
-    const msg = await logMsg(m, { kind: 'agent', gid: g.id, name: g.name }, say, { reply_to: it.msg.id, depth: (it.msg.depth || 0) + 1, root: it.msg.root, tools: used.length ? [...new Set(used)] : undefined });
-    await S.put('g:' + g.id, Object.assign(await getG(g.id) || g, { used_at: now(), msgs: (g.msgs || 0) + 1 }));
-    await dispatch(m, msg, g.id, false);
+    return `MEETING SO FAR:\n${transcript || '(empty)'}\n\n${it.msg.frm} said to you: "${it.msg.txt}"\nReply now as ${g.name}.\nAnswer ONLY with JSON: {"say": "your message to the meeting", "actions": [{"tool": "name", "args": {}}], "next": "what you will keep working on after this reply, or empty when you are finished"}.\nGive actions (max ${LIM.actions}) when you need tools first; leave actions empty when your reply is final.`;
+  }
+  async function runActions(g, m, it, acts, st) {
+    const results = [];
+    const ctx = { by: g.name, inside: true, meeting: m.id, depth: it.msg ? (it.msg.depth || 0) + 1 : 1, root: it.msg ? it.msg.root : null, tid: it.tid || null };
+    for (const x of acts) {
+      const t = TOOL[x.tool]; const t1 = Date.now();
+      if (!t || t.outside) { results.push({ tool: x.tool, error: 'There is no such tool.' }); continue; }
+      if (t.perm && !canDo(g, t.perm)) { results.push({ tool: x.tool, error: 'The owner has not allowed you to use this tool.' }); continue; }
+      try { const r = await t.run(g, x.args && typeof x.args === 'object' ? x.args : {}, ctx); results.push({ tool: x.tool, result: r }); st.used.push(x.tool); await toolLog(g, x.tool, true, Date.now() - t1); }
+      catch (e) { results.push({ tool: x.tool, error: e.message }); await toolLog(g, x.tool, false, Date.now() - t1, e.message); }
+    }
+    return results;
+  }
+  async function toolLog(g, tool, ok, ms, err) { await S.log(g.aid, null, [{ kind: 'tool', frm: g.name, txt: tool, data: { gid: g.id, ok, ms, err: err ? str(err, 160) : undefined } }]).catch(() => 0); }
+  async function step(m, k, it) {
+    const cur = await S.get(k); if (!cur) return; it = cur; // it may have been removed (stop, hand-over)
+    const g = await getG(it.gid); const task = it.tid ? await getT(it.tid) : null;
+    const drop = async (why) => { await S.del(k); await setNow(it.gid, null); if (why) await logMsg(m, SYS, why).catch(() => 0); };
+    if (!g || g.paused || g.mode !== 'inside' || !m.members.includes(g.id)) return drop();
+    if (m.halt_at && Date.parse(m.halt_at) >= it.at) return drop();
+    if (it.tid && (!task || task.owner !== g.id || !LIVE_ST.includes(task.status) || task.status === 'waiting' || task.status === 'blocked')) return drop();
+    it.runs = (it.runs || 0) + 1;
+    if (it.runs > 4) { // the server was stopped mid-step again and again
+      await drop(`${g.name} was cut off ${it.runs - 1} times before it could finish a step, so it stopped${task ? ` work on "${task.title}" (press Continue on the Work tab to try again)` : ''}. Try a smaller piece of work.`);
+      if (task) await taskSet(task, 'Arena', 'cut off by the server', 'waiting');
+      return;
+    }
+    await S.put(k, it);
+    await setNow(g.id, { doing: task ? `Working on "${task.title}"` : `Answering ${it.msg.frm}`, mid: m.id, tid: it.tid || null });
+    const sys = await systemFor(m, g);
+    if (!it.st) it.st = { loop: 0, user: await firstPrompt(m, g, it, task), say: '', used: [] };
+    const st = it.st; let j;
+    try { j = await askModel(g, sys, st.user, 1500); }
+    catch (e) {
+      it.tries = (it.tries || 0) + 1;
+      if (e.nokey || e.auth || e.limit || it.tries >= 3) {
+        await drop(`${g.name} could not ${task ? `work on "${task.title}"` : 'answer'}: ${str(e.message, 200)}`);
+        if (task) await taskSet(task, 'Arena', 'blocked: ' + str(e.message, 160), 'blocked');
+        return;
+      }
+      it.next_at = Date.now() + 4000 * it.tries; it.runs--; await S.put(k, it); await setNow(g.id, { doing: `Retrying (${str(e.message, 80)})`, mid: m.id, tid: it.tid || null }); return;
+    }
+    if (await halted(m.id, it.at)) return drop();
+    const acts = Array.isArray(j.actions) ? j.actions.filter((x) => x && x.tool).slice(0, LIM.actions) : [];
+    st.say = txt(j.say || j.message || j.reply || '', LIM.msg);
+    if (j.next) st.next = str(j.next, 200);
+    if (j.status) st.status = str(j.status, 20).toLowerCase(); if (j.result) st.result = txt(j.result, 8000);
+    if (acts.length && st.loop < LIM.loops - 1) {
+      await setNow(g.id, { doing: `${task ? `"${B.clip(task.title, 40)}": ` : ''}using ${[...new Set(acts.map((x) => x.tool))].join(', ')}`, mid: m.id, tid: it.tid || null });
+      const results = await runActions(g, m, it, acts, st);
+      if (await halted(m.id, it.at)) return drop();
+      st.user += `\n\nYOUR EARLIER DRAFT: ${B.clip(st.say, 600) || '(none)'}\nTOOL RESULTS:\n${JSON.stringify(results).slice(0, 14000)}\nNow reply (or ask for more tools), in the same JSON.`;
+      st.loop++; it.runs = 0; it.tries = 0;
+      if (!(await S.get(k))) return setNow(g.id, null); // removed while working (stopped or handed over)
+      await S.put(k, it); return;
+    }
+    await finish(m, k, it, g, task);
+  }
+  async function finish(m, k, it, g, task) {
+    const st = it.st; const used = [...new Set(st.used)];
+    await S.del(k);
+    if (task) {
+      let t = await getT(task.id); const say = st.say;
+      if (say && !/^(done|ok|okay|nothing( to add)?|working( on it)?)\.?$/i.test(say.trim())) {
+        const msg = await logMsg(m, { kind: 'agent', gid: g.id, name: g.name }, say, { depth: 1, task: { id: task.id, title: task.title }, tools: used.length ? used : undefined });
+        msg.root = msg.id; await dispatch(m, msg, g.id, false);
+      }
+      t = await getT(task.id);
+      if (t && t.owner === g.id && ['done', 'blocked', 'waiting', 'cancelled'].includes(st.status) && LIVE_ST.includes(t.status)) { await taskUpdate({ kind: 'agent', gid: g.id, name: g.name }, g, { task_id: t.id, status: st.status, result: st.result, note: st.status === 'done' ? '' : say }, { meeting: m.id, depth: 1 }); t = await getT(task.id); }
+      if (t && t.owner === g.id && OPEN_ST.includes(t.status)) {
+        t.rounds = (t.rounds || 0) + 1; t.idle = used.length ? 0 : (t.idle || 0) + 1;
+        if (t.rounds >= LIM.taskRounds || t.idle >= 2) {
+          const why = t.idle >= 2 ? 'made no progress in 2 rounds' : `worked ${t.rounds} rounds`;
+          t.status = 'waiting'; t.history.push({ at: now(), who: 'Arena', what: 'paused', note: `${g.name} ${why}` }); t.updated_at = now(); await S.put('t:' + t.id, t);
+          await logMsg(m, SYS, `${g.name} paused "${t.title}" (${why}). Press Continue on the Work tab, or tell it what to do next.`, { task: { id: t.id, title: t.title } });
+        } else {
+          if (t.status === 'open') { t.status = 'working'; t.history.push({ at: now(), who: g.name, what: 'started' }); }
+          t.updated_at = now(); await S.put('t:' + t.id, t);
+          await enqueue(m.id, { gid: g.id, kind: 'task', tid: t.id, next_at: Date.now() + 1200 });
+        }
+      }
+    } else {
+      let say = st.say;
+      if (!say) say = used.length ? `Done (${used.join(', ')}).` : 'I have nothing to add.';
+      const msg = await logMsg(m, { kind: 'agent', gid: g.id, name: g.name }, say, { reply_to: it.msg.id, depth: (it.msg.depth || 0) + 1, root: it.msg.root, tools: used.length ? used : undefined });
+      await S.put('g:' + g.id, Object.assign(await getG(g.id) || g, { used_at: now(), msgs: (g.msgs || 0) + 1 }));
+      await dispatch(m, msg, g.id, false);
+      const hasOpen = (await tasksOf(m.aid)).some((t) => t.owner === g.id && OPEN_ST.includes(t.status) && t.mid === m.id);
+      if (st.next && !hasOpen) await taskCreate({ kind: 'agent', gid: g.id, name: g.name }, g, m.aid, { title: st.next, detail: `${it.msg.frm} asked in the meeting: "${B.clip(it.msg.txt, 800)}"\nMy reply: "${B.clip(say, 600)}"`, meeting_id: m.id }, { quiet: true });
+    }
+    await setNow(g.id, null);
+  }
+
+  // =====================================================================
+  // TASKS (kv "t:<id>"): agents and the owner give each other work, hand it over and track it.
+  // =====================================================================
+  const OPEN_ST = ['open', 'working']; const LIVE_ST = ['open', 'working', 'waiting', 'blocked']; const TASK_ST = ['open', 'working', 'waiting', 'blocked', 'done', 'cancelled'];
+  const getT = async (tid) => (ID.t.test(String(tid)) ? S.get('t:' + tid) : null);
+  async function tasksOf(aid) { return (await S.list('t:')).map((x) => x[1]).filter((t) => t && t.aid === aid).sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1)); }
+  async function findAgent(aid, v, self) {
+    const s = str(v, 80).replace(/^@/, ''); if (!s) return null;
+    if (self && /^(me|myself|self|you)$/i.test(s)) return self;
+    const list = await agentsOf(aid); const f = (x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, '');
+    const hit = list.find((x) => x.id === s) || list.find((x) => x.name.toLowerCase() === s.toLowerCase()) || list.find((x) => f(x.name) === f(s));
+    if (!hit) throw bad(404, `There is no agent called "${s}". Agents: ${list.map((x) => x.name).join(', ') || 'none yet'}.`);
+    return hit;
+  }
+  async function taskMeeting(aid, gid, mid) {
+    const M = await meetingsOf(aid);
+    return M.find((m) => m.id === mid && m.members.includes(gid)) || M.find((m) => m.members.includes(gid)) || M.find((m) => m.id === mid) || M[0] || null;
+  }
+  async function filesFor(aid, ids) {
+    const out = [];
+    for (const id of (Array.isArray(ids) ? ids : ids ? [ids] : []).slice(0, 10)) { const f = await getF(id); if (!f || f.aid !== aid) throw bad(404, `The file ${str(id, 20)} was not found.`); out.push({ id: f.id, name: f.name, rows: f.rows }); }
+    return out;
+  }
+  const taskView = (t, names) => ({ id: t.id, title: t.title, detail: t.detail || '', status: t.status, owner_id: t.owner, owner: names[t.owner] || '(removed agent)', created_by: t.by.name, created_by_id: t.by.gid || null, meeting_id: t.mid, files: t.files || [], result: t.result || '', rounds: t.rounds || 0, history: (t.history || []).slice(-20), created_at: t.created_at, updated_at: t.updated_at });
+  const namesOf = async (aid) => Object.fromEntries((await agentsOf(aid)).map((g) => [g.id, g.name]));
+  async function taskSet(t, who, note, status) { const x = await getT(t.id); if (!x) return; x.status = status; x.history.push({ at: now(), who, what: status, note: str(note, 300) }); x.updated_at = now(); await S.put('t:' + x.id, x); }
+  async function dropTaskItems(tid) { for (const [k, x] of await S.list('mq:')) if (x && x.tid === tid) await S.del(k); }
+  async function wakeTask(t, o) {
+    const g = await getG(t.owner); if (!g || g.paused) return;
+    t.rounds = 0; t.idle = 0; if (!OPEN_ST.includes(t.status)) t.status = 'open';
+    if (g.mode === 'inside') {
+      const m = await getM(t.mid); if (!m || !m.members.includes(g.id)) { await S.put('t:' + t.id, t); return; }
+      await S.put('t:' + t.id, t); await dropTaskItems(t.id);
+      await enqueue(m.id, { gid: g.id, kind: 'task', tid: t.id });
+      if (!(o && o.noKick)) keepAlive(pump(m.id).catch(() => 0));
+    } else {
+      t.seen = false; await S.put('t:' + t.id, t);
+      keepAlive(webhook(t.aid, 'task.assigned', { task: { id: t.id, title: t.title, detail: t.detail, from: t.by.name }, for: [g.name] }));
+    }
+  }
+  async function taskCreate(by, self, aid, a, o) {
+    o = o || {};
+    const title = str(a.title, 140); if (!title) throw bad(400, 'Give the task a title.');
+    let T = await tasksOf(aid);
+    if (T.length >= LIM.tasks) { for (const x of T.filter((t) => !LIVE_ST.includes(t.status)).slice(-50)) await S.del('t:' + x.id); T = await tasksOf(aid); if (T.length >= LIM.tasks) throw bad(400, `There are ${LIM.tasks} open tasks. Finish or cancel some first.`); }
+    const owner = a.assign_to ? await findAgent(aid, a.assign_to, self) : self;
+    if (!owner) throw bad(400, 'Say who should do it: assign_to = the agent\'s name.');
+    if (owner.aid !== aid) throw bad(400, 'That agent is in another Arena.');
+    const files = await filesFor(aid, a.file_ids);
+    const m = await taskMeeting(aid, owner.id, a.meeting_id || o.meeting);
+    const t = { id: rid('t'), aid, mid: m ? m.id : null, title, detail: txt(a.detail, 4000), status: 'open', owner: owner.id, by: { kind: by.kind, gid: by.gid || null, name: by.name }, files, result: '', rounds: 0, idle: 0, seen: owner.mode === 'inside', history: [{ at: now(), who: by.name, what: owner.id === by.gid ? 'took it on' : `gave it to ${owner.name}`, note: '' }], created_at: now(), updated_at: now() };
+    await S.put('t:' + t.id, t);
+    if (m && !o.quiet) await logMsg(m, { kind: by.kind, gid: by.gid || null, name: by.name }, owner.id === by.gid ? `Started a task: "${title}"` : `Gave ${owner.name} a task: "${title}"${t.detail ? ' - ' + B.clip(t.detail, 300) : ''}`, { task: { id: t.id, title, to: owner.name }, depth: 1 });
+    await act(aid, { kind: 'act', frm: by.name, txt: owner.id === by.gid ? `${by.name} started the task "${title}".` : `${by.name} gave ${owner.name} the task "${title}".` });
+    await wakeTask(t);
+    return t;
+  }
+  async function taskTransfer(by, self, a, o) {
+    const t = await getT(a.task_id); if (!t || (self && t.aid !== self.aid) || (o && o.aid && t.aid !== o.aid)) throw bad(404, 'That task was not found. See task_list.');
+    const names = await namesOf(t.aid);
+    if (by.kind === 'agent' && t.owner !== by.gid && t.by.gid !== by.gid) throw bad(403, `Only ${names[t.owner] || 'the agent holding it'} (who holds this task) or whoever gave it can hand it over.`);
+    if (!LIVE_ST.includes(t.status)) throw bad(400, `This task is ${t.status}. Create a new task instead.`);
+    const to = await findAgent(t.aid, a.to, self); if (!to) throw bad(400, 'Say who gets it: to = the agent\'s name.');
+    if (to.id === t.owner) throw bad(400, `${to.name} already has this task.`);
+    const from = names[t.owner] || 'nobody'; const note = txt(a.note, 2000);
+    await dropTaskItems(t.id);
+    t.files = (t.files || []).concat((await filesFor(t.aid, a.file_ids)).filter((f) => !(t.files || []).some((x) => x.id === f.id)));
+    t.owner = to.id; t.status = 'open'; const m = await taskMeeting(t.aid, to.id, t.mid); t.mid = m ? m.id : t.mid;
+    t.history.push({ at: now(), who: by.name, what: `handed it from ${from} to ${to.name}`, note }); t.updated_at = now(); t.seen = to.mode === 'inside';
+    await S.put('t:' + t.id, t);
+    if (m) await logMsg(m, { kind: by.kind, gid: by.gid || null, name: by.name }, `Handed "${t.title}" ${by.gid === self?.id && from === by.name ? '' : `from ${from} `}to ${to.name}${note ? ': ' + B.clip(note, 400) : ''}`, { task: { id: t.id, title: t.title, to: to.name, from }, depth: 1 });
+    await act(t.aid, { kind: 'act', frm: by.name, txt: `${by.name} handed the task "${t.title}" from ${from} to ${to.name}.` });
+    await wakeTask(t);
+    return { ok: true, task: taskView(t, names) };
+  }
+  async function taskUpdate(by, self, a, ctx) {
+    const t = await getT(a.task_id); if (!t || (self && t.aid !== self.aid) || (ctx && ctx.aid && t.aid !== ctx.aid)) throw bad(404, 'That task was not found. See task_list.');
+    const names = await namesOf(t.aid);
+    const status = a.status ? str(a.status, 20).toLowerCase() : '';
+    if (status && !TASK_ST.includes(status)) throw bad(400, 'status is one of: ' + TASK_ST.join(', ') + '.');
+    if (by.kind === 'agent' && t.owner !== by.gid && !(t.by.gid === by.gid && status === 'cancelled')) throw bad(403, `This task is held by ${names[t.owner] || 'another agent'}. Only they can update it (whoever gave it can cancel it).`);
+    const note = txt(a.note, 2000); const result = a.result != null ? txt(a.result, 8000) : '';
+    const files = await filesFor(t.aid, a.file_ids);
+    const was = t.status;
+    if (status) t.status = status;
+    if (result) t.result = result;
+    if (files.length) t.files = (t.files || []).concat(files.filter((f) => !(t.files || []).some((x) => x.id === f.id)));
+    if (by.gid && by.gid === t.owner) t.seen = true;
+    t.history.push({ at: now(), who: by.name, what: status ? (status === was ? 'note' : status) : 'note', note: note || (result ? B.clip(result, 300) : '') }); t.updated_at = now();
+    await S.put('t:' + t.id, t);
+    const m = await getM(t.mid);
+    if (status && status !== was && m) {
+      const owner = names[t.owner] || '';
+      let line = '';
+      if (status === 'done') line = `Finished "${t.title}"${t.result ? ': ' + B.clip(t.result, 400) : ''}`;
+      else if (status === 'blocked') line = `Blocked on "${t.title}"${note ? ': ' + B.clip(note, 300) : ''}`;
+      else if (status === 'cancelled') line = `Cancelled "${t.title}"${note ? ': ' + B.clip(note, 300) : ''}`;
+      if (line) {
+        const msg = await logMsg(m, { kind: by.kind, gid: by.gid || null, name: by.name }, line, { task: { id: t.id, title: t.title, status }, depth: (ctx && ctx.depth) || 1 });
+        msg.root = msg.id;
+        if (t.by.gid && t.by.gid !== by.gid && ['done', 'blocked'].includes(status)) await dispatch(m, msg, by.gid, false, [t.by.gid]); // tell whoever gave it
+        if (t.by.kind === 'user' && ['done', 'blocked'].includes(status)) keepAlive(notify('Arena: task ' + status, `${owner || by.name}: "${t.title}" is ${status}.`));
+        keepAlive(webhook(t.aid, 'task.updated', { task: { id: t.id, title: t.title, status, by: by.name } }));
+      }
+      if (status === 'done' || status === 'cancelled') await dropTaskItems(t.id);
+      if (OPEN_ST.includes(status) && !OPEN_ST.includes(was) && !(ctx && ctx.tid === t.id)) await wakeTask(t); // continue
+    }
+    return { ok: true, task: taskView(await getT(t.id), names) };
+  }
+  async function taskList(aid, g, a) {
+    const names = await namesOf(aid); const scope = str(a.scope, 10) || 'mine';
+    let T = await tasksOf(aid);
+    if (a.agent) { const x = await findAgent(aid, a.agent, g); T = T.filter((t) => t.owner === x.id); }
+    else if (scope === 'mine' && g) T = T.filter((t) => t.owner === g.id || t.by.gid === g.id);
+    if (scope !== 'all' && !a.include_done) T = T.filter((t) => LIVE_ST.includes(t.status));
+    return { tasks: T.slice(0, 60).map((t) => taskView(t, names)) };
+  }
+
+  // =====================================================================
+  // FILES (kv "f:<id>" + bin "fb:<id>"): agents and the owner send each other CSV files.
+  // =====================================================================
+  const getF = async (fid) => (ID.f.test(String(fid)) ? S.get('f:' + fid) : null);
+  async function filesOf(aid) { return (await S.list('f:')).map((x) => x[1]).filter((f) => f && f.aid === aid).sort((a, b) => (a.at < b.at ? 1 : -1)); }
+  function csvParse(text, maxRows) {
+    const s = String(text || '').replace(/^\uFEFF/, ''); const rows = []; let row = []; let cell = ''; let q = false;
+    const delim = (() => { const first = s.slice(0, s.indexOf('\n') >= 0 ? s.indexOf('\n') : s.length); const c = (ch) => first.split(ch).length; return c(';') > c(',') && c(';') > c('\t') ? ';' : c('\t') > c(',') ? '\t' : ','; })();
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (q) { if (ch === '"') { if (s[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; continue; }
+      if (ch === '"' && cell === '') { q = true; continue; }
+      if (ch === delim) { row.push(cell); cell = ''; continue; }
+      if (ch === '\n' || ch === '\r') { if (ch === '\r' && s[i + 1] === '\n') i++; row.push(cell); cell = ''; if (row.some((x) => x !== '')) rows.push(row); row = []; if (rows.length > maxRows) break; continue; }
+      cell += ch;
+    }
+    if (cell !== '' || row.length) { row.push(cell); if (row.some((x) => x !== '')) rows.push(row); }
+    const head = (rows.shift() || []).map((h, i) => str(h, 60) || 'column_' + (i + 1));
+    return { cols: head, rows };
+  }
+  const csvCell = (v) => { const s = String(v == null ? '' : (typeof v === 'object' ? JSON.stringify(v) : v)); return /[",\n\r]/.test(s) || /^[=+\-@]/.test(s) ? '"' + (/^[=+\-@]/.test(s) ? "'" : '') + s.replace(/"/g, '""') + '"' : s; };
+  const csvOf = (cols, rows) => [cols.map(csvCell).join(',')].concat(rows.map((r) => cols.map((c, i) => csvCell(r[i])).join(','))).join('\n') + '\n';
+  const REC_COLS = ['name', 'title', 'company', 'email', 'linkedin', 'website', 'domain', 'location', 'industry', 'score', 'tier', 'status', 'record_id'];
+  async function fileBuild(aid, a, self) {
+    if (a.file_id) { const f = await getF(a.file_id); if (!f || f.aid !== aid) throw bad(404, 'That file was not found.'); const b = await S.getBin('fb:' + f.id); return { name: f.name, ...csvParse(b ? b.toString('utf8') : '', LIM.fileRows) }; }
+    if (a.from_records && typeof a.from_records === 'object') {
+      const fr = a.from_records; const lim = int(fr.limit, 1, 20000, 500); const rows = []; const stl = ST_GROUPS[fr.status] || ST_GROUPS.pool;
+      for (let off = int(fr.offset, 0, 1e7, 0); rows.length < lim;) { const r = await S.find(aid, { st: stl, q: str(fr.q, 80), tier: '', offset: off, limit: Math.min(500, lim - rows.length) }); for (const x of r.rows) { const c = card(x); rows.push([c.name, c.title, c.company, c.email, c.linkedin, c.website, c.domain, c.location, c.industry, c.score, c.tier, c.st, c.rk]); } if (r.rows.length < 500) break; off += 500; }
+      return { name: 'records', cols: REC_COLS, rows };
+    }
+    if (Array.isArray(a.rows)) {
+      if (a.rows.length > LIM.fileRows) throw bad(413, `A file can have up to ${fmt(LIM.fileRows)} rows.`);
+      if (a.rows.every((r) => Array.isArray(r))) { const cols = Array.isArray(a.columns) && a.columns.length ? a.columns.map((c) => str(c, 60)) : (a.rows[0] || []).map((_, i) => 'column_' + (i + 1)); return { cols, rows: a.rows }; }
+      const cols = []; for (const r of a.rows.slice(0, 2000)) if (r && typeof r === 'object') for (const k of Object.keys(r)) if (!cols.includes(k) && cols.length < 80) cols.push(k);
+      return { cols: cols.map((c) => str(c, 60)), rows: a.rows.filter((r) => r && typeof r === 'object').map((r) => cols.map((c) => r[c])) };
+    }
+    if (typeof a.csv === 'string' && a.csv.trim()) { if (Buffer.byteLength(a.csv) > LIM.fileBytes) throw bad(413, 'That CSV is bigger than 4 MB. Split it.'); return csvParse(a.csv, LIM.fileRows); }
+    throw bad(400, 'Send the data: csv (CSV text), rows (a list of objects), from_records ({status, q, limit}) or file_id (to forward a file).');
+  }
+  const fileView = (f, names, gid) => ({ id: f.id, name: f.name, rows: f.rows, columns: (f.cols || []).slice(0, 30), size: f.size, from: f.by.name, from_id: f.by.gid || null, to: f.all ? 'everyone' : (f.to || []).map((x) => names[x] || '?'), to_ids: f.to || [], note: f.note || '', task_id: f.tid || null, at: f.at, new: gid ? !(f.read_by || []).includes(gid) && f.by.gid !== gid : undefined, download: '/api/arena/agent/files/' + f.id + '/csv' });
+  async function fileSend(by, self, aid, a, ctx) {
+    ctx = ctx || {};
+    const d = await fileBuild(aid, a, self);
+    if (!d.cols.length) throw bad(400, 'The file has no columns.');
+    if (d.rows.length > LIM.fileRows) throw bad(413, `A file can have up to ${fmt(LIM.fileRows)} rows.`);
+    const body = csvOf(d.cols, d.rows); if (Buffer.byteLength(body) > LIM.fileBytes) throw bad(413, 'The file would be bigger than 4 MB. Send fewer rows.');
+    let name = str(a.name, 80).replace(/[^\w .()-]+/g, '-') || d.name || 'data'; if (!/\.csv$/i.test(name)) name += '.csv';
+    const toRaw = Array.isArray(a.to) ? a.to : a.to ? String(a.to).split(/\s*,\s*/) : [];
+    const all = toRaw.some((x) => /^@?(all|everyone|team)$/i.test(String(x)));
+    const to = []; if (!all) for (const x of toRaw.slice(0, 20)) { const g = await findAgent(aid, x, self); if (g && g.id !== by.gid && !to.includes(g.id)) to.push(g.id); }
+    const task = a.task_id ? await getT(a.task_id) : null; if (a.task_id && (!task || task.aid !== aid)) throw bad(404, 'That task was not found.');
+    let F = await filesOf(aid); if (F.length >= LIM.files) for (const x of F.slice(LIM.files - 20)) { await S.del('f:' + x.id); await S.putBin('fb:' + x.id, Buffer.alloc(0)); }
+    const names = await namesOf(aid);
+    const m = (ctx.meeting && await getM(ctx.meeting)) || (a.meeting_id && await getM(a.meeting_id)) || (task && await getM(task.mid)) || await taskMeeting(aid, to[0] || (self && self.id), null);
+    const f = { id: rid('f'), aid, name, by: { kind: by.kind, gid: by.gid || null, name: by.name }, to, all, note: txt(a.note, 1000), rows: d.rows.length, cols: d.cols.slice(0, 80), size: Buffer.byteLength(body), tid: task ? task.id : null, mid: m ? m.id : null, at: now(), read_by: [] };
+    await S.putBin('fb:' + f.id, Buffer.from(body, 'utf8')); await S.put('f:' + f.id, f);
+    if (task) { const t = await getT(task.id); t.files = (t.files || []).concat([{ id: f.id, name, rows: f.rows }]); t.history.push({ at: now(), who: by.name, what: `attached ${name}`, note: '' }); t.updated_at = now(); await S.put('t:' + t.id, t); }
+    const toNames = all ? 'everyone' : to.map((x) => names[x]).join(', ');
+    if (m) {
+      const msg = await logMsg(m, { kind: by.kind, gid: by.gid || null, name: by.name }, `Sent ${name} (${fmt(f.rows)} rows${toNames ? ' to ' + toNames : ''})${f.note ? ': ' + B.clip(f.note, 400) : ''}`, { file: { id: f.id, name, rows: f.rows }, depth: ctx.depth || (by.kind === 'user' ? 0 : 1), root: ctx.root || null });
+      if (!msg.root) msg.root = msg.id;
+      const wake = []; const direct = [];
+      for (const gid of (all ? (await agentsOf(aid)).filter((x) => x.id !== by.gid).map((x) => x.id) : to)) { if (task && task.owner === gid) wake.push(gid); else direct.push(gid); }
+      if (wake.length) { const t = await getT(task.id); if (!(ctx.tid === t.id)) await wakeTask(t); }
+      if (direct.length) await dispatch(m, msg, by.gid || null, by.kind === 'user', direct);
+    }
+    await act(aid, { kind: 'act', frm: by.name, txt: `${by.name} sent the file ${name} (${fmt(f.rows)} rows)${toNames ? ' to ' + toNames : ''}.` });
+    keepAlive(webhook(aid, 'file.sent', { file: { id: f.id, name, rows: f.rows }, from: by.name, to: all ? ['everyone'] : to.map((x) => names[x]) }));
+    return { ok: true, file: fileView(f, names) };
+  }
+  async function fileRows(f) { const b = await S.getBin('fb:' + f.id); return csvParse(b ? b.toString('utf8') : '', LIM.fileRows); }
+  async function fileRead(g, a) {
+    const f = await getF(a.file_id); if (!f || f.aid !== g.aid) throw bad(404, 'That file was not found. See file_list.');
+    const d = await fileRows(f); const q = str(a.q, 80).toLowerCase();
+    const list = q ? d.rows.filter((r) => r.join(' ').toLowerCase().includes(q)) : d.rows;
+    const off = int(a.offset, 0, 1e7, 0); const lim = int(a.limit, 1, 500, 100);
+    if (!(f.read_by || []).includes(g.id)) { f.read_by = (f.read_by || []).concat([g.id]); await S.put('f:' + f.id, f); }
+    return { file_id: f.id, name: f.name, from: f.by.name, note: f.note || '', columns: d.cols, total: list.length, offset: off, rows: list.slice(off, off + lim).map((r) => Object.fromEntries(d.cols.map((c, i) => [c, r[i] == null ? '' : r[i]]))), more: off + lim < list.length };
+  }
+  async function fileImport(by, aid, fid) {
+    const f = await getF(fid); if (!f || f.aid !== aid) throw bad(404, 'That file was not found.');
+    const d = await fileRows(f); const out = { added: 0, merged: 0, skipped: 0 };
+    const objs = d.rows.map((r) => Object.fromEntries(d.cols.map((c, i) => [c === 'record_id' ? '_rk' : c, r[i] == null ? '' : r[i]])));
+    for (let i = 0; i < objs.length; i += LIM.rowsPerChunk) { const r = await importRows(aid, objs.slice(i, i + LIM.rowsPerChunk), f.name); out.added += r.added || 0; out.merged += r.merged || 0; out.skipped += r.skipped || 0; if (r.full) { out.full = true; break; } }
+    const files = (await S.get('files:' + aid)) || []; files.push({ name: f.name, rows: f.rows, added: out.added, at: now(), by: by.name }); await S.put('files:' + aid, files.slice(-20));
+    const { total } = await countsOf(aid);
+    await act(aid, { kind: 'system', frm: by.name, txt: `${by.name} added the file "${f.name}" to the records: ${fmt(f.rows)} rows, ${fmt(out.added)} new after merging duplicates. The pool now has ${fmt(total)} records.` });
+    return Object.assign(out, { rows: f.rows, total });
+  }
+
+  // =====================================================================
+  // PEEK: what every agent is doing right now.
+  // =====================================================================
+  async function teamStatus(aid, who, self) {
+    const G = await agentsOf(aid); const M = await meetingsOf(aid); const T = await tasksOf(aid); const names = Object.fromEntries(G.map((g) => [g.id, g.name]));
+    const q = (await S.list('mq:')).map((x) => x[1]).filter((x) => x && x.gid); const w = (await S.list(`mw:${aid}:`)).map(([k]) => k.split(':')[2]);
+    const tl = await S.logs(aid, { kinds: ['tool'], limit: 400 });
+    const one = who ? await findAgent(aid, who, self) : null;
+    const out = [];
+    for (const g of G) {
+      if (one && g.id !== one.id) continue;
+      const n = await S.get('now:' + g.id); const mine = q.filter((x) => x.gid === g.id);
+      const online = g.mode === 'inside' ? !g.paused : !!(g.seen_at && Date.now() - Date.parse(g.seen_at) < 3 * 60000);
+      const open = T.filter((t) => t.owner === g.id && LIVE_ST.includes(t.status));
+      let doing = n && n.doing ? n.doing : '';
+      if (!doing && mine.length) doing = mine.some((x) => (x.next_at || 0) > Date.now() && x.tries) ? 'Retrying after an error' : 'Waiting for its turn';
+      if (!doing && g.mode === 'outside') { const k = w.filter((x) => x === g.id).length; doing = k ? `${k} message${k === 1 ? '' : 's'} waiting for its reply` : online ? 'Connected, nothing waiting' : g.seen_at ? 'Not connected right now' : 'Never connected'; }
+      if (!doing) doing = g.paused ? 'Paused by the owner' : open.some((t) => t.status === 'blocked') ? 'Blocked' : 'Idle';
+      const row = { id: g.id, name: g.name, role: g.role || '', mode: g.mode, paused: !!g.paused, online, doing, doing_at: n ? n.at : null, busy: !!(n && n.doing) || mine.length > 0, queue: mine.length, waiting_replies: w.filter((x) => x === g.id).length, seen_at: g.seen_at || null, used_at: g.used_at || null,
+        meetings: M.filter((m) => m.members.includes(g.id)).map((m) => m.name), tasks: open.map((t) => ({ id: t.id, title: t.title, status: t.status, from: t.by.name })), done_tasks: T.filter((t) => t.owner === g.id && t.status === 'done').length,
+        last_tools: tl.filter((x) => (x.data || {}).gid === g.id).slice(-6).reverse().map((x) => ({ tool: x.txt, ok: (x.data || {}).ok !== false, at: x.at })) };
+      if (one) {
+        row.task_written_by_owner = g.task || '';
+        row.all_tasks = T.filter((t) => t.owner === g.id || t.by.gid === g.id).slice(0, 15).map((t) => taskView(t, names));
+        const said = (await S.logs(aid, { kinds: ['meet'], limit: 200 })).filter((x) => (x.data || {}).gid === g.id).slice(-6);
+        row.recent_messages = said.map((x) => ({ at: x.at, text: B.clip(x.txt, 500) }));
+        row.files_sent = (await filesOf(aid)).filter((f) => f.by.gid === g.id).slice(0, 8).map((f) => ({ id: f.id, name: f.name, rows: f.rows, at: f.at }));
+      }
+      out.push(row);
+    }
+    return { agents: out, at: now() };
+  }
+  async function recoverTasks(aid) { // open work whose queue item was lost (server stopped): queue it again
+    const T = (await S.list('t:')).map((x) => x[1]).filter((t) => t && (!aid || t.aid === aid) && OPEN_ST.includes(t.status));
+    if (!T.length) return 0;
+    const q = (await S.list('mq:')).map((x) => x[1]).filter(Boolean); let n = 0;
+    for (const t of T) {
+      if (q.some((x) => x.tid === t.id) || Date.now() - Date.parse(t.updated_at) < 90000) continue;
+      const g = await getG(t.owner); const m = await getM(t.mid);
+      if (!g || g.paused || g.mode !== 'inside' || !m || !m.members.includes(g.id) || (m.halt_at && Date.parse(m.halt_at) >= Date.parse(t.updated_at))) continue;
+      await enqueue(m.id, { gid: g.id, kind: 'task', tid: t.id }); n++;
+    }
+    return n;
   }
 
   // outside agents: read and say
@@ -606,17 +987,27 @@ Give actions (max ${LIM.actions}) when you need tools first; leave actions empty
     const ms = (await memberMeetings(g)).filter((m) => !a.meeting_id || m.id === a.meeting_id);
     const mids = new Set(ms.map((m) => m.id)); const names = Object.fromEntries(ms.map((m) => [m.id, m.name]));
     const after = int(a.after, 0, 1e15, 0); const wait = int(a.wait, 0, 25, 0); const t0 = Date.now();
-    let msgs = []; let pend = [];
+    let msgs = []; let pend = []; let T = []; let newT = [];
     for (;;) {
       const raw = await S.logs(g.aid, { after, kinds: ['meet'], limit: after ? 200 : 30 });
       msgs = raw.filter((x) => mids.has(x.cid));
       pend = (await S.list(`mw:${g.aid}:${g.id}:`)).map((x) => x[1]).filter((x) => x && mids.has(x.mid));
-      if (!wait || msgs.some((x) => (x.data || {}).gid !== g.id) || pend.length || Date.now() - t0 > wait * 1000) break;
-      await new Promise((r) => setTimeout(r, 1500));
+      T = (await tasksOf(g.aid)).filter((t) => t.owner === g.id && LIVE_ST.includes(t.status));
+      newT = T.filter((t) => !t.seen && OPEN_ST.includes(t.status));
+      if (!wait || msgs.some((x) => (x.data || {}).gid !== g.id) || pend.length || newT.length || Date.now() - t0 > wait * 1000) break;
+      await sleep(1500);
     }
+    for (const t of newT) { const x = await getT(t.id); if (x) { x.seen = true; await S.put('t:' + x.id, x); } } // delivered once in "pending"; it stays in "tasks"
     await touch(g);
+    const an = await namesOf(g.aid);
+    const newF = (await filesOf(g.aid)).filter((f) => (f.all || (f.to || []).includes(g.id)) && f.by.gid !== g.id && !(f.read_by || []).includes(g.id)).slice(0, 10);
     const cursor = msgs.length ? msgs[msgs.length - 1].id : after;
-    return { cursor, meetings: ms.map((m) => ({ id: m.id, name: m.name })), messages: msgs.map((x) => Object.assign(view(x), { meeting: names[x.cid], mine: (x.data || {}).gid === g.id })), pending: pend.sort((x, y) => x.at - y.at).map((x) => ({ msg_id: x.msg.id, meeting_id: x.mid, meeting: names[x.mid], from: x.msg.frm, text: x.msg.txt, asked_at: new Date(x.at).toISOString() })), tip: pend.length ? 'Answer each pending item with meeting_say and reply_to = its msg_id.' : 'Nothing waiting for you. Call again with after = cursor (and wait = 20 to long-poll).' };
+    const pending = pend.sort((x, y) => x.at - y.at).map((x) => ({ kind: 'message', msg_id: x.msg.id, meeting_id: x.mid, meeting: names[x.mid], from: x.msg.frm, text: x.msg.txt, asked_at: new Date(x.at).toISOString() }))
+      .concat(newT.map((t) => ({ kind: 'task', task_id: t.id, title: t.title, detail: t.detail || '', from: t.by.name, files: t.files || [], meeting_id: t.mid, asked_at: t.updated_at, history: (t.history || []).slice(-3) })));
+    const tip = [pend.length ? 'Answer each pending message with meeting_say and reply_to = its msg_id.' : '', newT.length ? 'New task(s) for you: do them, with task_update (status working, then done + result); task_transfer hands one to another agent.' : '', newF.length ? 'Files were sent to you: read them with file_read.' : '', 'Then call meeting_read again (wait=25) and keep looping: the owner and the other agents may need you at any time.'].filter(Boolean).join(' ');
+    return { cursor, meetings: ms.map((m) => ({ id: m.id, name: m.name })), messages: msgs.map((x) => Object.assign(view(x), { meeting: names[x.cid], mine: (x.data || {}).gid === g.id })), pending,
+      tasks: T.map((t) => ({ id: t.id, title: t.title, status: t.status, from: t.by.name, files: t.files || [], updated_at: t.updated_at })),
+      new_files: newF.map((f) => fileView(f, an, g.id)), tip };
   }
   async function agentSays(g, a) {
     const ms = await memberMeetings(g); if (!ms.length) throw bad(403, 'You are not in any meeting yet. Ask the owner to add you to one.');
@@ -633,7 +1024,7 @@ Give actions (max ${LIM.actions}) when you need tools first; leave actions empty
     if (w) await S.del(w.k); else for (const [k, x] of await S.list(`mw:${g.aid}:${g.id}:${m.id}:`)) if (x) await S.del(k);
     const to = await dispatch(m, msg, g.id, false);
     await touch(g, true);
-    if (to.length) keepAlive(pump(m.id, 45000).catch(() => 0));
+    if (to.length) keepAlive(pump(m.id).catch(() => 0));
     return { ok: true, msg_id: msg.id, meeting_id: m.id, asked: to };
   }
   async function touch(g, said) { const cur = await getG(g.id); if (!cur) return; const t = Date.now(); if (!said && cur.seen_at && t - Date.parse(cur.seen_at) < 30000) return; cur.seen_at = now(); if (said) { cur.used_at = now(); cur.msgs = (cur.msgs || 0) + 1; } await S.put('g:' + g.id, cur); }
@@ -682,7 +1073,7 @@ Give actions (max ${LIM.actions}) when you need tools first; leave actions empty
   app.get('/api/arena/state', wrap(async (req, res) => {
     const u = await gate(req, res); if (!u) return;
     const A = await arenas(); const st = await settings(); const G = await agentsOf(); const M = await meetingsOf();
-    res.json({ ok: true, storage: S.kind, version: 69, me: { id: u.id, name: u.name, admin: u.kind === 'admin' },
+    res.json({ ok: true, storage: S.kind, version: 70, tick_url: u.kind === 'admin' ? `${String(req.headers['x-forwarded-proto'] || 'https').split(',')[0]}://${String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0]}/api/arena/tick?key=${tickKey()}` : undefined, me: { id: u.id, name: u.name, admin: u.kind === 'admin' },
       providers: Object.fromEntries(Object.entries(PROVIDERS).map(([k, p]) => [k, { name: p.name, model: (st.providers[k] || {}).model || p.model, models: p.models, saved: !!(st.providers[k] && st.providers[k].enc), last4: u.kind === 'admin' ? (st.providers[k] || {}).last4 || '' : '' }])),
       arenas: A.map((a) => ({ id: a.id, name: a.name, about: a.about || '', agents: G.filter((g) => g.aid === a.id).length, meetings: M.filter((m) => m.aid === a.id).length })),
       tools: TOOLS.map((t) => ({ name: t.name, desc: t.desc, method: t.method, path: '/api/arena/agent' + t.path, outside_only: !!t.outside })) });
@@ -760,6 +1151,8 @@ Give actions (max ${LIM.actions}) when you need tools first; leave actions empty
     for (const [k] of await S.list(`mw:${g.aid}:${g.id}:`)) await S.del(k);
     for (const m of await meetingsOf(g.aid)) if (m.members.includes(g.id)) { m.members = m.members.filter((x) => x !== g.id); await S.put('m:' + m.id, m); }
     for (const [k, x] of await S.list('mq:')) if (x && x.gid === g.id) await S.del(k);
+    for (const t of await tasksOf(g.aid)) if (t.owner === g.id && LIVE_ST.includes(t.status)) await taskSet(t, 'Arena', `${g.name} was removed: hand this task to another agent`, 'waiting');
+    await S.del('now:' + g.id);
     await S.del('g:' + g.id);
   }
   app.post('/api/arena/a/:aid/agents', wrap(async (req, res) => {
@@ -844,13 +1237,15 @@ Give actions (max ${LIM.actions}) when you need tools first; leave actions empty
     const q = (await S.list('mq:' + m.id + ':')).map((x) => x[1]).filter(Boolean);
     const w = (await S.list(`mw:${m.aid}:`)).filter(([, x]) => x && x.mid === m.id);
     const waitGids = [...new Set(w.map(([k]) => k.split(':')[2]))];
-    return { messages: msgs.filter((x) => x.kind === 'meet').map(view), thinking: [...new Set(q.map((x) => x.gid))], waiting: waitGids, waiting_count: w.length, cursor: msgs.length ? msgs[msgs.length - 1].id : after };
+    const nowOf = {}; for (const gid of m.members) { const n = await S.get('now:' + gid); if (n && n.doing) nowOf[gid] = { doing: n.doing, at: n.at }; }
+    const open = (await tasksOf(m.aid)).filter((t) => LIVE_ST.includes(t.status) && m.members.includes(t.owner));
+    return { messages: msgs.filter((x) => x.kind === 'meet').map(view), thinking: [...new Set(q.map((x) => x.gid))], waiting: waitGids, waiting_count: w.length, now: nowOf, open_tasks: open.length, working_tasks: open.filter((t) => OPEN_ST.includes(t.status)).length, cursor: msgs.length ? msgs[msgs.length - 1].id : after };
   }
   app.get('/api/arena/meetings/:mid/live', wrap(async (req, res) => {
     const u = await gate(req, res); if (!u) return;
     const m = await getM(req.params.mid); if (!m) return res.status(404).json({ error: 'That meeting was not found.' });
     const out = await live(m, int(req.query.after, 0, 1e15, 0));
-    if (out.thinking.length) keepAlive(pump(m.id, 45000).catch(() => 0)); // moves the queue on if nothing else is (lease-guarded)
+    keepAlive(kickArena(m.aid).catch(() => 0)); // moves the queues on if nothing else is (leases per agent; cheap when empty)
     res.json(Object.assign({ ok: true }, out));
   }));
   app.post('/api/arena/meetings/:mid/messages', wrap(async (req, res) => {
@@ -867,7 +1262,7 @@ Give actions (max ${LIM.actions}) when you need tools first; leave actions empty
     if (!G.length) note = 'There are no agents in this meeting yet. Add agents in the Agents tab (you write each one\'s task).';
     else if (!to.length) note = 'Every agent in this meeting is paused.';
     res.json({ ok: true, msg_id: msg.id, asked: to, note });
-    if (to.length) keepAlive(pump(m.id, 45000).catch(() => 0));
+    if (to.length) keepAlive(pump(m.id).catch(() => 0));
   }));
   app.post('/api/arena/meetings/:mid/stop', wrap(async (req, res) => {
     const u = await gate(req, res); if (!u) return;
@@ -875,6 +1270,8 @@ Give actions (max ${LIM.actions}) when you need tools first; leave actions empty
     m.halt_at = now(); await S.put('m:' + m.id, m);
     let n = 0; for (const [k] of await S.list('mq:' + m.id + ':')) { await S.del(k); n++; }
     for (const [k, x] of await S.list(`mw:${m.aid}:`)) if (x && x.mid === m.id) { await S.del(k); n++; }
+    for (const t of await tasksOf(m.aid)) if (t.mid === m.id && OPEN_ST.includes(t.status)) { await dropTaskItems(t.id); await taskSet(t, u.name, 'stopped by the owner', 'waiting'); n++; }
+    for (const gid of m.members) await setNow(gid, null);
     await logMsg(m, { kind: 'system', name: 'Arena' }, `${u.name} stopped the agents. Nothing more runs until the next message.`);
     res.json({ ok: true, stopped: n });
   }));
@@ -1080,8 +1477,12 @@ Give actions (max ${LIM.actions}) when you need tools first; leave actions empty
   const cors = (res) => { res.setHeader('Access-Control-Allow-Origin', '*'); res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS, DELETE'); res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Arena-Key, Mcp-Session-Id, Mcp-Protocol-Version, Accept'); res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id'); res.setHeader('Cache-Control', 'no-store'); };
   async function runTool(g, t, args) {
     if (t.perm && !canDo(g, t.perm)) throw bad(403, 'The owner has not allowed this agent to use ' + t.name + '.');
-    const out = await t.run(g, args || {}, { by: g.name });
-    if (!t.ro && !['meeting_say', 'report_post', 'leads_submit', 'icp_set', 'icp_check'].includes(t.name)) await act(g.aid, { kind: 'act', frm: g.name, txt: `${g.name} used ${t.name}.` });
+    const t1 = Date.now(); let out;
+    try { out = await t.run(g, args || {}, { by: g.name }); }
+    catch (e) { if (t.name !== 'meeting_read') await toolLog(g, t.name, false, Date.now() - t1, e.message); throw e; }
+    finally { keepAlive(kickArena(g.aid).catch(() => 0)); }
+    if (!['meeting_read', 'whoami'].includes(t.name)) await toolLog(g, t.name, true, Date.now() - t1);
+    if (!t.ro && !['meeting_say', 'report_post', 'leads_submit', 'icp_set', 'icp_check', 'status_set', 'task_create', 'task_transfer', 'task_update', 'file_send', 'file_import'].includes(t.name)) await act(g.aid, { kind: 'act', frm: g.name, txt: `${g.name} used ${t.name}.` });
     if (t.name !== 'meeting_read') await touch(g);
     return out;
   }
@@ -1106,7 +1507,7 @@ Give actions (max ${LIM.actions}) when you need tools first; leave actions empty
       else op.requestBody = { required: true, content: { 'application/json': { schema: { type: 'object', properties: t.input, required: t.required || [] } } } };
       paths['/api/arena/agent' + t.path] = Object.assign(paths['/api/arena/agent' + t.path] || {}, { [t.method.toLowerCase()]: op });
     }
-    return { openapi: '3.1.0', info: { title: 'First Digitals Arena - agent API', version: '69', description: 'Each agent has its own key (fda_...). Send it as Authorization: Bearer <key>. Start with whoami, then poll meeting_read and answer "pending" items with meeting_say.' }, servers: [{ url: proto + '://' + host }], components: { securitySchemes: { agentKey: { type: 'http', scheme: 'bearer' } }, schemas: {} }, security: [{ agentKey: [] }], paths };
+    return { openapi: '3.1.0', info: { title: 'First Digitals Arena - agent API', version: '70', description: 'Each agent has its own key (fda_...). Send it as Authorization: Bearer <key>. Start with whoami, then poll meeting_read and answer "pending" items with meeting_say.' }, servers: [{ url: proto + '://' + host }], components: { securitySchemes: { agentKey: { type: 'http', scheme: 'bearer' } }, schemas: {} }, security: [{ agentKey: [] }], paths };
   }
   app.get('/api/arena/openapi.json', (req, res) => { cors(res); res.json(openapi(req)); });
 
@@ -1145,18 +1546,108 @@ Give actions (max ${LIM.actions}) when you need tools first; leave actions empty
   app.post(['/api/arena/mcp', '/api/arena/mcp/:key'], mcpPost);
   app.all(['/api/arena/mcp', '/api/arena/mcp/:key'], (req, res) => { cors(res); if (req.method === 'DELETE') return res.status(200).json({ ok: true }); res.setHeader('Allow', 'POST, OPTIONS'); res.status(405).json({ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'This MCP server answers POST requests (Streamable HTTP, JSON). No event stream.' } }); });
 
+  // ---------------- routes: work (tasks, files, what every agent is doing) ----------------
+  const userBy = (u) => ({ kind: 'user', gid: null, name: u.name });
+  const own = (fn) => wrap(async (req, res) => { try { await fn(req, res); } catch (e) { if (res.headersSent) return; if (e.status) return res.status(e.status).json({ error: e.message }); throw e; } });
+  app.get('/api/arena/a/:aid/work', own(async (req, res) => {
+    const u = await gate(req, res); if (!u) return;
+    const a = await getA(req.params.aid); if (!a) return res.status(404).json({ error: 'That Arena was not found.' });
+    keepAlive(kickArena(a.id).catch(() => 0));
+    const names = await namesOf(a.id);
+    res.json({ ok: true, tasks: (await tasksOf(a.id)).slice(0, 200).map((t) => taskView(t, names)), files: (await filesOf(a.id)).slice(0, 100).map((f) => Object.assign(fileView(f, names), { download: '/api/arena/files/' + f.id + '/csv' })), team: (await teamStatus(a.id)).agents });
+  }));
+  app.post('/api/arena/a/:aid/tasks', own(async (req, res) => {
+    const u = await gate(req, res); if (!u) return;
+    const a = await getA(req.params.aid); if (!a) return res.status(404).json({ error: 'That Arena was not found.' });
+    const b = req.body || {}; if (!str(b.assign_to, 80)) return res.status(400).json({ error: 'Pick the agent who should do it.' });
+    const t = await taskCreate(userBy(u), null, a.id, b, {});
+    res.json({ ok: true, task: taskView(t, await namesOf(a.id)) });
+  }));
+  app.post('/api/arena/tasks/:tid/transfer', own(async (req, res) => {
+    const u = await gate(req, res); if (!u) return;
+    const b = req.body || {}; res.json(await taskTransfer(userBy(u), null, { task_id: req.params.tid, to: b.to, note: b.note, file_ids: b.file_ids }));
+  }));
+  app.put('/api/arena/tasks/:tid', own(async (req, res) => {
+    const u = await gate(req, res); if (!u) return;
+    const b = req.body || {}; res.json(await taskUpdate(userBy(u), null, { task_id: req.params.tid, status: b.status, note: b.note, result: b.result }, {}));
+  }));
+  app.delete('/api/arena/tasks/:tid', own(async (req, res) => {
+    const u = await gate(req, res); if (!u) return;
+    const t = await getT(req.params.tid); if (!t) return res.status(404).json({ error: 'That task was not found.' });
+    await dropTaskItems(t.id); await S.del('t:' + t.id);
+    await act(t.aid, { kind: 'act', frm: u.name, txt: `${u.name} deleted the task "${t.title}".` });
+    res.json({ ok: true });
+  }));
+  app.post('/api/arena/a/:aid/files', own(async (req, res) => {
+    const u = await gate(req, res); if (!u) return;
+    const a = await getA(req.params.aid); if (!a) return res.status(404).json({ error: 'That Arena was not found.' });
+    const b = req.body || {};
+    res.json(await fileSend(userBy(u), null, a.id, { name: b.name, csv: b.csv, rows: b.rows, columns: b.columns, to: b.to, note: b.note, task_id: b.task_id, meeting_id: b.meeting_id }, {}));
+  }));
+  const sendCsv = async (res, f) => {
+    const b = await S.getBin('fb:' + f.id);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8'); res.setHeader('Content-Disposition', `attachment; filename="${f.name.replace(/[^\w .()-]/g, '-')}"`); res.setHeader('Cache-Control', 'no-store');
+    res.send(b || Buffer.alloc(0));
+  };
+  app.get('/api/arena/files/:fid/csv', own(async (req, res) => {
+    const u = await gate(req, res); if (!u) return;
+    const f = await getF(req.params.fid); if (!f) return res.status(404).json({ error: 'That file was not found.' });
+    await sendCsv(res, f);
+  }));
+  app.get('/api/arena/files/:fid', own(async (req, res) => {
+    const u = await gate(req, res); if (!u) return;
+    const f = await getF(req.params.fid); if (!f) return res.status(404).json({ error: 'That file was not found.' });
+    const d = await fileRows(f); const off = int(req.query.offset, 0, 1e7, 0);
+    res.json({ ok: true, file: fileView(f, await namesOf(f.aid)), columns: d.cols, total: d.rows.length, rows: d.rows.slice(off, off + 50) });
+  }));
+  app.post('/api/arena/files/:fid/import', own(async (req, res) => {
+    const u = await gate(req, res); if (!u) return;
+    const f = await getF(req.params.fid); if (!f) return res.status(404).json({ error: 'That file was not found.' });
+    res.json(Object.assign({ ok: true }, await fileImport(userBy(u), f.aid, f.id)));
+  }));
+  app.post('/api/arena/files/:fid/send', own(async (req, res) => {
+    const u = await gate(req, res); if (!u) return;
+    const f = await getF(req.params.fid); if (!f) return res.status(404).json({ error: 'That file was not found.' });
+    const b = req.body || {}; if (!b.to || (Array.isArray(b.to) && !b.to.length)) return res.status(400).json({ error: 'Pick who gets it.' });
+    res.json(await fileSend(userBy(u), null, f.aid, { file_id: f.id, name: f.name, to: b.to, note: b.note, task_id: b.task_id }, {}));
+  }));
+  app.delete('/api/arena/files/:fid', own(async (req, res) => {
+    const u = await gate(req, res); if (!u) return;
+    const f = await getF(req.params.fid); if (!f) return res.status(404).json({ error: 'That file was not found.' });
+    await S.del('f:' + f.id); await S.putBin('fb:' + f.id, Buffer.alloc(0));
+    res.json({ ok: true });
+  }));
+  app.get('/api/arena/agent/files/:fid/csv', wrap(async (req, res) => {
+    cors(res);
+    const g = await keyGate(req, res); if (!g) return;
+    const f = await getF(req.params.fid); if (!f || f.aid !== g.aid) return res.status(404).json({ error: 'That file was not found.' });
+    if (!(f.read_by || []).includes(g.id)) { f.read_by = (f.read_by || []).concat([g.id]); await S.put('f:' + f.id, f); }
+    await sendCsv(res, f);
+  }));
+  // a link for cron-job.org (every minute) so agents keep working while nobody has the Arena open
+  const tickKey = () => sha(SECRET + ':arena-tick').slice(0, 32);
+  app.all('/api/arena/tick', wrap(async (req, res) => {
+    const cron = (process.env.CRON_SECRET || '').trim();
+    const ok = safeEq(String(req.query.key || ''), tickKey()) || (cron && String(req.headers.authorization || '') === `Bearer ${cron}`);
+    if (!ok) return res.status(401).json({ error: 'Wrong key.' });
+    await ensure(); const n = await recoverTasks(); const q = (await S.list('mq:')).length;
+    res.json({ ok: true, queued: q, recovered: n });
+    keepAlive(kickAll().catch(() => 0));
+  }));
+
   // ---------------- keeping meetings moving ----------------
   let lastKick = 0;
   async function kickAll() {
+    await recoverTasks().catch(() => 0);
     const mids = [...new Set((await S.list('mq:')).map(([k]) => k.split(':')[1]))];
-    for (const mid of mids.slice(0, 3)) await pump(mid, 20000).catch(() => 0);
+    await Promise.all(mids.slice(0, 8).map((mid) => pump(mid).catch(() => 0)));
   }
   app.locals.fdArenaKick = (req) => {
     if (Date.now() - lastKick < 60000) return; if (req && /^\/api\/arena\//.test(req.path)) return;
     lastKick = Date.now(); keepAlive(kickAll().catch(() => 0));
   };
 
-  const api = { S, TOOLS, pump, importRows, arenas, agentsOf, meetingsOf, getA, getG, getM, kickAll, ensure };
+  const api = { S, TOOLS, pump, kickArena, recoverTasks, teamStatus, tasksOf, filesOf, csvParse, importRows, arenas, agentsOf, meetingsOf, getA, getG, getM, kickAll, ensure };
   app.locals.fdArena = api;
   return api;
 };

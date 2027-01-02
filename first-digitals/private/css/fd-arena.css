@@ -481,3 +481,49 @@ label.l{display:block;font-size:12.5px;font-weight:700;color:var(--mut);margin:0
   .gintro{flex-direction:column;align-items:stretch}
   .gintro .b{display:none}
 }
+/* ---- T70: Work tab (team peek, tasks, files) + live status ---- */
+.work{align-items:start}
+.team{display:flex;flex-direction:column;gap:8px}
+.tm{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.03);border:1px solid var(--line);cursor:pointer;min-width:0;transition:border-color .2s var(--ease)}
+.tm:hover{border-color:var(--line2)}
+.tm__now{font-size:13px;margin:3px 0 2px;color:var(--tx);word-wrap:break-word}
+.tm__now.on{color:#ffd0c8}
+.tm__now.on::before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--red2);margin-right:6px;vertical-align:1px;animation:fdpulse 1.2s ease-in-out infinite}
+@keyframes fdpulse{50%{opacity:.35}}
+.used .bad{color:#ffb0a8;border-color:rgba(255,90,78,.35)}
+.seg3,.work .seg{display:flex;gap:4px;padding:3px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid var(--line);width:max-content;max-width:100%;overflow-x:auto;margin-bottom:12px}
+.work .seg button{min-height:34px;padding:0 12px;border:0;border-radius:9px;background:none;color:var(--mut);font-weight:700;font-size:13px;cursor:pointer;white-space:nowrap}
+.work .seg button.on{background:rgba(255,255,255,.1);color:#fff}
+.tks{display:flex;flex-direction:column;gap:10px}
+.tk{padding:12px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.03);min-width:0}
+.tk--working,.tk--open{border-color:rgba(255,90,78,.35)}
+.tk--done,.tk--cancelled{opacity:.82}
+.tk__h{display:flex;gap:10px;align-items:flex-start}
+.tk__t{display:block;font-size:14.5px;word-wrap:break-word}
+.tk__d{margin-top:8px;font-size:13px;color:#e7dbd8;white-space:pre-wrap;word-wrap:break-word;max-height:6em;overflow:auto}
+.tk__r{margin-top:8px;font-size:13px;padding:8px 10px;border-radius:10px;background:rgba(80,200,120,.07);border:1px solid rgba(80,200,120,.25);white-space:pre-wrap;word-wrap:break-word}
+.tk__r b{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin-bottom:2px}
+.tk__hist{margin-top:8px;font-size:12.5px}
+.tk__hist summary{cursor:pointer;color:var(--mut);font-weight:650}
+.tk__hist ol{margin:6px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:3px;word-wrap:break-word}
+.tk__act{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.fchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.fchip,.tchip{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-width:0;padding:5px 10px;border-radius:10px;border:1px solid var(--line2);background:rgba(0,0,0,.25);font-size:12.5px;font-weight:650;text-decoration:none;color:var(--tx);margin:4px 6px 2px 0}
+.fchip em,.tchip em{font-style:normal;color:var(--mut);font-weight:600;white-space:nowrap}
+.fchip .i,.tchip .i{width:14px;height:14px;flex:none;color:var(--teal,#5ad1c3)}
+.tchip .i{color:var(--warn,#f5b94a)}
+.fchip:hover,.tchip:hover{border-color:var(--red2)}
+.fl{align-items:flex-start}
+.fl__act{display:flex;gap:4px;flex:none}
+.gcard__now,.mem__now{color:#ffd0c8;display:block}
+.gcard__now[hidden]{display:none}
+.gcard__now::before{content:'● ';color:var(--red2)}
+.sysmsg a{color:var(--tx);font-weight:700}
+@media (max-width:980px){.work{grid-template-columns:1fr}}
+@media (max-width:640px){
+  .fl{flex-wrap:wrap}
+  .fl__act{width:100%;justify-content:flex-end}
+  .tk__act .b{flex:1 1 auto;justify-content:center}
+  .tk__act .b--ic{flex:none;margin-left:auto}
+  .tk__h .chip{flex:none}
+}
