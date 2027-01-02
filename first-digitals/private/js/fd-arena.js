@@ -32,7 +32,7 @@
     doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/>', users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>', tool: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>'
   };
-  Object.assign(P, {
+  Object.assign(P, { clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     work: '<rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/>',
     file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h2M8 17h2M13 13h3M13 17h3"/>',
     task: '<path d="M9 11l2 2 4-4"/><rect x="3" y="3" width="18" height="18" rx="3"/>',
@@ -412,14 +412,25 @@
   function taskHtml(t) {
     var live = ['open', 'working', 'waiting', 'blocked'].indexOf(t.status) >= 0; var g = G(t.owner_id);
     return '<article class="tk tk--' + t.status + '" data-task="' + t.id + '"><div class="tk__h">' + (g ? av(g, 'sm') : '') + '<div class="grow" style="min-width:0"><b class="tk__t">' + esc(t.title) + '</b><div class="tiny mut">' + esc(t.owner) + ' holds it · from ' + esc(t.created_by) + ' · ' + ago(t.updated_at) + (t.rounds ? ' · round ' + t.rounds : '') + '</div></div>' + stChip(t.status) + '</div>' +
-      (t.detail ? '<div class="tk__d">' + esc(t.detail) + '</div>' : '') +
+      (t.detail ? '<div class="tk__d">' + esc(t.detail) + '</div>' : '') + longHtml(t) +
       (t.files.length ? '<div class="fchips">' + t.files.map(fileChip).join('') + '</div>' : '') +
       (t.result ? '<div class="tk__r"><b>Result</b>' + richText(t.result) + '</div>' : '') +
       '<details class="tk__hist"><summary>History (' + t.history.length + ')</summary><ol>' + t.history.map(function (h) { return '<li><span class="mut">' + clock(h.at) + '</span> <b>' + esc(h.who) + '</b> ' + esc(h.what) + (h.note ? ': ' + esc(h.note) : '') + '</li>'; }).join('') + '</ol></details>' +
       '<div class="tk__act">' + (live ? '<button class="b b--sm" data-t-hand="' + t.id + '">' + ic('hand') + 'Hand over</button>' : '') +
+      (t.long && (t.status === 'open' || t.status === 'working') ? '<button class="b b--sm" data-t-stop="' + t.id + '">' + ic('pause') + 'Stop</button>' : '') +
       (t.status === 'waiting' || t.status === 'blocked' ? '<button class="b b--sm b--p" data-t-go="' + t.id + '">' + ic('play') + 'Continue</button>' : '') +
       (live ? '<button class="b b--sm b--g" data-t-done="' + t.id + '">' + ic('check') + 'Mark done</button><button class="b b--sm b--g" data-t-cancel="' + t.id + '">' + ic('x') + 'Cancel</button>' : '') +
       '<button class="b b--sm b--g b--ic" data-t-del="' + t.id + '" title="Delete task" aria-label="Delete task">' + ic('trash') + '</button></div></article>';
+  }
+  function hrs(h) { return h < 1 ? Math.round(h * 60) + ' min' : (h === Math.round(h) ? h : h.toFixed(2).replace(/0+$/, '')) + ' h'; }
+  function longHtml(t) {
+    var L = t.long; if (!L) return '';
+    var used = Math.max(0, Math.min(L.hours * 60, Math.round((Date.now() - Date.parse(L.started_at)) / 60000)));
+    var pr = (t.progress && t.progress.count) || 0;
+    var pct = L.goal ? Math.min(100, Math.round(pr / L.goal * 100)) : Math.min(100, Math.round(used / (L.hours * 60) * 100));
+    return '<div class="tk__long"><div class="row" style="gap:6px"><span class="chip c-run">' + ic('clock') + 'Long job</span><b class="tk__prog">' + fmt(pr) + (L.goal ? ' / ' + fmt(L.goal) : '') + ' ' + esc(L.unit || 'done') + '</b></div>' +
+      '<div class="tk__bar" role="progressbar" aria-valuenow="' + pct + '" aria-valuemin="0" aria-valuemax="100"><i style="width:' + pct + '%"></i></div>' +
+      '<div class="tiny mut">' + used + ' of ' + hrs(L.hours) + (L.hours >= 1 ? ' (' + Math.round(L.hours * 60) + ' min)' : '') + ' used · ' + fmt(t.calls || 0) + ' / ' + fmt(L.max_calls) + ' AI calls' + (t.progress && t.progress.note ? ' · ' + esc(t.progress.note) : '') + '</div></div>';
   }
   function fileRow(f) {
     return '<div class="li-row fl"><span class="agent__ic">' + ic('file') + '</span><div class="grow" style="min-width:0"><b class="ell" style="display:block">' + esc(f.name) + '</b><div class="tiny mut">' + fmt(f.rows) + ' rows · ' + esc(f.from) + (f.to && (f.to === 'everyone' || f.to.length) ? ' → ' + esc(f.to === 'everyone' ? 'everyone' : f.to.join(', ')) : '') + ' · ' + ago(f.at) + '</div>' + (f.note ? '<div class="tiny ell">' + esc(f.note) + '</div>' : '') + '</div>' +
@@ -461,11 +472,20 @@
       '<label class="l" for="tkT">What to do</label><input class="in" id="tkT" maxlength="140" placeholder="e.g. Check the websites of the 20 best coaches" />' +
       '<label class="l" for="tkD" style="margin-top:12px">Details (optional)</label><textarea class="in ta" id="tkD" rows="3" placeholder="What exactly, and what to give back"></textarea>' +
       '<label class="l" for="tkA" style="margin-top:12px">Who does it</label><select class="in" id="tkA">' + agentOpts('', 'Pick an agent') + '</select>' +
+      '<label class="check tk__lopt" style="margin-top:12px"><input type="checkbox" id="tkL" /><span class="grow"><b>Long job</b><span class="tiny mut" style="display:block">Keeps going for hours, even with the Arena closed (e.g. finding lots of leads). Best with an agent that runs inside the Arena.</span></span></label>' +
+      '<div id="tkLx" class="tk__lx" hidden><div class="g2 grid"><div><label class="l" for="tkH">Run for up to</label><select class="in" id="tkH">' + [[0.5, '30 minutes'], [1, '1 hour'], [2, '2 hours'], [4, '4 hours'], [8, '8 hours'], [12, '12 hours'], [24, '24 hours']].map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === 2 ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></div>' +
+      '<div><label class="l" for="tkC">Most AI calls (spending cap)</label><select class="in" id="tkC">' + [100, 300, 500, 1000, 2000, 5000].map(function (x) { return '<option value="' + x + '"' + (x === 300 ? ' selected' : '') + '>' + fmt(x) + '</option>'; }).join('') + '</select></div>' +
+      '<div><label class="l" for="tkG">Goal (optional)</label><input class="in" id="tkG" type="number" min="1" inputmode="numeric" placeholder="e.g. 1000" /></div>' +
+      '<div><label class="l" for="tkU">Counting</label><input class="in" id="tkU" maxlength="30" value="leads" /></div></div>' +
+      '<p class="hint" style="margin:8px 0 0">It stops at the goal, the time limit or the cap, whichever comes first, and you can press Stop at any time. The calls are spread over the time. A free Gemini key allows about 500 calls a day.</p></div>' +
       (files.length ? '<label class="l" style="margin-top:12px">Attach files (optional)</label><div class="checks">' + files.slice(0, 12).map(function (f) { return '<label class="check"><input type="checkbox" name="tkF" value="' + f.id + '" />' + ic('file') + '<span class="grow ell"><b>' + esc(f.name) + '</b> <span class="tiny mut">' + fmt(f.rows) + ' rows</span></span></label>'; }).join('') + '</div>' : '') +
       '<div class="modal__act"><button class="b" data-close>Cancel</button><button class="b b--p" id="tkGo">' + ic('check') + 'Give the task</button></div>', function (m, close) {
+      m.querySelector('#tkL').onchange = function () { m.querySelector('#tkLx').hidden = !this.checked; };
       m.querySelector('#tkGo').onclick = async function () {
         var b = this; busy(b, true);
-        try { await api('/a/' + S.aid + '/tasks', { method: 'POST', body: { title: m.querySelector('#tkT').value, detail: m.querySelector('#tkD').value, assign_to: m.querySelector('#tkA').value, meeting_id: S.mid, file_ids: $$('[name=tkF]:checked', m).map(function (x) { return x.value; }) } }); close(); S.tkFilter = 'open'; await loadWork(); drawWork(); toast('Task given.', 'ok'); }
+        var body = { title: m.querySelector('#tkT').value, detail: m.querySelector('#tkD').value, assign_to: m.querySelector('#tkA').value, meeting_id: S.mid, file_ids: $$('[name=tkF]:checked', m).map(function (x) { return x.value; }) };
+        if (m.querySelector('#tkL').checked) { body.long_hours = +m.querySelector('#tkH').value; body.max_calls = +m.querySelector('#tkC').value; body.goal = m.querySelector('#tkG').value; body.goal_unit = m.querySelector('#tkU').value; }
+        try { await api('/a/' + S.aid + '/tasks', { method: 'POST', body: body }); close(); S.tkFilter = 'open'; await loadWork(); drawWork(); toast('Task given.', 'ok'); }
         catch (er) { busy(b, false); toast(er.message, 'bad'); }
       };
     });
@@ -506,6 +526,7 @@
     var tf = e.target.closest('[data-tk-f]'); if (tf) { S.tkFilter = tf.dataset.tkF; drawWork(); return; }
     var th = e.target.closest('[data-t-hand]'); if (th) { var t = T_OF(th.dataset.tHand); if (t) handModal(t); return; }
     var tg = e.target.closest('[data-t-go]'); if (tg) return taskAct(tg.dataset.tGo, { status: 'open' }, 'It carries on.');
+    var tsp = e.target.closest('[data-t-stop]'); if (tsp) return taskAct(tsp.dataset.tStop, { status: 'waiting', note: 'stopped by ' + S.me.name }, 'Stopped. Press Continue to carry on.');
     var td = e.target.closest('[data-t-done]'); if (td) return taskAct(td.dataset.tDone, { status: 'done', note: 'marked done by ' + S.me.name }, 'Marked done.');
     var tc = e.target.closest('[data-t-cancel]'); if (tc) { if (!(await confirmBox('Cancel this task?', 'The agent stops working on it.', 'Cancel task', true))) return; return taskAct(tc.dataset.tCancel, { status: 'cancelled' }, 'Cancelled.'); }
     var tx = e.target.closest('[data-t-del]'); if (tx) { if (!(await confirmBox('Delete this task?', 'It is removed with its history. Messages in the meeting stay.', 'Delete', true))) return; try { await api('/tasks/' + tx.dataset.tDel, { method: 'DELETE' }); await loadWork(); drawWork(); } catch (er) { toast(er.message, 'bad'); } return; }

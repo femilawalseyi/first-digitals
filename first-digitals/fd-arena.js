@@ -18,13 +18,15 @@ const fs = require('fs');
 const path = require('path');
 const B = require('./arena-brain.js');
 
-const LIM = { records: 250000, rowsPerChunk: 5000, arenas: 12, agents: 60, meetings: 20, voice: 2.8 * 1024 * 1024, logKeep: 6000, msg: 8000, task: 6000, depth: 3, repliesPerAsk: 30, loops: 3, actions: 4, leadsPerCall: 200, taskRounds: 8, tasks: 400, files: 300, fileRows: 50000, fileBytes: 4 * 1024 * 1024 };
+const LIM = { longRounds: 3000, longHours: 24, longCalls: 5000, records: 250000, rowsPerChunk: 5000, arenas: 12, agents: 60, meetings: 20, voice: 2.8 * 1024 * 1024, logKeep: 6000, msg: 8000, task: 6000, depth: 3, repliesPerAsk: 30, loops: 3, actions: 4, leadsPerCall: 200, taskRounds: 8, tasks: 400, files: 300, fileRows: 50000, fileBytes: 4 * 1024 * 1024 };
 const PROVIDERS = {
   openai: { name: 'OpenAI', model: 'gpt-4o-mini', models: ['gpt-4o-mini', 'gpt-4.1-mini', 'gpt-4o', 'gpt-4.1'] },
   anthropic: { name: 'Claude', model: 'claude-haiku-4-5', models: ['claude-haiku-4-5', 'claude-sonnet-4-5', 'claude-opus-4-1'] },
-  gemini: { name: 'Gemini', model: 'gemini-2.5-flash', models: ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-pro'] },
-  groq: { name: 'Groq', model: 'llama-3.3-70b-versatile', models: ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'llama-3.1-8b-instant'] },
+  gemini: { name: 'Gemini', model: 'gemini-3.5-flash-lite', models: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'] },
+  groq: { name: 'Groq', model: 'openai/gpt-oss-120b', models: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'] },
 };
+// T71: models the providers shut down or moved off the free plans -> today's equivalent
+const RETIRED = { 'llama-3.3-70b-versatile': 'openai/gpt-oss-120b', 'llama-3.1-8b-instant': 'openai/gpt-oss-20b', 'qwen/qwen3.6-27b': 'qwen/qwen3.8-27b', 'gemini-2.5-flash': 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite': 'gemini-3.5-flash-lite', 'gemini-2.5-pro': 'gemini-3.8-flash' };
 const now = () => new Date().toISOString();
 const rid = (p, n) => p + crypto.randomBytes(n || 5).toString('hex');
 const sha = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
@@ -201,7 +203,7 @@ function fileStorage(dir) {
 
 // ---------------- model calls (the owner's own keys) ----------------
 function modelRequest(provider, key, model, system, user, maxTokens) {
-  const m = model || PROVIDERS[provider].model; const mt = maxTokens || 700;
+  const m = RETIRED[model] || model || PROVIDERS[provider].model; const mt = maxTokens || 700;
   if (provider === 'anthropic') return { url: 'https://api.anthropic.com/v1/messages', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, body: { model: m, max_tokens: mt, system, messages: [{ role: 'user', content: user }] }, pick: (j) => j && j.content && j.content[0] && j.content[0].text };
   if (provider === 'gemini') return { url: 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent', headers: { 'x-goog-api-key': key }, body: { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { responseMimeType: 'application/json', maxOutputTokens: mt } }, pick: (j) => j && j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts && j.candidates[0].content.parts.map((p) => p.text || '').join('') };
   const base = provider === 'groq' ? 'https://api.groq.com/openai/v1' : 'https://api.openai.com/v1';
@@ -360,11 +362,14 @@ module.exports = function mountArena(app, opts) {
   async function askModel(who, system, user, maxTokens) {
     const st = await settings(); const p = who.provider; const pk = providerKey(st, p);
     if (!pk || !pk.key) { const err = new Error('No ' + ((PROVIDERS[p] || {}).name || 'AI') + ' key is saved in Settings'); err.nokey = true; throw err; }
-    const W = web(); const rq = modelRequest(p, pk.key, who.model || pk.model, system, user, maxTokens);
-    const r = await W.safeFetch(rq.url, { method: 'POST', body: rq.body, headers: Object.assign({ 'Content-Type': 'application/json' }, rq.headers), accept: 'application/json', timeout: 28000, maxBytes: 600000, redirects: 0 });
+    const W = web(); const want = who.model || pk.model; let rq = modelRequest(p, pk.key, want, system, user, maxTokens);
+    const go = (x) => W.safeFetch(x.url, { method: 'POST', body: x.body, headers: Object.assign({ 'Content-Type': 'application/json' }, x.headers), accept: 'application/json', timeout: 28000, maxBytes: 600000, redirects: 0 });
+    let r = await go(rq);
+    if ((r.status === 404 || r.status === 400) && want && (RETIRED[want] || want) !== PROVIDERS[p].model && /model|not found|decommission|deprecat|does not exist/i.test(r.body.toString('utf8').slice(0, 2000))) { rq = modelRequest(p, pk.key, PROVIDERS[p].model, system, user, maxTokens); r = await go(rq); } // that model is gone: use the current default
     let j = null; try { j = JSON.parse(r.body.toString('utf8')); } catch (_) {}
     if (r.status === 401 || r.status === 403) { const err = new Error(PROVIDERS[p].name + ' refused the key'); err.auth = true; throw err; }
     if (r.status === 429) { const err = new Error(PROVIDERS[p].name + ' says you are over your limit or out of credit'); err.limit = true; throw err; }
+    if (r.status === 413) { const err = new Error(PROVIDERS[p].name + ' says the request is too big for your plan'); err.big = true; throw err; }
     if (r.status >= 400) throw new Error(PROVIDERS[p].name + ' error ' + r.status + ((j && j.error && j.error.message) ? ': ' + str(j.error.message, 160) : ''));
     const raw = rq.pick(j); const out = jsonFrom(raw);
     if (!out) { if (raw && String(raw).trim()) return { say: txt(raw, LIM.msg) }; throw new Error('The AI did not answer in the expected format'); }
@@ -418,8 +423,8 @@ module.exports = function mountArena(app, opts) {
       run: async (g, a) => { const W = web(); if (!W || !W.webSearch) throw bad(503, 'Web search is not available right now.'); const q = str(a.query, 200); if (!q) throw bad(400, 'Send a query.'); const r = await W.webSearch(q, 1); return { engine: r.engine, results: (r.results || []).slice(0, 8).map((x) => ({ title: str(x.title, 160), url: str(x.url, 400), snippet: str(x.snippet, 300) })) }; } },
     { name: 'read_page', method: 'POST', path: '/read-page', perm: 'web', desc: 'Read a public web page as text (first 6,000 characters), with its links and any contact details.', input: { url: P.s('Full https address') }, required: ['url'],
       run: async (g, a) => { const W = web(); if (!W || !W.readPage) throw bad(503, 'Reading pages is not available right now.'); let r; try { r = await W.readPage(str(a.url, 500)); } catch (e) { throw bad(400, e.message); } const parts = []; const walk = (v) => { if (parts.join(' ').length > 7000 || v == null) return; if (typeof v === 'string') return; if (Array.isArray(v)) { v.forEach(walk); return; } if (typeof v === 'object') { if (typeof v.text === 'string') parts.push(v.text); for (const [k, x] of Object.entries(v)) if (k !== 'text' && typeof x === 'object') walk(x); } }; walk(r.blocks || []); return { url: r.url, status: r.status, title: r.title || '', text: txt(parts.join('\n') || r.text || '', 6000), links: (r.links || []).slice(0, 30).map((l) => (typeof l === 'string' ? l : { url: l.href || l.url, text: str(l.text, 80) })), contacts: r.contacts || r.emails || undefined }; } },
-    { name: 'leads_submit', method: 'POST', path: '/leads', perm: 'review', desc: 'Put leads in the owner\'s review queue (up to 200 per call). Use rk for records from the pool, or give the lead\'s details. The owner approves them; nothing is emailed from here.', input: { leads: P.a('The leads', { type: 'object', properties: LEAD_PROPS }) }, required: ['leads'],
-      run: async (g, a) => submitLeads(g, a) },
+    { name: 'leads_submit', method: 'POST', path: '/leads', perm: 'review', desc: 'Put leads in the owner\'s review queue (up to 200 per call). Use rk for records from the pool, or give the lead\'s details. The owner approves them; nothing is emailed from here.', input: { leads: P.a('The leads', { type: 'object', properties: LEAD_PROPS }), task_id: P.s('The task these leads are for (they count toward its progress)') }, required: ['leads'],
+      run: async (g, a, ctx) => submitLeads(g, a, ctx) },
     { name: 'report_post', method: 'POST', path: '/report', desc: 'Post a longer result (a report, a list, a plan, notes) for the owner. It shows as a card in the meeting and stays in Results.', input: { title: P.s('Title'), body: P.s('The report (plain text or Markdown, up to 40,000 characters)'), meeting_id: P.s('Meeting to show it in (optional)') }, required: ['title', 'body'],
       run: async (g, a, ctx) => postReport(g, a, ctx) },
     // ---- T70: working together: peek, tasks (give / hand over / track), CSV files between agents ----
@@ -427,11 +432,11 @@ module.exports = function mountArena(app, opts) {
       run: async (g, a) => teamStatus(g.aid, a.agent, g) },
     { name: 'status_set', method: 'POST', path: '/status', desc: 'Tell the team and the owner what you are doing right now (shows in team_status and the Work tab). Send an empty text when you are done.', input: { doing: P.s('What you are doing, in a few words') },
       run: async (g, a) => { const d = str(a.doing, 160); await setNow(g.id, d ? { doing: d, self: true } : null); return { ok: true, doing: d }; } },
-    { name: 'task_create', method: 'POST', path: '/tasks', desc: 'Create a task and give it to an agent (assign_to = its name; empty = you take it yourself). An inside agent starts right away and keeps working on it in rounds until it is done; an outside agent gets it in meeting_read "pending". Attach CSV files with file_ids.', input: { title: P.s('Short title'), detail: P.s('What exactly to do, and what to give back'), assign_to: P.s('Agent name (empty = yourself)'), file_ids: P.a('File ids to attach'), meeting_id: P.s('Meeting to show it in (optional)') }, required: ['title'],
+    { name: 'task_create', method: 'POST', path: '/tasks', desc: 'Create a task and give it to an agent (assign_to = its name; empty = you take it yourself). An inside agent starts right away and keeps working on it in rounds until it is done; an outside agent gets it in meeting_read "pending". Attach CSV files with file_ids.', input: { title: P.s('Short title'), detail: P.s('What exactly to do, and what to give back'), assign_to: P.s('Agent name (empty = yourself)'), file_ids: P.a('File ids to attach'), meeting_id: P.s('Meeting to show it in (optional)'), long_hours: P.s('Long job: keep working on it for up to this many hours (0.25-24), for big jobs like finding many leads'), goal: P.i('Long job: stop when progress reaches this number'), goal_unit: P.s('What the goal counts, e.g. leads'), max_calls: P.i('Long job: most AI calls it may use (default 300)') }, required: ['title'],
       run: async (g, a, ctx) => ({ ok: true, task: taskView(await taskCreate({ kind: 'agent', gid: g.id, name: g.name }, g, g.aid, a, { meeting: ctx && ctx.meeting }), await namesOf(g.aid)) }) },
     { name: 'task_transfer', method: 'POST', path: '/tasks/transfer', desc: 'Hand a task you hold (or gave) to another agent, with a note on what is done and what is left. They start on it right away.', input: { task_id: P.s('Task id'), to: P.s('Agent name'), note: P.s('What is done, what is left'), file_ids: P.a('File ids to attach') }, required: ['task_id', 'to'],
       run: async (g, a) => taskTransfer({ kind: 'agent', gid: g.id, name: g.name }, g, a) },
-    { name: 'task_update', method: 'POST', path: '/tasks/update', desc: 'Update a task you hold: status (working, waiting, blocked, done, cancelled), a progress note, the result when done, files. Whoever gave the task is told when it is done or blocked.', input: { task_id: P.s('Task id'), status: P.s('New status', { enum: ['open', 'working', 'waiting', 'blocked', 'done', 'cancelled'] }), note: P.s('Progress note'), result: P.s('The result, when done'), file_ids: P.a('File ids to attach') }, required: ['task_id'],
+    { name: 'task_update', method: 'POST', path: '/tasks/update', desc: 'Update a task you hold: status (working, waiting, blocked, done, cancelled), a progress note, the result when done, files. Whoever gave the task is told when it is done or blocked.', input: { task_id: P.s('Task id'), status: P.s('New status', { enum: ['open', 'working', 'waiting', 'blocked', 'done', 'cancelled'] }), note: P.s('Progress note'), result: P.s('The result, when done'), file_ids: P.a('File ids to attach'), progress: P.i('Long jobs: the running total so far (e.g. leads found)') }, required: ['task_id'],
       run: async (g, a, ctx) => taskUpdate({ kind: 'agent', gid: g.id, name: g.name }, g, a, ctx) },
     { name: 'task_list', method: 'GET', path: '/tasks', ro: true, desc: 'List tasks: scope mine (held or given by you), open (everyone\'s open tasks) or all. agent = only that agent\'s tasks.', input: { scope: P.s('Which tasks', { enum: ['mine', 'open', 'all'] }), agent: P.s('Only this agent\'s tasks'), include_done: P.b('Also finished / cancelled ones') },
       run: async (g, a) => taskList(g.aid, g, a) },
@@ -478,7 +483,7 @@ module.exports = function mountArena(app, opts) {
     return { domain: r.domain, status: f.status, title: f.title || '', positioning: f.positioning || '', offers: f.offers, gaps: f.gaps, signals: f.signals, booking: f.booking, video: f.video, emails: (f.emails || []).slice(0, 5), builder: f.builder || '', copyright: f.copyright || null, score: f.score, cached: !!(page && page.cached) };
   }
   const contactOf = (l) => { const o = {}; for (const k of ['name', 'title', 'company', 'email', 'linkedin', 'website', 'location', 'industry', 'first_name', 'last_name', 'phone']) if (l[k] != null && l[k] !== '') o[k] = str(l[k], 300); return o; };
-  async function submitLeads(g, a) {
+  async function submitLeads(g, a, ctx) {
     const list = Array.isArray(a.leads) ? a.leads : (a.lead ? [a.lead] : []);
     if (!list.length) throw bad(400, 'Send { leads: [ ... ] }.');
     if (list.length > LIM.leadsPerCall) throw bad(413, `Send at most ${LIM.leadsPerCall} leads at a time.`);
@@ -500,6 +505,8 @@ module.exports = function mountArena(app, opts) {
     }
     const n = out.added + out.updated;
     if (n) { await act(g.aid, { kind: 'review', frm: g.name, txt: `${g.name} put ${fmt(n)} lead${n === 1 ? '' : 's'} in the review queue.` }); keepAlive(notify('Arena: leads to review', `${g.name} sent ${fmt(n)} lead${n === 1 ? '' : 's'} for you to review.`)); keepAlive(webhook(g.aid, 'leads.submitted', { agent: g.name, count: n })); }
+    const tid = str(a.task_id, 20) || (ctx && ctx.tid) || '';
+    if (n && tid) { const t = await getT(tid); if (t && t.aid === g.aid && t.owner === g.id && t.long) await bumpTask(tid, (x) => { x.progress = Object.assign(x.progress || {}, { count: ((x.progress || {}).count || 0) + n, at: now() }); }); }
     const rv = await S.counts(g.aid);
     return Object.assign(out, { in_review: (rv.review || 0) + (rv.reserve || 0) });
   }
@@ -622,18 +629,24 @@ How to work:
 - Stay on your task. Do the work with the tools; never invent people, emails, numbers or results.
 - Leads you find go to the owner's review queue with leads_submit. The owner approves them.
 - Work as a team: give work that fits another agent's task to them with task_create (assign_to) or hand over a task you hold with task_transfer. Send data to another agent as a CSV with file_send (from_records, rows or csv), read files sent to you with file_read. See what the others are doing with team_status.
+- Big jobs (hours of work, e.g. finding hundreds of leads): create a task with long_hours (and a goal); it keeps going in rounds for hours.
 - Longer work never has to fit in one reply: put what you will do next in "next" (or create a task for yourself). You then keep working on it in rounds in the background until you mark it done.
 - If you need something from another agent, ask them with @Name in your message. Do not @mention agents without a reason.
 - Keep meeting messages short and clear (under 180 words). Put long results in report_post.
 TOOLS (ask for them in "actions"; you get the results, then you can ask for more or reply):
 ${toolGuide(g)}`;
   }
+  function roundText(t) {
+    const L = t.long; if (!L) return `round ${(t.rounds || 0) + 1} of ${LIM.taskRounds}`;
+    const mins = Math.round((Date.now() - Date.parse(L.started_at)) / 60000); const pr = (t.progress || {}).count || 0;
+    return `LONG JOB, round ${(t.rounds || 0) + 1}: ${mins} of ${Math.round(L.hours * 60)} minutes used, ${fmt(t.calls || 0)} of ${fmt(L.max_calls)} AI calls used, progress so far: ${fmt(pr)}${L.goal ? ` of ${fmt(L.goal)}` : ''} ${L.unit || ''}. This job runs for hours in rounds: do a solid chunk of real work every round (for example read the next 50 records, check them, submit the good ones as leads with task_id), report the running total with task_update progress, and only set status done when the goal is met or there is truly nothing left. Never stop just because one round is finished`;
+  }
   async function firstPrompt(m, g, it, task) {
-    const hist = await S.logs(m.aid, { cid: m.id, kinds: ['meet'], limit: 30 });
+    const hist = await S.logs(m.aid, { cid: m.id, kinds: ['meet'], limit: g.provider === 'groq' ? 12 : 30 });
     const transcript = hist.map((x) => `[${when(x.at)}] ${x.frm}${(x.data || {}).by === 'user' ? ' (owner)' : (x.data || {}).by === 'agent' ? ' (agent)' : ''}: ${B.clip(x.txt, 1200)}`).join('\n');
     if (task) {
       const files = (task.files || []).map((f) => `[${f.id}] ${f.name} (${fmt(f.rows)} rows)`).join('; ');
-      return `MEETING SO FAR:\n${transcript || '(empty)'}\n\nYOU ARE WORKING ON TASK [${task.id}] "${task.title}" (from ${task.by.name}, round ${(task.rounds || 0) + 1} of ${LIM.taskRounds}).\nDetails: ${task.detail || '(none)'}\nFiles for it: ${files || 'none'}\nHistory: ${task.history.slice(-10).map((h) => `${when(h.at)} ${h.who}: ${h.what}${h.note ? ' - ' + B.clip(h.note, 300) : ''}`).join(' | ')}\n${task.result ? 'Result so far: ' + B.clip(task.result, 1500) + '\n' : ''}Do the next piece of this work with the tools.\nAnswer ONLY with JSON: {"say": "short progress note for the meeting, or empty", "actions": [{"tool": "name", "args": {}}], "status": "working | done | blocked | waiting", "result": "when done: what you produced"}.\nUse status "done" (with result) when the task is finished, "blocked" (say why) when you cannot go on, "waiting" when you wait for someone. If it belongs to another agent, use task_transfer.`;
+      return `MEETING SO FAR:\n${transcript || '(empty)'}\n\nYOU ARE WORKING ON TASK [${task.id}] "${task.title}" (from ${task.by.name}, ${roundText(task)}).\nDetails: ${task.detail || '(none)'}\nFiles for it: ${files || 'none'}\nHistory: ${task.history.slice(-10).map((h) => `${when(h.at)} ${h.who}: ${h.what}${h.note ? ' - ' + B.clip(h.note, 300) : ''}`).join(' | ')}\n${task.result ? 'Result so far: ' + B.clip(task.result, 1500) + '\n' : ''}Do the next piece of this work with the tools.\nAnswer ONLY with JSON: {"say": "short progress note for the meeting, or empty", "actions": [{"tool": "name", "args": {}}], "status": "working | done | blocked | waiting", "result": "when done: what you produced"}.\nUse status "done" (with result) when the task is finished, "blocked" (say why) when you cannot go on, "waiting" when you wait for someone. If it belongs to another agent, use task_transfer.`;
     }
     return `MEETING SO FAR:\n${transcript || '(empty)'}\n\n${it.msg.frm} said to you: "${it.msg.txt}"\nReply now as ${g.name}.\nAnswer ONLY with JSON: {"say": "your message to the meeting", "actions": [{"tool": "name", "args": {}}], "next": "what you will keep working on after this reply, or empty when you are finished"}.\nGive actions (max ${LIM.actions}) when you need tools first; leave actions empty when your reply is final.`;
   }
@@ -668,15 +681,20 @@ ${toolGuide(g)}`;
     const sys = await systemFor(m, g);
     if (!it.st) it.st = { loop: 0, user: await firstPrompt(m, g, it, task), say: '', used: [] };
     const st = it.st; let j;
-    try { j = await askModel(g, sys, st.user, 1500); }
+    try { j = await askModel(g, sys, st.user, 1500); if (task && task.long) await bumpTask(task.id, (x) => { x.calls = (x.calls || 0) + 1; }); }
     catch (e) {
       it.tries = (it.tries || 0) + 1;
-      if (e.nokey || e.auth || e.limit || it.tries >= 3) {
+      if (e.limit && task && task.long && longLeft(task) > 60000 && it.tries < 80) { // free plans: wait for the limit to reset instead of giving up
+        const wait = Math.min(600000, 30000 * it.tries); it.next_at = Date.now() + wait; it.runs--; await S.put(k, it);
+        await setNow(g.id, { doing: `Waiting for the ${PROVIDERS[g.provider] ? PROVIDERS[g.provider].name : 'AI'} limit to reset (retry in ${Math.round(wait / 60000) || 1} min)`, mid: m.id, tid: it.tid });
+        return;
+      }
+      if (e.nokey || e.auth || e.big || (e.limit && it.tries >= 3) || it.tries >= 3) {
         await drop(`${g.name} could not ${task ? `work on "${task.title}"` : 'answer'}: ${str(e.message, 200)}`);
         if (task) await taskSet(task, 'Arena', 'blocked: ' + str(e.message, 160), 'blocked');
         return;
       }
-      it.next_at = Date.now() + 4000 * it.tries; it.runs--; await S.put(k, it); await setNow(g.id, { doing: `Retrying (${str(e.message, 80)})`, mid: m.id, tid: it.tid || null }); return;
+      it.next_at = Date.now() + (e.limit ? 20000 : 4000) * it.tries; it.runs--; await S.put(k, it); await setNow(g.id, { doing: `Retrying (${str(e.message, 80)})`, mid: m.id, tid: it.tid || null }); return;
     }
     if (await halted(m.id, it.at)) return drop();
     const acts = Array.isArray(j.actions) ? j.actions.filter((x) => x && x.tool).slice(0, LIM.actions) : [];
@@ -687,7 +705,7 @@ ${toolGuide(g)}`;
       await setNow(g.id, { doing: `${task ? `"${B.clip(task.title, 40)}": ` : ''}using ${[...new Set(acts.map((x) => x.tool))].join(', ')}`, mid: m.id, tid: it.tid || null });
       const results = await runActions(g, m, it, acts, st);
       if (await halted(m.id, it.at)) return drop();
-      st.user += `\n\nYOUR EARLIER DRAFT: ${B.clip(st.say, 600) || '(none)'}\nTOOL RESULTS:\n${JSON.stringify(results).slice(0, 14000)}\nNow reply (or ask for more tools), in the same JSON.`;
+      st.user += `\n\nYOUR EARLIER DRAFT: ${B.clip(st.say, 600) || '(none)'}\nTOOL RESULTS:\n${JSON.stringify(results).slice(0, g.provider === 'groq' ? 5000 : 14000)}\nNow reply (or ask for more tools), in the same JSON.`;
       st.loop++; it.runs = 0; it.tries = 0;
       if (!(await S.get(k))) return setNow(g.id, null); // removed while working (stopped or handed over)
       await S.put(k, it); return;
@@ -707,14 +725,19 @@ ${toolGuide(g)}`;
       if (t && t.owner === g.id && ['done', 'blocked', 'waiting', 'cancelled'].includes(st.status) && LIVE_ST.includes(t.status)) { await taskUpdate({ kind: 'agent', gid: g.id, name: g.name }, g, { task_id: t.id, status: st.status, result: st.result, note: st.status === 'done' ? '' : say }, { meeting: m.id, depth: 1 }); t = await getT(task.id); }
       if (t && t.owner === g.id && OPEN_ST.includes(t.status)) {
         t.rounds = (t.rounds || 0) + 1; t.idle = used.length ? 0 : (t.idle || 0) + 1;
-        if (t.rounds >= LIM.taskRounds || t.idle >= 2) {
-          const why = t.idle >= 2 ? 'made no progress in 2 rounds' : `worked ${t.rounds} rounds`;
+        const idleMax = t.long ? 4 : 2; const stop = t.long ? longStop(t) : (t.rounds >= LIM.taskRounds ? `worked ${t.rounds} rounds` : '');
+        if (t.long && t.long.goal && ((t.progress || {}).count || 0) >= t.long.goal) { // goal met
+          await S.put('t:' + t.id, t);
+          await taskUpdate({ kind: 'agent', gid: g.id, name: g.name }, g, { task_id: t.id, status: 'done', result: `Goal reached: ${fmt(t.progress.count)} ${t.long.unit}.${st.result ? ' ' + st.result : ''}` }, { meeting: m.id, depth: 1 });
+        } else if (stop || t.idle >= idleMax) {
+          const why = t.idle >= idleMax ? `made no progress in ${idleMax} rounds` : stop;
           t.status = 'waiting'; t.history.push({ at: now(), who: 'Arena', what: 'paused', note: `${g.name} ${why}` }); t.updated_at = now(); await S.put('t:' + t.id, t);
           await logMsg(m, SYS, `${g.name} paused "${t.title}" (${why}). Press Continue on the Work tab, or tell it what to do next.`, { task: { id: t.id, title: t.title } });
         } else {
           if (t.status === 'open') { t.status = 'working'; t.history.push({ at: now(), who: g.name, what: 'started' }); }
           t.updated_at = now(); await S.put('t:' + t.id, t);
-          await enqueue(m.id, { gid: g.id, kind: 'task', tid: t.id, next_at: Date.now() + 1200 });
+          await enqueue(m.id, { gid: g.id, kind: 'task', tid: t.id, next_at: Date.now() + (t.long ? longGap(t) : 1200) });
+          if (t.long) await setNow(g.id, { doing: `"${B.clip(t.title, 40)}": ${fmt((t.progress || {}).count || 0)}${t.long.goal ? ' / ' + fmt(t.long.goal) : ''} ${t.long.unit || 'done'} so far - next round in ${Math.round(longGap(t) / 1000)} s`, mid: m.id, tid: t.id });
         }
       }
     } else {
@@ -726,7 +749,8 @@ ${toolGuide(g)}`;
       const hasOpen = (await tasksOf(m.aid)).some((t) => t.owner === g.id && OPEN_ST.includes(t.status) && t.mid === m.id);
       if (st.next && !hasOpen) await taskCreate({ kind: 'agent', gid: g.id, name: g.name }, g, m.aid, { title: st.next, detail: `${it.msg.frm} asked in the meeting: "${B.clip(it.msg.txt, 800)}"\nMy reply: "${B.clip(say, 600)}"`, meeting_id: m.id }, { quiet: true });
     }
-    await setNow(g.id, null);
+    const tt = task ? await getT(task.id) : null;
+    if (!(tt && tt.long && OPEN_ST.includes(tt.status) && tt.owner === g.id)) await setNow(g.id, null);
   }
 
   // =====================================================================
@@ -752,13 +776,14 @@ ${toolGuide(g)}`;
     for (const id of (Array.isArray(ids) ? ids : ids ? [ids] : []).slice(0, 10)) { const f = await getF(id); if (!f || f.aid !== aid) throw bad(404, `The file ${str(id, 20)} was not found.`); out.push({ id: f.id, name: f.name, rows: f.rows }); }
     return out;
   }
-  const taskView = (t, names) => ({ id: t.id, title: t.title, detail: t.detail || '', status: t.status, owner_id: t.owner, owner: names[t.owner] || '(removed agent)', created_by: t.by.name, created_by_id: t.by.gid || null, meeting_id: t.mid, files: t.files || [], result: t.result || '', rounds: t.rounds || 0, history: (t.history || []).slice(-20), created_at: t.created_at, updated_at: t.updated_at });
+  const taskView = (t, names) => ({ id: t.id, title: t.title, detail: t.detail || '', status: t.status, owner_id: t.owner, owner: names[t.owner] || '(removed agent)', created_by: t.by.name, created_by_id: t.by.gid || null, meeting_id: t.mid, files: t.files || [], result: t.result || '', rounds: t.rounds || 0, long: t.long || null, progress: t.progress || null, calls: t.calls || 0, history: (t.history || []).slice(-20), created_at: t.created_at, updated_at: t.updated_at });
   const namesOf = async (aid) => Object.fromEntries((await agentsOf(aid)).map((g) => [g.id, g.name]));
   async function taskSet(t, who, note, status) { const x = await getT(t.id); if (!x) return; x.status = status; x.history.push({ at: now(), who, what: status, note: str(note, 300) }); x.updated_at = now(); await S.put('t:' + x.id, x); }
   async function dropTaskItems(tid) { for (const [k, x] of await S.list('mq:')) if (x && x.tid === tid) await S.del(k); }
   async function wakeTask(t, o) {
     const g = await getG(t.owner); if (!g || g.paused) return;
     t.rounds = 0; t.idle = 0; if (!OPEN_ST.includes(t.status)) t.status = 'open';
+    if (t.long && (longLeft(t) <= 0 || (t.calls || 0) >= t.long.max_calls)) { t.long.started_at = now(); t.long.until = new Date(Date.now() + t.long.hours * 3600000).toISOString(); t.calls = 0; }
     if (g.mode === 'inside') {
       const m = await getM(t.mid); if (!m || !m.members.includes(g.id)) { await S.put('t:' + t.id, t); return; }
       await S.put('t:' + t.id, t); await dropTaskItems(t.id);
@@ -769,6 +794,23 @@ ${toolGuide(g)}`;
       keepAlive(webhook(t.aid, 'task.assigned', { task: { id: t.id, title: t.title, detail: t.detail, from: t.by.name }, for: [g.name] }));
     }
   }
+  // T71 long jobs: a task that keeps going for hours (time limit + AI-call budget + optional goal), paced evenly
+  function longOf(a) {
+    const h = Number(a.long_hours); if (!(h > 0)) return null;
+    const hours = Math.min(LIM.longHours, Math.max(0.25, Math.round(h * 4) / 4));
+    const goal = a.goal == null || a.goal === '' ? null : int(a.goal, 1, 1e7, null);
+    return { hours, goal, unit: str(a.goal_unit, 30) || 'leads', max_calls: int(a.max_calls, 10, LIM.longCalls, 300), started_at: now(), until: new Date(Date.now() + hours * 3600000).toISOString() };
+  }
+  const longLeft = (t) => (t.long ? Date.parse(t.long.until) - Date.now() : 0);
+  function longStop(t) {
+    const L = t.long; if (!L) return '';
+    if (longLeft(t) <= 0) return `reached its time limit (${L.hours} h)`;
+    if ((t.calls || 0) >= L.max_calls) return `used its budget of ${fmt(L.max_calls)} AI calls`;
+    if ((t.rounds || 0) >= LIM.longRounds) return `worked ${fmt(t.rounds)} rounds`;
+    return '';
+  }
+  const longGap = (t) => Math.max(1200, Math.min(120000, Math.round((t.long.hours * 3600000) / t.long.max_calls) - 2500)); // spread the calls over the time
+  async function bumpTask(tid, f) { const t = await getT(tid); if (!t) return null; f(t); await S.put('t:' + t.id, t); return t; }
   async function taskCreate(by, self, aid, a, o) {
     o = o || {};
     const title = str(a.title, 140); if (!title) throw bad(400, 'Give the task a title.');
@@ -780,6 +822,7 @@ ${toolGuide(g)}`;
     const files = await filesFor(aid, a.file_ids);
     const m = await taskMeeting(aid, owner.id, a.meeting_id || o.meeting);
     const t = { id: rid('t'), aid, mid: m ? m.id : null, title, detail: txt(a.detail, 4000), status: 'open', owner: owner.id, by: { kind: by.kind, gid: by.gid || null, name: by.name }, files, result: '', rounds: 0, idle: 0, seen: owner.mode === 'inside', history: [{ at: now(), who: by.name, what: owner.id === by.gid ? 'took it on' : `gave it to ${owner.name}`, note: '' }], created_at: now(), updated_at: now() };
+    const L = longOf(a); if (L) { t.long = L; t.progress = { count: 0, note: '', at: null }; t.calls = 0; t.history[0].note = `long job: up to ${L.hours} h, ${fmt(L.max_calls)} AI calls${L.goal ? `, goal ${fmt(L.goal)} ${L.unit}` : ''}`; }
     await S.put('t:' + t.id, t);
     if (m && !o.quiet) await logMsg(m, { kind: by.kind, gid: by.gid || null, name: by.name }, owner.id === by.gid ? `Started a task: "${title}"` : `Gave ${owner.name} a task: "${title}"${t.detail ? ' - ' + B.clip(t.detail, 300) : ''}`, { task: { id: t.id, title, to: owner.name }, depth: 1 });
     await act(aid, { kind: 'act', frm: by.name, txt: owner.id === by.gid ? `${by.name} started the task "${title}".` : `${by.name} gave ${owner.name} the task "${title}".` });
@@ -815,6 +858,7 @@ ${toolGuide(g)}`;
     const was = t.status;
     if (status) t.status = status;
     if (result) t.result = result;
+    if (a.progress != null && a.progress !== '') { t.progress = Object.assign(t.progress || {}, { count: int(a.progress, 0, 1e9, 0), note: note ? B.clip(note, 200) : ((t.progress || {}).note || ''), at: now() }); }
     if (files.length) t.files = (t.files || []).concat(files.filter((f) => !(t.files || []).some((x) => x.id === f.id)));
     if (by.gid && by.gid === t.owner) t.seen = true;
     t.history.push({ at: now(), who: by.name, what: status ? (status === was ? 'note' : status) : 'note', note: note || (result ? B.clip(result, 300) : '') }); t.updated_at = now();
@@ -1073,7 +1117,7 @@ ${toolGuide(g)}`;
   app.get('/api/arena/state', wrap(async (req, res) => {
     const u = await gate(req, res); if (!u) return;
     const A = await arenas(); const st = await settings(); const G = await agentsOf(); const M = await meetingsOf();
-    res.json({ ok: true, storage: S.kind, version: 70, tick_url: u.kind === 'admin' ? `${String(req.headers['x-forwarded-proto'] || 'https').split(',')[0]}://${String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0]}/api/arena/tick?key=${tickKey()}` : undefined, me: { id: u.id, name: u.name, admin: u.kind === 'admin' },
+    res.json({ ok: true, storage: S.kind, version: 71, tick_url: u.kind === 'admin' ? `${String(req.headers['x-forwarded-proto'] || 'https').split(',')[0]}://${String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0]}/api/arena/tick?key=${tickKey()}` : undefined, me: { id: u.id, name: u.name, admin: u.kind === 'admin' },
       providers: Object.fromEntries(Object.entries(PROVIDERS).map(([k, p]) => [k, { name: p.name, model: (st.providers[k] || {}).model || p.model, models: p.models, saved: !!(st.providers[k] && st.providers[k].enc), last4: u.kind === 'admin' ? (st.providers[k] || {}).last4 || '' : '' }])),
       arenas: A.map((a) => ({ id: a.id, name: a.name, about: a.about || '', agents: G.filter((g) => g.aid === a.id).length, meetings: M.filter((m) => m.aid === a.id).length })),
       tools: TOOLS.map((t) => ({ name: t.name, desc: t.desc, method: t.method, path: '/api/arena/agent' + t.path, outside_only: !!t.outside })) });
@@ -1507,7 +1551,7 @@ ${toolGuide(g)}`;
       else op.requestBody = { required: true, content: { 'application/json': { schema: { type: 'object', properties: t.input, required: t.required || [] } } } };
       paths['/api/arena/agent' + t.path] = Object.assign(paths['/api/arena/agent' + t.path] || {}, { [t.method.toLowerCase()]: op });
     }
-    return { openapi: '3.1.0', info: { title: 'First Digitals Arena - agent API', version: '70', description: 'Each agent has its own key (fda_...). Send it as Authorization: Bearer <key>. Start with whoami, then poll meeting_read and answer "pending" items with meeting_say.' }, servers: [{ url: proto + '://' + host }], components: { securitySchemes: { agentKey: { type: 'http', scheme: 'bearer' } }, schemas: {} }, security: [{ agentKey: [] }], paths };
+    return { openapi: '3.1.0', info: { title: 'First Digitals Arena - agent API', version: '71', description: 'Each agent has its own key (fda_...). Send it as Authorization: Bearer <key>. Start with whoami, then poll meeting_read and answer "pending" items with meeting_say.' }, servers: [{ url: proto + '://' + host }], components: { securitySchemes: { agentKey: { type: 'http', scheme: 'bearer' } }, schemas: {} }, security: [{ agentKey: [] }], paths };
   }
   app.get('/api/arena/openapi.json', (req, res) => { cors(res); res.json(openapi(req)); });
 

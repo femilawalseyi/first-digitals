@@ -527,3 +527,15 @@ label.l{display:block;font-size:12.5px;font-weight:700;color:var(--mut);margin:0
   .tk__act .b--ic{flex:none;margin-left:auto}
   .tk__h .chip{flex:none}
 }
+
+/* ---------- T71 long jobs ---------- */
+.tk__long{margin:10px 0 2px;padding:10px 12px;border:1px solid rgba(200,30,30,.28);border-radius:12px;background:rgba(200,30,30,.07);display:grid;gap:7px;min-width:0}
+.tk__long .chip svg{width:13px;height:13px}
+.tk__prog{font-size:15px;font-variant-numeric:tabular-nums}
+.tk__bar{height:8px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden}
+.tk__bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--red,#c81e1e),var(--red2,#ff2d1e));transition:width .4s}
+.tk__lopt{align-items:flex-start}
+.tk__lx{margin-top:10px;padding:12px;border:1px solid rgba(255,255,255,.09);border-radius:12px}
+.tk__lx .grid{gap:10px}
+.tk__lx .grid>div{min-width:0}
+@media (max-width:640px){.tk__lx .g2{grid-template-columns:1fr 1fr}}
